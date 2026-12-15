@@ -3,7 +3,7 @@
    (cortes, sobreposições, trilha); o preview toca essas instruções e a exportação as renderiza. */
 
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
-import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont } from "./compose.js";
+import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
 import { decodeFile, computePeaks, drawPeaks } from "./audio.js";
 import { openMainAudio, fillPeaks } from "./mainaudio.js";
@@ -14,6 +14,7 @@ import { log } from "./debug.js";
 import { transcribeRanges, groupWords, getTranscripts, putTranscripts, isGroq, getGroqKey, setGroqKey, testGroqKey } from "./captions.js";
 import { FORMAT, VERSION, buildZip, readZip, safeName } from "./project.js";
 import { exportPremiere } from "./premiere.js";
+import { db, loadDB, addToDB, searchDB, entryName, isAdmin, connectAdmin, disconnectAdmin, renameInDB, removeFromDB, publishLocals, setWorkerUrl, cleanL } from "./letterdb.js";
 
 /* ================= estado ================= */
 const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capStyle: { ...CAP_DEFAULTS } };
@@ -29,7 +30,8 @@ const F = c => frameOf(c, fmt);
 /* objeto de posição a alterar numa sobreposição, conforme o escopo */
 function relEdit(o){
   relOf(o);
-  if (scope === "this"){ o.custom = o.custom || {}; if (!o.custom[fmt]) o.custom[fmt] = { ...o.rel }; return o.custom[fmt]; }
+  // lettering: cada formato tem o seu tamanho e posição (nunca sincroniza)
+  if (scope === "this" || o.kind === "lettering"){ o.custom = o.custom || {}; if (!o.custom[fmt]) o.custom[fmt] = { ...o.rel }; return o.custom[fmt]; }
   if (o.custom?.[fmt]) delete o.custom[fmt];
   return o.rel;
 }
@@ -45,32 +47,47 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r3 = v => Math.round(v * 1000) / 1000;
 function setStatus(el, msg, cls = ""){ el.textContent = msg; el.className = "status " + cls; }
 
-/* ================= etapas ================= */
-function goStep(n){
-  const main = n === 4 || n === 5 ? 2 : n;                  // Rodapé e Lettering são abas dentro de "Edit"
-  document.querySelectorAll(".step").forEach(b => { if (+b.dataset.step === main) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current"); });
-  [1, 2, 3, 4, 5].forEach(i => $("step" + i).hidden = i !== n);
-  const sn = $("subnav"); sn.hidden = main !== 2 || (document.querySelector('.sub[data-step="4"]').hidden && document.querySelector('.sub[data-step="5"]').hidden);
-  sn.querySelectorAll(".sub").forEach(b => { if (+b.dataset.step === n) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
-  alignSubnav();
+/* ================= áreas (abas do topo) e popups ================= */
+let view = 2;
+function setView(n){
+  view = n;
+  [2, 4, 5].forEach(i => $("step" + i).hidden = i !== n);
+  document.querySelectorAll("#tabs .tab").forEach(b => { if (+b.dataset.view === n) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   if (n !== 2) player.pause();
-  if (n === 2){ requestAnimationFrame(() => { renderTimeline(); player.invalidate(); }); }
-  if (n === 3) renderSummary();
+  if (n === 2) requestAnimationFrame(() => { renderTimeline(); player.invalidate(); });
 }
-document.querySelectorAll(".step").forEach(b => b.addEventListener("click", () => !b.disabled && goStep(+b.dataset.step)));
-/* abas da edição: alinhadas embaixo do botão "Edit" */
-function alignSubnav(){
-  const sn = $("subnav"), eb = document.querySelector('.step[data-step="2"]'); if (sn.hidden || !eb) return;
-  const hdr = sn.parentElement.getBoundingClientRect(), r = eb.getBoundingClientRect();
-  sn.style.marginLeft = Math.max(0, r.left - hdr.left) + "px";
-}
-window.addEventListener("resize", alignSubnav);
-$("subnav").addEventListener("click", e => {
-  const c = e.target.closest("[data-close]");
-  if (c){ e.stopPropagation(); document.querySelector(`.sub[data-step="${c.dataset.close}"]`).hidden = true; goStep(2); return; }
-  const b = e.target.closest(".sub"); if (b) goStep(+b.dataset.step);
+/* compatibilidade: 1 = popup de importação, 3 = popup de exportação */
+function goStep(n){ if (n === 1) return openImport(); if (n === 3) return openExport(); setView(n === 4 || n === 5 ? n : 2); }
+$("tabs").addEventListener("click", e => {
+  const b = e.target.closest(".tab"); if (!b) return;
+  const n = +b.dataset.view;
+  if (n === 4) openFooter(); else if (n === 5) openLetteringGen(); else setView(2);
 });
-function showSub(n){ document.querySelector(`.sub[data-step="${n}"]`).hidden = false; }
+const anyModal = () => !!document.querySelector(".modal:not([hidden])");
+function openModal(id){ $(id).hidden = false; player.pause(); }
+function closeModal(id){ $(id).hidden = true; }
+document.addEventListener("click", e => {
+  const x = e.target.closest("[data-close]"); if (x){ closeModal(x.closest(".modal").id); return; }
+  if (e.target.classList?.contains("modal") && e.target.id !== "saveDlg" && !(e.target.id === "importDlg" && importBusy)) closeModal(e.target.id);
+});
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  const m = [...document.querySelectorAll(".modal:not([hidden])")].pop(); if (!m) return;
+  if (m.id === "importDlg" && importBusy) return;
+  e.preventDefault(); closeModal(m.id);
+});
+let importBusy = false;
+function openImport(){
+  openModal("importDlg"); refreshCuts(); renderSpeakers();
+  if (!db.loaded) loadDB().then(() => renderSpeakers()).catch(() => {});
+  setTimeout(() => (P.source ? $("cutText") : $("drop")).focus(), 30);
+}
+$("railImport").addEventListener("click", openImport);
+$("bigAdd").addEventListener("click", () => $("fileSource").click());
+function setBuilt(v){
+  built = v;
+  $("emptyState").hidden = v; $("openExport").disabled = !v; $("projSave").disabled = !v; $("insp").hidden = !v;
+}
 
 /* ================= etapa 1: vídeo + cortes ================= */
 const srcVideo = $("srcVideo");
@@ -90,7 +107,7 @@ function loadSource(file){
     const mb = (file.size / 1e6).toFixed(file.size > 1e8 ? 0 : 1);
     $("srcInfo").textContent = `${file.name} · ${fmtTime(P.source.duration)} · ${P.source.w}×${P.source.h} · ${mb} MB`;
     player.setSource(url);
-    if (!$("projName").value.trim()) $("projName").value = file.name.replace(/\.[^.]+$/, "");
+    if (!pendingProject) $("projName").value = file.name.replace(/\.[^.]+$/, "") + " corte";   // nome do projeto: "arquivo corte"
     log("ok", `vídeo aberto: ${file.name} · ${P.source.w}×${P.source.h} · ${P.source.duration.toFixed(2)}s · ${file.type || "tipo?"}`);
     setStatus($("s1Status"), "");
     refreshCuts();
@@ -107,11 +124,17 @@ function loadSource(file){
   };
   srcVideo.onerror = () => log("erro", "o <video> não abriu o arquivo", srcVideo.error?.message || srcVideo.error?.code) || setStatus($("s1Status"), "O navegador não conseguiu abrir este vídeo. Tente MP4 (H.264).", "err");
 }
-$("fileSource").addEventListener("change", e => loadSource(e.target.files[0]));
+/* vídeo escolhido (botão central, popup ou arrastado): abre o popup de importação */
+function takeSource(file){
+  if (!file) return;
+  if (/\.(zip|json)$/i.test(file.name)) return openProject(file);
+  loadSource(file); if ($("importDlg").hidden) openImport();
+}
+$("fileSource").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; takeSource(f); });
 for (const el of [$("drop"), $("srcBox")]){
   el.addEventListener("dragover", e => { e.preventDefault(); $("drop").classList.add("over"); });
   el.addEventListener("dragleave", () => $("drop").classList.remove("over"));
-  el.addEventListener("drop", e => { e.preventDefault(); $("drop").classList.remove("over"); loadSource(e.dataTransfer.files[0]); });
+  el.addEventListener("drop", e => { e.preventDefault(); $("drop").classList.remove("over"); takeSource(e.dataTransfer.files[0]); });
 }
 $("drop").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); $("fileSource").click(); } });
 
@@ -132,17 +155,66 @@ function refreshCuts(){
         <span class="l" title="${esc(c.label)}">${esc(c.label) || '<span class="muted">sem descrição</span>'}</span>
         <button class="seg" data-prev="${i}" ${c.ok && P.source ? "" : "disabled"} aria-label="Assistir corte ${i + 1}">▶</button>
         ${c.issues.length ? `<span class="iss">Linha ${c.line}: ${esc(c.issues.join(", "))}</span>` : ""}
+        ${c.ok && speakers.length > 1 ? `<label class="spk">Speaker <select data-spk="${i}"><option value="-1">— nenhum —</option>${speakers.map((sp, j) => `<option value="${j}"${spkOf(i) === j ? " selected" : ""}>${esc(entryName(sp))}</option>`).join("")}</select></label>` : ""}
       </div>`).join("") + parsed.problems.map(p => `<div class="empty">Linha ${p.line}: ${esc(p.msg)}</div>`).join("");
   }
   const okCount = parsed.cuts.filter(c => c.ok).length;
   $("build").disabled = !P.source || !okCount;
-  $("build").textContent = built ? `Atualizar cortes na timeline (${okCount}) →` : `Montar timeline${okCount ? ` com ${okCount} corte${okCount > 1 ? "s" : ""}` : ""} →`;
+  $("build").textContent = built ? `Atualizar a timeline (${okCount} corte${okCount === 1 ? "" : "s"}) →` : `Importar para a timeline${okCount ? ` (${okCount} corte${okCount > 1 ? "s" : ""})` : ""} →`;
   if (P.source && okCount){
     const total = parsed.cuts.filter(c => c.ok).reduce((a, c) => a + Math.min(c.end, P.source.duration) - c.start, 0);
     setStatus($("s1Status"), `Duração do reels: ${fmtTime(total, 1)}${total > 90 ? " (o Reels aceita até 3 min, mas vídeos curtos performam melhor)" : ""}`);
   }
 }
 $("cutText").addEventListener("input", refreshCuts);
+$("cutTable").addEventListener("change", e => { const s = e.target.closest("[data-spk]"); if (s) cutSpk[+s.dataset.spk] = +s.value; });
+
+/* ---------- speakers: letterings do banco que entram sozinhos na timeline ---------- */
+let speakers = [];                 // entradas do banco escolhidas para este vídeo
+let cutSpk = {};                   // corte → índice do speaker (-1 = nenhum); sem escolha = o primeiro
+const spkOf = i => cutSpk[i] ?? (speakers.length ? 0 : -1);
+function renderSpeakers(){
+  $("spkChips").innerHTML = speakers.map((sp, i) => `<span class="chip-s">${speakers.length > 1 ? `<i>${i + 1}</i>` : ""}${esc(entryName(sp))}<button data-rmspk="${i}" aria-label="Tirar ${esc(entryName(sp))}">×</button></span>`).join("");
+  refreshCuts();
+}
+function renderSpkList(){
+  const q = $("spkSearch").value, list = $("spkList");
+  const res = searchDB(q).filter(e => !speakers.some(s => s.id === e.id)).slice(0, 30);
+  list.innerHTML = res.length ? res.map(e => `<button data-addspk="${esc(e.id)}"><b>${esc(entryName(e))}${e.local ? '<span class="tag">só neste navegador</span>' : ""}</b><span>${esc(String(e.L?.desc || "").split("\n")[0])}${e.L?.crmNum ? " · CRM " + esc(e.L.crmUF || "") + " " + esc(e.L.crmNum) : ""}</span></button>`).join("")
+    : `<div class="none">${db.loaded ? (db.items.length ? "Nenhum lettering com esse nome." : "O banco ainda está vazio. Crie letterings na aba Lettering e clique em Salvar no banco.") : "Carregando o banco…"}</div>`;
+  list.hidden = false;
+}
+$("spkSearch").addEventListener("focus", () => { renderSpkList(); if (!db.loaded) loadDB().then(renderSpkList).catch(() => {}); });
+$("spkSearch").addEventListener("input", renderSpkList);
+$("spkSearch").addEventListener("blur", () => setTimeout(() => { $("spkList").hidden = true; }, 180));
+$("spkList").addEventListener("mousedown", e => e.preventDefault());
+$("spkList").addEventListener("click", e => {
+  const b = e.target.closest("[data-addspk]"); if (!b) return;
+  const en = db.items.find(x => x.id === b.dataset.addspk); if (!en) return;
+  speakers.push(en); $("spkSearch").value = ""; $("spkList").hidden = true; renderSpeakers();
+});
+$("spkChips").addEventListener("click", e => {
+  const b = e.target.closest("[data-rmspk]"); if (!b) return;
+  const i = +b.dataset.rmspk; speakers.splice(i, 1);
+  for (const k in cutSpk){ if (cutSpk[k] === i) cutSpk[k] = -1; else if (cutSpk[k] > i) cutSpk[k]--; }
+  renderSpeakers();
+});
+/* coloca o lettering de cada speaker no começo dos cortes em que ele passa a falar */
+function placeSpeakers(cuts){
+  P.overlays = P.overlays.filter(o => !o.speaker);
+  if (!speakers.length) return 0;
+  const starts = clipStarts(P), total = totalDuration(P); let prev = -2, n = 0;
+  P.clips.forEach((c, i) => {
+    const k = cuts[i] ?? -1;
+    if (k >= 0 && k !== prev){
+      const sp = speakers[k], T = r3(starts[i] + Math.min(0.4, (c.out - c.in) / 4)), dur = r3(Math.max(MIN_CLIP, Math.min(5, total - T)));
+      P.overlays.push({ id: uid(), kind: "lettering", speaker: sp.id, start: T, dur, track: 0, rel: { rx: 0, ry: 0, rs: 1 }, L: { ...L_DEFAULTS, ...sp.L, exitOn: sp.L?.exitOn ?? true } });
+      n++;
+    }
+    prev = k;
+  });
+  return n;
+}
 let stopAt = null;
 $("cutTable").addEventListener("click", e => {
   const b = e.target.closest("[data-prev]"); if (!b) return;
@@ -154,9 +226,11 @@ srcVideo.addEventListener("seeking", () => { if (srcVideo.paused) stopAt = null;
 const newFrame = () => ({ mode: "fill", x: 0.5, y: 0.5, zoom: 1 });
 async function build(){
   const S = P.source; if (!S) return;
-  const cuts = parsed.cuts.filter(c => c.ok);
-  P.clips = cuts.map(c => ({ id: uid(), in: r3(c.start), out: r3(Math.min(c.end, S.duration)), label: c.label || "", frames: { reels: defaultFrame("reels"), square: defaultFrame("square"), wide: defaultFrame("wide") } })).filter(c => c.out - c.in >= MIN_CLIP);
-  if (!P.clips.length) return;
+  const cuts = parsed.cuts.map((c, i) => ({ c, i })).filter(x => x.c.ok && Math.min(x.c.end, S.duration) - x.c.start >= MIN_CLIP);
+  if (!cuts.length) return;
+  P.clips = cuts.map(({ c }) => ({ id: uid(), in: r3(c.start), out: r3(Math.min(c.end, S.duration)), label: c.label || "", frames: { reels: defaultFrame("reels"), square: defaultFrame("square"), wide: defaultFrame("wide") } }));
+  const clipSpk = cuts.map(({ i }) => spkOf(i));
+  importBusy = true;
   log("info", `montando timeline com ${P.clips.length} corte(s)`);
   srcVideo.pause();
   const sourceIsWide = S.w / S.h > 9 / 16 + 0.01;      // vai precisar cortar as laterais em pelo menos um formato
@@ -179,13 +253,15 @@ async function build(){
   const total = totalDuration(P);
   P.overlays = P.overlays.filter(o => o.start < total - MIN_CLIP);
   normalize();
-  built = true; sel = null;
-  document.querySelectorAll(".step").forEach(b => b.disabled = false);
-  $("projSave").disabled = false;
+  const nSpk = placeSpeakers(clipSpk);
+  for (const m of P.overlays) if (m.kind === "image" || m.kind === "video") liftLetterings(m);
+  if (!built) P.capStyle.anim = "pop";            // legendas novas entram com a animação Pop
+  setBuilt(true); sel = null; importBusy = false;
   hist = []; fut = []; commit();
   refreshCuts();
-  goStep(2);
+  closeModal("importDlg"); setView(2);
   requestAnimationFrame(() => { fitZoom(); player.seek(0); renderInspector(); });
+  if (nSpk) toast(`${nSpk} lettering${nSpk > 1 ? "s" : ""} de speaker na timeline.`, "ok");
   if ($("autoCap").checked) runAutoCaptions();
 }
 $("build").addEventListener("click", () => build());
@@ -443,10 +519,12 @@ async function addMediaFile(file, forceAudio = false){
 /* ---------- Dock de mídias (estilo macOS): ampliação ao passar o mouse, arrastar para a timeline ---------- */
 const dock = $("dock");
 function renderDock(){
-  const items = [`<button class="dk add" data-act="media" title="Import media"><span class="ic">+</span><span class="tip">Import media</span></button>`,
-    `<div class="dk" draggable="true" data-lettering="1" title="Lettering"><span class="ic let">Aa</span><span class="tip">Lettering</span></div>`,
-    `<div class="dk" draggable="true" data-caption="1" title="Caption"><span class="ic cap">CC</span><span class="tip">Caption</span></div>`,
-    `<button class="dk" data-act="footer" title="Footer"><span class="ic foot">▭</span><span class="tip">Footer (opens the footer generator)</span></button>`];
+  const items = [`<button class="dk add" data-act="media" aria-label="Import media"><span class="ic">+</span><span class="tip">Import media (images, videos, audio)</span></button>`,
+    `<div class="dk" draggable="true" data-lettering="1" tabindex="0" role="button" aria-label="Lettering"><span class="ic let">Aa</span><span class="tip">Lettering (new or from the database)</span></div>`,
+    `<div class="dk" draggable="true" data-caption="1" tabindex="0" role="button" aria-label="Caption"><span class="ic cap">CC</span><span class="tip">Caption</span></div>`,
+    `<button class="dk" data-act="footer" aria-label="Footer"><span class="ic foot">▭</span><span class="tip">Footer (opens the Rodapé tab)</span></button>`,
+    `<button class="dk" data-act="music" aria-label="Music"><span class="ic musadd">♪</span><span class="tip">Music</span></button>`];
+  if (media.size) items.push(`<i class="dk sep" aria-hidden="true"></i>`);
   for (const m of media.values()){
     const ic = m.thumb ? `<img src="${m.thumb}" alt="">` : `<span class="ic mus">♪</span>`;
     items.push(`<div class="dk" draggable="true" data-media="${m.id}">${ic}<span class="tip"></span></div>`);
@@ -478,10 +556,22 @@ dock.addEventListener("dragstart", e => {
   e.dataTransfer.setData(type, c.dataset.media || "1"); e.dataTransfer.effectAllowed = "copy";
   dockPt = null; magnify();
 });
-dock.addEventListener("click", e => { if (e.target.closest('[data-act="media"]')) $("fileMedia").click(); if (e.target.closest('[data-act="footer"]')) openFooter(); });
+dock.addEventListener("click", e => {
+  const c = e.target.closest(".dk"); if (!c) return;
+  const act = c.dataset.act;
+  if (act === "media") return $("fileMedia").click();
+  if (!built){ toast("Adicione o vídeo primeiro (botão + no centro).", "warn"); return; }
+  if (act === "footer") openFooter();
+  else if (act === "music") $("fileMusic").click();
+  else if (c.dataset.lettering) openLetPick(player.T);
+  else if (c.dataset.caption) addCaption(player.T);
+});
+dock.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[role=button]")){ e.preventDefault(); e.target.click(); } });
 dock.addEventListener("dblclick", e => {
   const c = e.target.closest(".dk"); if (!c || c.dataset.act) return;
-  if (c.dataset.lettering) addLettering(player.T); else if (c.dataset.caption) addCaption(player.T); else placeMedia(media.get(c.dataset.media), player.T);
+  if (!built) return;
+  if (c.dataset.lettering || c.dataset.caption) return;          // o clique simples já adiciona
+  placeMedia(media.get(c.dataset.media), player.T);
 });
 
 function freeTrack(start, dur, ignoreId){
@@ -540,7 +630,30 @@ function addLettering(T, track, Lstate){
   P.overlays.push(o); commit();
   select({ type: "ov", id: o.id }); renderTimeline(); player.seek(Math.min(total - 0.01, o.start + 1.5));
 }
-$("addLettering").addEventListener("click", () => openLetteringGen());
+
+/* ---------- "+ Lettering": criar um novo (Gerador de Lettering) ou escolher do banco ---------- */
+let letInsert = null;             // onde o próximo lettering entra: { T, track }
+function openLetPick(T, track){
+  letInsert = { T, track };
+  $("lpSearch").value = ""; openModal("letPick"); renderLetPick();
+  if (!db.loaded) loadDB().then(renderLetPick).catch(() => renderLetPick());
+  setTimeout(() => $("lpSearch").focus(), 30);
+}
+function renderLetPick(){
+  const res = searchDB($("lpSearch").value).slice(0, 80);
+  $("lpList").innerHTML = res.length ? res.map(e => `<button data-lp="${esc(e.id)}"><b>${esc(entryName(e))}${e.local ? '<span class="tag">só neste navegador</span>' : ""}</b><span>${esc(String(e.L?.desc || "").replace(/\n/g, " "))}</span></button>`).join("")
+    : `<div class="none">${!db.loaded ? "Carregando o banco…" : db.items.length ? "Nada encontrado." : "O banco ainda está vazio: crie um novo e use Salvar no banco."}</div>`;
+  $("lpNote").textContent = db.error ? "Não consegui ler o banco agora (" + db.error + "). " : "";
+}
+$("lpSearch").addEventListener("input", renderLetPick);
+$("lpNew").addEventListener("click", () => { closeModal("letPick"); openLetteringGen(); });
+$("lpList").addEventListener("click", e => {
+  const b = e.target.closest("[data-lp]"); if (!b) return;
+  const en = db.items.find(x => x.id === b.dataset.lp); if (!en) return;
+  closeModal("letPick");
+  addLettering(letInsert?.T ?? player.T, letInsert?.track, { ...L_DEFAULTS, ...en.L, exitOn: en.L?.exitOn ?? true });
+  letInsert = null;
+});
 
 /* ---------- legendas (camada própria, em px do reels) ---------- */
 function addCaption(T, text = "Type your caption"){
@@ -575,7 +688,6 @@ function captionsFromLabels(){
   commit(); renderTimeline(); renderInspector(); player.invalidate();
   toast(n ? `${n} captions created from the quoted lines. Check their timing.` : "No clip description has a quoted line.", n ? "ok" : "warn");
 }
-$("addCaption").addEventListener("click", () => addCaption(player.T));
 
 /* ---------- Rodapé: o Gerador de Rodapé abre numa aba própria; "Adicionar ao vídeo" traz o PNG para a timeline ---------- */
 let footerTarget = null;          // id da sobreposição de rodapé sendo editada (null = novo)
@@ -591,9 +703,8 @@ async function openFooter(targetId = null){
   const f = $("footFrame");
   if (IN_ARTIFACT){ f.hidden = true; $("footNote").hidden = false; $("footAdd").hidden = true; }
   else if (!f.getAttribute("src")){ const u = await footerUrl(); f.src = u; log("info", `gerador de rodapé: ${u}`); }
-  showSub(4); goStep(4);
+  setView(4);
 }
-$("addFooter").addEventListener("click", () => openFooter());
 
 /* ---------- Lettering: o Gerador de Lettering abre numa aba da edição ----------
    O gerador salva tudo no navegador (localStorage "gerador-lettering-v4"); como fica no mesmo site,
@@ -620,22 +731,107 @@ async function openLetteringGen(targetId = null){
     if (!f.getAttribute("src") || o) f.src = u + (o ? (u.includes("?") ? "&" : "?") + "t=" + Date.now() : "");
     log("info", `gerador de lettering: ${u}`);
   }
-  showSub(5); goStep(5);
+  setView(5);
 }
-$("letBack").addEventListener("click", () => goStep(2));
-$("letBasic").addEventListener("click", () => { goStep(2); addLettering(player.T); });
-$("letAdd").addEventListener("click", () => {
+$("letBasic").addEventListener("click", () => { if (!built) return toast("Importe o vídeo primeiro.", "warn"); setView(2); addLettering(player.T); });
+/* estado atual do Gerador de Lettering (ele salva no navegador a cada mudança) */
+function generatorLettering(){
   let st = null; try { st = JSON.parse(localStorage.getItem(LET_KEY) || "null"); } catch (e) {}
-  if (!st){ toast("Monte o lettering no gerador primeiro.", "warn"); return; }
+  if (!st) return null;
   const L = { ...L_DEFAULTS }; for (const k in st) if (!LET_SKIP.includes(k)) L[k] = st[k];
   L.exitOn = st.exitOn ?? true;
+  return L;
+}
+$("letAdd").addEventListener("click", () => {
+  if (!built){ toast("Importe o vídeo primeiro: o lettering entra na timeline dele.", "warn"); return; }
+  const L = generatorLettering();
+  if (!L){ toast("Monte o lettering no gerador primeiro.", "warn"); return; }
   const o = letTarget && P.overlays.find(x => x.id === letTarget);
-  goStep(2);
+  setView(2);
   if (o){ o.L = L; commit(); renderTimeline(); select({ type: "ov", id: o.id }); renderInspector(); player.invalidate(); toast("Lettering atualizado.", "ok"); }
-  else { addLettering(player.T, undefined, L); toast("Lettering adicionado no cursor.", "ok"); }
+  else { addLettering(letInsert?.T ?? player.T, letInsert?.track, L); letInsert = null; toast("Lettering adicionado no cursor.", "ok"); }
   log("ok", `lettering do gerador: ${(L.title || "").split("\n")[0]}`);
 });
-$("footBack").addEventListener("click", () => goStep(2));
+$("letSave").addEventListener("click", async () => {
+  const L = generatorLettering();
+  if (!L || !String(L.title || "").trim()){ toast("Monte o lettering no gerador primeiro.", "warn"); return; }
+  await saveLetteringToDB(L, $("letSave"));
+});
+async function saveLetteringToDB(L, btn){
+  if (btn) btn.disabled = true;
+  try {
+    if (!db.loaded) await loadDB();
+    const r = await addToDB(L);
+    const nm = entryName(r.entry);
+    if (r.dup) toast(`"${nm}" já está no banco.`, "ok");
+    else if (r.where === "local") toast(`"${nm}" salvo só neste navegador: o banco compartilhado ainda não está ligado (veja o ícone do banco, à esquerda).`, "warn");
+    else toast(`"${nm}" salvo no banco de letterings.`, "ok");
+    log("ok", `banco de letterings: ${nm} (${r.dup ? "já existia" : r.where})`);
+  } catch (err){ log("erro", "banco de letterings:", err); toast("Não salvou no banco: " + (err.message || err), "warn"); }
+  finally { if (btn) btn.disabled = false; }
+}
+
+/* ---------- Banco de letterings: lista, busca e área do administrador ---------- */
+function dbModeText(){
+  const n = db.items.filter(x => !x.local).length, loc = db.items.filter(x => x.local).length;
+  const base = `${n} lettering${n === 1 ? "" : "s"} no banco${loc ? ` · ${loc} salvo${loc > 1 ? "s" : ""} só neste navegador` : ""}. `;
+  if (IN_ARTIFACT) return base + "Neste artefato o banco do GitHub fica bloqueado: o que você salvar aqui fica só nesta visualização.";
+  if (isAdmin()) return base + "Você está como administrador: pode renomear e excluir.";
+  if (db.workerUrl) return base + "Qualquer pessoa pode adicionar (botão Salvar no banco, na aba Lettering). Só o administrador renomeia e exclui.";
+  return base + "O banco compartilhado ainda não aceita letterings de quem não tem a chave: o administrador precisa ligar o Worker (área do administrador, abaixo). Até lá, o que for salvo fica só neste navegador.";
+}
+function renderDB(){
+  $("dbMode").textContent = (db.error ? `Não consegui ler o banco agora (${db.error}). ` : "") + dbModeText();
+  const res = searchDB($("dbSearch").value), adm = isAdmin();
+  $("dbList").innerHTML = res.length ? res.map(e => `<div class="dbrow" data-id="${esc(e.id)}">
+      <div><b>${esc(entryName(e))}${e.local ? '<span class="tag">só neste navegador</span>' : ""}</b><span>${esc(String(e.L?.desc || "").replace(/\n/g, " "))}${e.L?.crmNum ? " · CRM " + esc(e.L.crmUF || "") + " " + esc(e.L.crmNum) : ""}</span></div>
+      <div class="row">${built ? `<button class="seg" data-dbact="use">Use</button>` : ""}${adm && !e.local ? `<button class="seg" data-dbact="ren">Rename</button>` : ""}${adm || e.local ? `<button class="seg" data-dbact="del">Delete</button>` : ""}</div>
+    </div>`).join("") : `<div class="none hint">${!db.loaded ? "Carregando…" : db.items.length ? "Nada encontrado." : "Nenhum lettering ainda. Crie na aba Lettering e clique em Salvar no banco."}</div>`;
+  $("admOff").hidden = adm; $("admOn").hidden = !adm; $("admWorker").hidden = !adm;
+  if (adm){ $("admWho").textContent = "Conectado" + (db.admin.login ? " como " + db.admin.login : "") + "."; $("admWorkerUrl").value = db.workerUrl || ""; $("admPublish").hidden = !db.items.some(x => x.local); }
+}
+async function openDB(){
+  openModal("dbDlg"); renderDB();
+  try { await loadDB(); } catch (e){ db.error = e.message; }
+  renderDB();
+}
+$("railDB").addEventListener("click", openDB);
+$("dbSearch").addEventListener("input", renderDB);
+$("dbReload").addEventListener("click", async () => { $("dbReload").disabled = true; try { await loadDB(); } catch (e){ db.error = e.message; } renderDB(); $("dbReload").disabled = false; });
+$("dbList").addEventListener("click", async e => {
+  const b = e.target.closest("[data-dbact]"); if (!b) return;
+  const id = b.closest("[data-id]").dataset.id, en = db.items.find(x => x.id === id); if (!en) return;
+  const act = b.dataset.dbact, msg = $("admMsg");
+  if (act === "use"){ closeModal("dbDlg"); addLettering(player.T, undefined, { ...L_DEFAULTS, ...en.L, exitOn: en.L?.exitOn ?? true }); return; }
+  if (act === "ren"){
+    const row = b.closest(".dbrow"), box = row.firstElementChild;
+    box.innerHTML = `<input type="text" value="${esc(entryName(en))}" aria-label="Novo nome">`;
+    b.textContent = "Save"; b.dataset.dbact = "ren2"; box.querySelector("input").focus(); return;
+  }
+  b.disabled = true;
+  try {
+    if (act === "ren2"){ const nm = b.closest(".dbrow").querySelector("input").value.trim(); if (!nm) throw new Error("o nome não pode ficar vazio"); await renameInDB(id, nm); setStatus(msg, `Renomeado para "${nm}".`, "ok"); }
+    if (act === "del"){ if (!confirm(`Excluir "${entryName(en)}" do banco?`)){ b.disabled = false; return; } await removeFromDB(id); setStatus(msg, `"${entryName(en)}" excluído.`, "ok"); }
+    await loadDB();
+  } catch (err){ setStatus(msg, "Erro: " + (err.message || err), "err"); }
+  renderDB();
+});
+$("admConnect").addEventListener("click", async () => {
+  const t = $("admToken").value.trim(), msg = $("admMsg");
+  if (!t){ setStatus(msg, "Cole a chave do GitHub.", "warn"); return; }
+  $("admConnect").disabled = true; setStatus(msg, "Conectando…");
+  try { await connectAdmin(t, $("admRemember").checked); $("admToken").value = ""; setStatus(msg, "Conectado. Mudanças viram commits no repositório.", "ok"); }
+  catch (err){ setStatus(msg, "Não conectou: " + (err.message || err), "err"); }
+  $("admConnect").disabled = false; renderDB();
+});
+$("admOut").addEventListener("click", async () => { disconnectAdmin(); setStatus($("admMsg"), "Desconectado. A chave foi apagada deste navegador."); try { await loadDB(); } catch (e) {} renderDB(); });
+$("admPublish").addEventListener("click", async () => { try { const n = await publishLocals(); setStatus($("admMsg"), `${n} lettering(s) enviados ao banco.`, "ok"); } catch (err){ setStatus($("admMsg"), "Erro: " + (err.message || err), "err"); } renderDB(); });
+$("admWorkerSave").addEventListener("click", async () => {
+  try { await setWorkerUrl($("admWorkerUrl").value); setStatus($("admMsg"), $("admWorkerUrl").value.trim() ? "Endereço do Worker salvo: em 1 a 2 minutos todos podem adicionar letterings." : "Worker desligado.", "ok"); }
+  catch (err){ setStatus($("admMsg"), "Erro: " + (err.message || err), "err"); }
+  renderDB();
+});
+
 $("footImport").addEventListener("click", () => $("fileFooter").click());
 $("fileFooter").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (f){ const m = await addMediaFile(f); if (m) placeFooter(m); } });
 /* coloca (ou troca) o PNG do rodapé na timeline */
@@ -655,6 +851,7 @@ function placeFooter(m){
   log("ok", `rodapé adicionado: ${m.w}×${m.h}`); toast("Rodapé adicionado ao vídeo.", "ok");
 }
 $("footAdd").addEventListener("click", async () => {
+  if (!built){ toast("Importe o vídeo primeiro: o rodapé entra por cima dele.", "warn"); return; }
   const w = $("footFrame").contentWindow;
   if (!w || typeof w.exportCanvas !== "function"){ toast("O gerador de rodapé ainda está carregando.", "warn"); return; }
   let c;
@@ -711,10 +908,9 @@ async function runAutoCaptions(){
     capStatus("Auto captions failed: " + (err.message || err) + ". Open Debug for details.");
   } finally { capBusy = false; }
 }
-$("addMedia").addEventListener("click", () => $("fileMedia").click());
-$("addMusic").addEventListener("click", () => $("fileMusic").click());
 $("fileMedia").addEventListener("change", async e => {
   let T = player.T;
+  if (!built){ const v = [...e.target.files].find(f => guessKind(f) === "video"); e.target.value = ""; if (v) takeSource(v); else toast("Adicione o vídeo principal primeiro.", "warn"); return; }
   for (const f of e.target.files){ const m = await addMediaFile(f); if (m){ placeMedia(m, T); } }
   e.target.value = "";
 });
@@ -855,8 +1051,8 @@ function yInContent(clientY){ return clientY - content.getBoundingClientRect().t
 
 /* ---- encaixe magnético (início/fim dos itens, cursor e cortes) ---- */
 function snapPoints(exclude){
-  const pts = [0, totalDuration(P), player.T];
-  let t = 0; for (const c of P.clips){ t += c.out - c.in; pts.push(t); }
+  const pts = [0, totalDuration(P), player.T];             // cursor no instante em que o arraste começou
+  let t = 0; for (const c of P.clips){ t += c.out - c.in; if (c.id !== exclude) pts.push(t); }
   for (const o of P.overlays) if (o.id !== exclude) pts.push(o.start, o.start + o.dur);
   if (P.music && exclude !== "music") pts.push(P.music.start, P.music.start + P.music.dur);
   return pts;
@@ -899,7 +1095,7 @@ itemsLayer.addEventListener("pointermove", e => {
     if (drag.part === "l"){ o.in = r3(clamp(g.in + dt, 0, o.out - MIN_CLIP)); previewT = starts[idx] + 0.001; }
     else if (drag.part === "r"){
       let out = clamp(g.out + dt, o.in + MIN_CLIP, src);
-      const s = snapT(starts[idx] + out - o.in, [player.T]); if (s != null && s - starts[idx] >= MIN_CLIP){ out = o.in + s - starts[idx]; snapped = s; }
+      const s = snapT(starts[idx] + out - o.in, drag.pts); if (s != null && s - starts[idx] >= MIN_CLIP && o.in + s - starts[idx] <= src){ out = o.in + s - starts[idx]; snapped = s; }
       o.out = r3(out); previewT = starts[idx] + (o.out - o.in) - 0.02;
     } else {
       // reordenar: mostra onde o corte vai entrar
@@ -1014,7 +1210,7 @@ function dropTarget(e){
 }
 async function handleDrop(e, T, track){
   const dt = e.dataTransfer;
-  if (dt.getData("text/x-lettering")) return addLettering(T, track);
+  if (dt.getData("text/x-lettering")) return openLetPick(T, track);
   if (dt.getData("text/x-caption")) return addCaption(T);
   const mid = dt.getData("text/x-media");
   if (mid) return placeMedia(media.get(mid), T, track);
@@ -1027,9 +1223,9 @@ tl.addEventListener("dragover", e => { if (!built) return; e.preventDefault(); t
 tl.addEventListener("dragleave", e => { if (!tl.contains(e.relatedTarget)) tl.classList.remove("over"); });
 tl.addEventListener("drop", e => { e.preventDefault(); tl.classList.remove("over"); const d = dropTarget(e); handleDrop(e, d.T, d.track); });
 const stage = $("stage");
-stage.addEventListener("dragover", e => { if (!built) return; e.preventDefault(); stage.classList.add("over"); });
+stage.addEventListener("dragover", e => { if (!built && !e.dataTransfer.types.includes("Files")) return; e.preventDefault(); stage.classList.add("over"); });
 stage.addEventListener("dragleave", () => stage.classList.remove("over"));
-stage.addEventListener("drop", e => { e.preventDefault(); stage.classList.remove("over"); handleDrop(e, player.T, null); });
+stage.addEventListener("drop", e => { e.preventDefault(); stage.classList.remove("over"); if (!built){ takeSource(e.dataTransfer.files[0]); return; } handleDrop(e, player.T, null); });
 
 /* ================= seleção, edição, desfazer ================= */
 function selObj(){
@@ -1200,7 +1396,7 @@ function paste(){
 function zoomTimeline(f){ const x = player.T * pps - scroll.scrollLeft; pps = clamp(pps * f, 8, 300); $("zoom").value = Math.round(pps); renderTimeline(true); scroll.scrollLeft = player.T * pps - x; }
 
 document.addEventListener("keydown", e => {
-  if ($("step2").hidden) return;
+  if ($("step2").hidden || anyModal()) return;
   if (e.target.closest("input,textarea,select,[contenteditable]")) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey, fr = 1 / 30;
   if (mod){
@@ -1245,10 +1441,17 @@ const range = (k, label, min, max, step, obj = "item", fmt = "") => `<div class=
 const numIn = (k, label, min, max, step, obj = "item") => `<div class="f"><label>${label}</label><input type="number" data-obj="${obj}" data-k="${k}" data-t="num" min="${min}" max="${max}" step="${step}"></div>`;
 const check = (k, label, obj = "item") => `<label class="check"><input type="checkbox" data-obj="${obj}" data-k="${k}" data-t="check"> ${label}</label>`;
 
+/* tamanho e largura da legenda no formato atual (cada formato guarda os seus) */
+function capFmt(fid = fmt){
+  const cs = P.capStyle; cs.by = cs.by || {};
+  if (!cs.by[fid]){ const r = capOf(cs, fid); cs.by[fid] = { size: r.size, maxW: r.maxW }; }
+  return cs.by[fid];
+}
 function objFor(name){
   const o = selObj();
   if (name === "capy"){ P.capStyle.yBy = { ...CAP_Y, ...(P.capStyle.y != null && !P.capStyle.yBy ? { reels: P.capStyle.y } : {}), ...(P.capStyle.yBy || {}) }; return P.capStyle.yBy; }
   if (name === "rel") return o && sel?.type === "ov" ? relOf(o, fmt) : null;
+  if (name === "capf") return capFmt();
   return { item: o, frame: o && sel?.type === "clip" ? F(o) : null, L: o?.L, proj: P, cap: P.capStyle }[name];
 }
 function fmtOut(v, fmt){ return fmt === "%" ? Math.round(v * 100) + "%" : fmt === "x" ? v.toFixed(2) + "×" : fmt === "s" ? v.toFixed(1) + "s" : String(v); }
@@ -1318,7 +1521,7 @@ function getMulti(key){
   if (g === "clip") return k === "bg" ? (F(o).bg ?? FIT_DEFAULTS.bg) : (F(o)[k] ?? FIT_DEFAULTS[k]);
   if (g === "lett") return k === "rs" ? relOf(o, fmt).rs : o.L[k];
   if (g === "media") return k === "rs" ? relOf(o, fmt).rs : o[k];
-  if (g === "cap") return P.capStyle[k] ?? CAP_DEFAULTS[k];
+  if (g === "cap") return k === "size" || k === "maxW" ? capFmt()[k] : P.capStyle[k] ?? CAP_DEFAULTS[k];
   return o[k];
 }
 function setMulti(key, v){
@@ -1331,7 +1534,7 @@ function setMulti(key, v){
     else if (k === "preset"){ if (v !== "") Object.assign(o.L, PRESETS[+v].v); }
     else if (k === "rs") relEdit(o).rs = v; else o.L[k] = v; }
   if (g === "media") for (const o of G.media){ if (k === "rs") relEdit(o).rs = v; else o[k] = v; }
-  if (g === "cap") P.capStyle[k] = v;
+  if (g === "cap"){ if (k === "size" || k === "maxW") capFmt()[k] = v; else P.capStyle[k] = v; }
   if (g === "mus") for (const o of G.mus) o[k] = v;
   if (g === "ov") for (const o of G.ov) o[k] = v;
 }
@@ -1354,14 +1557,14 @@ function renderMulti(){
       <div class="f"><label>Box</label><select data-m="lett.preset" data-t="text"><option value="">—</option>${PRESETS.map((p, i) => `<option value="${i}">${p.name}</option>`).join("")}</select></div>
       <label class="check"><input type="checkbox" data-m="lett.dotsOn" data-t="check"> Brand circles</label>
       <label class="check"><input type="checkbox" data-m="lett.exitOn" data-t="check"> Exit animation</label>
-      ${scopeRow(G.lett[0])}${mr("lett.rs", "Scale", 0.3, 2.5, 0.01, "%")}</div>`;
+      <p class="hint" style="margin:0">Scale and position apply to ${FORMATS[fmt].label} only: each format keeps its own.</p>${mr("lett.rs", "Scale", 0.3, 2.5, 0.01, "%")}</div>`;
   if (G.media.length) h += `<div class="sec"><b>Media (${G.media.length})</b>
       <div class="row">${mb("media.fit", "cover", "Full screen")}${mb("media.fit", "free", "Free")}</div>
       ${scopeRow(G.media[0])}${mr("media.rs", "Size", 0.04, 3, 0.01, "%")}${mr("media.opacity", "Opacity", 0, 1, 0.01, "%")}
       <div class="fields"><div class="f"><label>Fade in (s)</label><input type="number" data-m="media.fadeIn" data-t="num" min="0" max="10" step="0.05"></div><div class="f"><label>Fade out (s)</label><input type="number" data-m="media.fadeOut" data-t="num" min="0" max="10" step="0.05"></div></div></div>`;
   if (G.cap.length) h += `<div class="sec"><b>Captions (${G.cap.length})</b><p class="hint" style="margin:0">Caption style and animation are shared by all captions.</p>
       <div class="row">${mb("cap.anim", "pop", "Pop")}${mb("cap.anim", "fade", "Fade up")}${mb("cap.anim", "words", "Word by word")}${mb("cap.anim", "none", "None")}</div>
-      <div class="row">${mb("cap.style", "box", "Box")}${mb("cap.style", "outline", "Outline")}${mb("cap.style", "shadow", "Shadow")}</div>${mr("cap.size", "Size (px)", 30, 130, 1)}</div>`;
+      <div class="row">${mb("cap.style", "box", "Box")}${mb("cap.style", "outline", "Outline")}${mb("cap.style", "shadow", "Shadow")}</div>${mr("cap.size", `Size (${FORMATS[fmt].short}, px)`, 24, 130, 1)}</div>`;
   if (G.mus.length) h += `<div class="sec"><b>Music</b>${mr("mus.vol", "Volume", 0, 1, 0.01, "%")}</div>`;
   h += `<div class="row"><button class="seg" id="mDel">Delete selected</button><button class="seg" id="mNone">Deselect</button></div>`;
   insp.innerHTML = h;
@@ -1407,7 +1610,7 @@ function renderInspector(){
         <p class="hint" style="margin:0">Auto captions transcribe the speech of every clip in the browser. Results are saved, so rebuilding or trimming reuses them.</p>
       </div>
       <div class="sec"><b>How to edit</b>
-        <p class="hint" style="margin:0">Click an item on the timeline to edit it. Drag clip edges to trim (you can extend past the cut list: the original is never cut). Drag the middle of a clip to reorder.<br><br>Use <b>+ Lettering</b>, <b>+ Media</b> or drop images/videos from your computer onto the timeline to add overlays. In the preview, drag to move and use the corner handles to scale.</p>
+        <p class="hint" style="margin:0">Click an item on the timeline to edit it. Drag clip edges to trim (you can extend past the cut list: the original is never cut). Drag the middle of a clip to reorder.<br><br>Use the dock above the timeline (<b>+</b>, <b>Aa</b>, <b>CC</b>, footer, music) or drop images/videos from your computer onto the timeline. In the preview, drag to move and use the corner handles to scale.</p>
       </div>`;
   } else if (sel.type === "clip"){
     const i = P.clips.indexOf(o) + 1;
@@ -1444,9 +1647,10 @@ function renderInspector(){
       </div>
       <div class="sec"><b>Style (all captions)</b>
         <div class="row"><button class="seg" data-capstyle="box">Box</button><button class="seg" data-capstyle="outline">Outline</button><button class="seg" data-capstyle="shadow">Shadow</button></div>
-        ${range("size", "Size (px)", 30, 130, 1, "cap")}
+        <p class="hint" style="margin:0">Size, width and position below apply to <b>${FORMATS[fmt].label}</b> only.</p>
+        ${range("size", `Size (${FORMATS[fmt].short}, px)`, 24, 130, 1, "capf")}
         ${range(fmt, `Vertical position (${FORMATS[fmt].short})`, 0.08, 0.95, 0.001, "capy", "%")}
-        ${range("maxW", "Max width", 0.4, 0.96, 0.01, "cap", "%")}
+        ${range("maxW", `Max width (${FORMATS[fmt].short})`, 0.4, 1.6, 0.01, "capf", "%")}
         <div class="fields">
           <div class="f"><label>Text color</label><input type="color" data-obj="cap" data-k="color" data-t="text"></div>
           <div class="f"><label>${cs.style === "outline" ? "Outline color" : cs.style === "box" ? "Box color" : "—"}</label><input type="color" data-obj="cap" data-k="boxColor" data-t="text"${cs.style === "shadow" ? " disabled" : ""}></div>
@@ -1473,9 +1677,9 @@ function renderInspector(){
         <div class="f"><label>Box</label><select id="boxPreset"><option value="">—</option>${PRESETS.map((p, i) => `<option value="${i}">${p.name}</option>`).join("")}</select></div>
         ${check("dotsOn", "Brand circles", "L")}
         ${check("exitOn", "Exit animation", "L")}
-        ${scopeRow(o)}
-        ${range("rs", "Scale", 0.3, 2.5, 0.01, "rel", "%")}
-        <div class="row"><button class="seg" id="resetPos">Reset position</button><button class="seg" id="openLetGen">Edit in Lettering generator</button></div>
+        <p class="hint" style="margin:0">Scale and position below apply to <b>${FORMATS[fmt].label}</b> only: each format keeps its own size.</p>
+        ${range("rs", `Scale (${FORMATS[fmt].short})`, 0.3, 2.5, 0.01, "rel", "%")}
+        <div class="row"><button class="seg" id="resetPos">Reset ${FORMATS[fmt].short}</button><button class="seg" id="openLetGen">Edit in Lettering generator</button><button class="seg" id="saveLetDB">Save to database</button></div>
         <p class="hint" style="margin:0">Typography, colors and timing come from what is saved in Gerador de Lettering on this browser. <button class="seg" id="reloadStyle">Reload saved style</button></p>
       </div>`;
   } else if (sel.type === "ov"){
@@ -1562,6 +1766,7 @@ function bindExtras(o){
     rq.addEventListener("input", () => { L.rqes = [{ esp: L.rqes?.[0]?.esp || "", num: rq.value.replace(/\D/g, "") }]; player.invalidate(); });
     rq.addEventListener("change", () => { rq.value = L.rqes[0].num; lChanged(); });
     on("openLetGen", () => openLetteringGen(o.id));
+    on("saveLetDB", () => saveLetteringToDB(L, $("saveLetDB")));
     on("resetPos", () => { const t = relEdit(o); t.rx = 0; t.ry = 0; t.rs = 1; lChanged(); });
     on("reloadStyle", () => { Object.assign(L, savedLetteringStyle()); lChanged(); toast("Gerador de Lettering style applied.", "ok"); });
     const rs = $("recentL");
@@ -1590,6 +1795,8 @@ function renderSummary(){
   if (!exportSupported()) setStatus($("expStatus"), "Este navegador não exporta vídeo. Use o Chrome ou o Edge atualizados no computador.", "err");
 }
 $("prSrc").addEventListener("change", () => { $("prSrc").dataset.touched = "1"; });
+function openExport(){ if (!built) return; $("expName").value = $("expName").value || safeName($("projName").value.trim() || baseName()); renderSummary(); openModal("exportDlg"); }
+$("openExport").addEventListener("click", openExport);
 const chosenFormats = () => [...document.querySelectorAll("#expFmts input:checked")].map(i => i.value);
 $("doExport").addEventListener("click", async () => {
   if (!exportSupported()){ setStatus($("expStatus"), "Este navegador não exporta vídeo. Use o Chrome ou o Edge atualizados.", "err"); return; }
@@ -1748,7 +1955,7 @@ async function openProject(file){
     } else if (P.source && P.source.name === json.source?.name && P.source.file.size === json.source?.size){
       const pj = pendingProject; pendingProject = null; applyProject(pj, P.source.file);
     } else {
-      goStep(1);
+      openImport();
       setStatus($("s1Status"), `Projeto "${json.name}" aberto. Agora escolha o vídeo original: ${json.source?.name || ""} (${((json.source?.size || 0) / 1e6).toFixed(0)} MB).`, "warn");
       $("drop").hidden = false; $("srcBox").hidden = true;
     }
@@ -1764,12 +1971,10 @@ function applyProject(json, srcFile){
   P.clips = json.clips || []; P.overlays = json.overlays || []; P.music = json.music || null;
   P.origVol = json.origVol ?? 1; P.origMute = !!json.origMute; P.capStyle = { ...CAP_DEFAULTS, ...(json.capStyle || {}) };
   normalize();
-  built = true; sel = null;
-  document.querySelectorAll(".step").forEach(b => b.disabled = false);
-  $("projSave").disabled = false;
+  setBuilt(true); sel = null;
   player.setMusic(P.music ? media.get(P.music.mediaId)?.url : null);
   hist = []; fut = []; commit(); refreshCuts();
-  goStep(2);
+  closeModal("importDlg"); setView(2);
   requestAnimationFrame(() => { fitZoom(); player.seek(0); renderInspector(); });
   toast(`Projeto "${json.name}" aberto.`, "ok");
 }
@@ -1784,5 +1989,5 @@ function toast(msg, cls = ""){
 }
 
 /* ================= início ================= */
-renderDock(); refreshCuts(); syncUndo();
-window.__gc = { audio: () => mainBufPromise, runAutoCaptions, captionsFromLabels, addCaption, setSnap, setTool, P, media, player, build, addMediaFile, placeMedia, setMusic, addLettering, select, renderTimeline, goStep, exportMp4, loadSource };
+renderDock(); refreshCuts(); syncUndo(); setBuilt(false); setView(2);
+window.__gc = { db, loadDB, openLetPick, openImport, openExport, setView, audio: () => mainBufPromise, runAutoCaptions, captionsFromLabels, addCaption, setSnap, setTool, P, media, player, build, addMediaFile, placeMedia, setMusic, addLettering, select, renderTimeline, goStep, exportMp4, loadSource };

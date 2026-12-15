@@ -194,6 +194,14 @@ export function drawFrame(ctx, p, T, src, scale = 1, fid){
 /* ---------- legendas ---------- */
 export const CAP_Y = { reels: 0.7, square: 0.8, wide: 0.83 };
 export function capY(cs, fid = FMT){ return cs.yBy?.[fid] ?? (fid === "reels" && cs.y != null ? cs.y : CAP_Y[fid]); }
+/* tamanho e largura da legenda são de cada formato (não sincronizam): no wide a linha é mais larga e a letra menor */
+export const CAP_SIZE = { reels: 62, square: 56, wide: 50 }, CAP_MAXW = { reels: 0.84, square: 0.84, wide: 1.3 };
+export function capOf(cs, fid = FMT){
+  const by = cs?.by?.[fid] || {};
+  return { ...CAP_DEFAULTS, ...cs,
+    size: by.size ?? (fid === "reels" && cs?.size != null ? cs.size : CAP_SIZE[fid]),
+    maxW: by.maxW ?? (fid === "reels" && cs?.maxW != null ? cs.maxW : CAP_MAXW[fid]) };
+}
 export const CAP_DEFAULTS = { size: 62, weight: 700, color: "#ffffff", style: "box", boxColor: "#000000", boxAlpha: 0.62, y: 0.7, maxW: 0.84, upper: false, font: "Montserrat", anim: "pop", hi: "#ffe066" };
 const capCtx = document.createElement("canvas").getContext("2d");
 export function captionFont(cs){ return `${cs.weight} ${cs.size}px "${cs.font}", "Montserrat", sans-serif`; }
@@ -217,6 +225,7 @@ export function captionAvoid(p, T){
 }
 /* Caixa ocupada pela legenda (para clicar/arrastar no preview). */
 export function captionBox(o, cs = CAP_DEFAULTS, avoid = []){
+  cs = capOf(cs);
   const lines = capLines(o, cs); capCtx.font = captionFont(cs);
   const lh = cs.size * 1.28, h = lines.length * lh, w = Math.max(40, ...lines.map(l => capCtx.measureText(l).width));
   const pad = cs.size * 0.32;
@@ -239,6 +248,7 @@ function wordTimes(o, n){
 }
 function drawCaption(ctx, o, cs, T, avoid = []){
   const b = captionBox(o, cs, avoid); if (!b.lines.length) return;
+  cs = capOf(cs);
   const t = T - o.start, anim = cs.anim || "pop";
   let alpha = 1, dy = 0, sc = 1;
   if (anim === "pop"){ const p = clamp01(t / 0.24); sc = 0.72 + 0.28 * backOut(p); alpha = clamp01(t / 0.08); }
