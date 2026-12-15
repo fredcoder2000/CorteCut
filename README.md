@@ -4,7 +4,7 @@ Transforma um vídeo longo num reels 9:16 a partir de uma lista de cortes, com e
 
 ## Como usar
 
-O programa abre direto na edição. Em cima ficam o nome do app e o nome do projeto, as abas **Edit · Rodapé · Lettering** e o botão **Exportar**. À esquerda ficam os ícones de **vídeo e cortes**, **abrir projeto**, **salvar projeto** e **banco de letterings**.
+O programa abre direto na edição. Em cima ficam o nome do app e o nome do projeto, as abas **Edit · Rodapé · Lettering** e o botão **Exportar**. Na barra flutuante da esquerda ficam, em grupos separados: **vídeo e cortes**, **abrir projeto** e **salvar projeto**; o **banco de letterings**; e as **mídias** (+, lettering, legenda, rodapé, trilha e os arquivos importados).
 
 **1. Adicionar o vídeo** (botão **+** no centro, ou solte o arquivo no preview)
 - Abre a janela **Importar vídeo**. O projeto ganha o nome "arquivo corte" (dá para renomear no topo).
@@ -29,10 +29,10 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
   - As legendas sobem sozinhas quando um lettering aparece embaixo delas.
 - **Cortes:** arraste as bordas para ajustar o início e o fim. Dá para estender além do tempo da lista, porque o original nunca é cortado. Arraste o meio de um corte para mudar a ordem e use **S** para dividir no cursor.
 - **Enquadramento:** clique no vídeo do preview e arraste para reposicionar. No painel há zoom, "Preencher" ou "Inteiro + fundo desfocado", e "Aplicar a todos".
-- **Dock (acima da timeline):** amplia os ícones ao passar o mouse, como o Dock do macOS. **+** importa imagens, vídeos e áudio; **Aa** adiciona lettering; **CC** adiciona legenda; **▭** abre o rodapé; **♪** adiciona trilha. As mídias importadas aparecem no dock: arraste para a timeline ou dê dois cliques para colocar no cursor.
+- **Barra da esquerda, grupo de mídias** (abaixo do banco): **+** importa imagens, vídeos e áudio; **Aa** adiciona lettering; **CC** adiciona legenda; **▭** abre o rodapé; **♪** adiciona trilha. As mídias importadas aparecem logo abaixo, na mesma barra: arraste para a timeline ou dê dois cliques para colocar no cursor.
 - **Lettering:** o **Aa** pergunta se é para **criar um novo** (abre a aba Lettering, com o [Gerador de Lettering](https://github.com/rafaelrriva/GeradorLettering) completo) ou **pegar do banco**. Na aba Lettering, **Adicionar ao vídeo** coloca no cursor e **Salvar no banco** deixa disponível para a equipe. Um lettering já na timeline também tem **Save to database** no painel.
 - **Mídias:** também dá para arrastar imagens e vídeos do computador direto para a timeline. As camadas de cima ficam na frente. No preview, arraste para mover e use o quadrado do canto para redimensionar.
-- **Trilha:** use o ♪ do dock. Na timeline, arraste as bordas para cortar e as bolinhas brancas para ajustar o fade in e o fade out. O volume fica no painel.
+- **Trilha:** use o ♪ da barra da esquerda. Na timeline, arraste as bordas para cortar e as bolinhas brancas para ajustar o fade in e o fade out. O volume fica no painel.
 - **Fit + background:** o vídeo aparece inteiro, e o fundo pode ser o próprio vídeo desfocado (com intensidade ajustável) ou uma cor sólida (preto por padrão), com controle de escurecimento.
 - **Enquadramento com gizmo:** ao selecionar um corte, aparecem o contorno do vídeo com alças nos cantos (zoom), o vídeo fora do quadro em transparência e uma barra vertical de zoom.
 - **Captions:** ficam numa faixa própria, por cima de tudo, e não acompanham o zoom nem o enquadramento do vídeo. As opções são **Auto captions** (transcrição), **From cut list quotes** (usa o texto entre aspas da lista) ou **+ Caption** para escrever à mão. Há três animações de entrada (Pop, Fade up e Word by word, com a palavra falada em destaque) e o estilo vale para todas as legendas.
@@ -40,7 +40,7 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 - **Atalhos do Premiere Pro:** Espaço · J/K/L (repita para acelerar) · V seleção · C navalha · S snap · Ctrl/Cmd+K dividir (com Shift: todas as faixas) · Q/W aparar até o cursor · ↑/↓ pontos de edição · ←/→ quadro (Shift = 5) · Home/End · = e - zoom · \ ajustar · Delete / Shift+Delete (fecha o espaço) · Ctrl/Cmd+C, X, V · Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z.
 
 - **Seleção múltipla:** use Shift, Ctrl ou Cmd + clique, ou arraste uma caixa no fundo da timeline (Ctrl/Cmd+A seleciona tudo). O painel mostra as propriedades em comum (duração, enquadramento e fundo dos cortes, estilo dos letterings, tamanho, opacidade e fades das mídias, estilo das legendas, volume) e aplica a todos. Arrastar um dos itens move os outros junto.
-- **Rodapé:** a aba **Rodapé** (ou o ícone ▭ no dock) tem o Gerador de Rodapé. Monte o rodapé e clique em **Adicionar ao vídeo**: o PNG entra na timeline durante o reels inteiro, na parte de baixo. Para mudar depois, selecione o rodapé e use **Edit footer in generator**. No GitHub Pages a aba usa o gerador publicado (`/GeradorRodapeTribe/`), então logos novos aparecem na hora. Fora dele (no artefato, por exemplo), usa a cópia em `rodape/`.
+- **Rodapé:** a aba **Rodapé** (ou o ícone ▭ na barra da esquerda) tem o Gerador de Rodapé. Monte o rodapé e clique em **Adicionar ao vídeo**: o PNG entra na timeline durante o reels inteiro, na parte de baixo. Para mudar depois, selecione o rodapé e use **Edit footer in generator**. No GitHub Pages a aba usa o gerador publicado (`/GeradorRodapeTribe/`), então logos novos aparecem na hora. Fora dele (no artefato, por exemplo), usa a cópia em `rodape/`.
 
 **Projetos**
 - **Salvar projeto** (ícone à esquerda) gera um pacote `.zip` com a edição inteira: cortes, letterings, legendas, mídias, trilha e as transcrições já feitas. O vídeo original é opcional, já que costuma ser grande.

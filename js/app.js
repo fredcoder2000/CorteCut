@@ -516,7 +516,7 @@ async function addMediaFile(file, forceAudio = false){
   log("ok", `mídia adicionada: ${m.kind} · ${m.name}${m.w ? ` · ${m.w}×${m.h}` : ""}${m.duration ? ` · ${m.duration.toFixed(1)}s` : ""}`);
   return m;
 }
-/* ---------- Dock de mídias (estilo macOS): ampliação ao passar o mouse, arrastar para a timeline ---------- */
+/* ---------- Mídias e itens da timeline (barra da esquerda): clique ou arraste para a timeline ---------- */
 const dock = $("dock");
 function renderDock(){
   const items = [`<button class="dk add" data-act="media" aria-label="Import media"><span class="ic">+</span><span class="tip">Import media (images, videos, audio)</span></button>`,
@@ -524,37 +524,20 @@ function renderDock(){
     `<div class="dk" draggable="true" data-caption="1" tabindex="0" role="button" aria-label="Caption"><span class="ic cap">CC</span><span class="tip">Caption</span></div>`,
     `<button class="dk" data-act="footer" aria-label="Footer"><span class="ic foot">▭</span><span class="tip">Footer (opens the Rodapé tab)</span></button>`,
     `<button class="dk" data-act="music" aria-label="Music"><span class="ic musadd">♪</span><span class="tip">Music</span></button>`];
-  if (media.size) items.push(`<i class="dk sep" aria-hidden="true"></i>`);
+  const thumbs = [];
   for (const m of media.values()){
     const ic = m.thumb ? `<img src="${m.thumb}" alt="">` : `<span class="ic mus">♪</span>`;
-    items.push(`<div class="dk" draggable="true" data-media="${m.id}">${ic}<span class="tip"></span></div>`);
+    thumbs.push(`<div class="dk" draggable="true" data-media="${m.id}">${ic}<span class="tip"></span></div>`);
   }
+  if (thumbs.length) items.push(`<i class="dk sep" aria-hidden="true"></i><div class="dkmedia">${thumbs.join("")}</div>`);
   dock.innerHTML = items.join("");
   // nomes vêm do usuário: textContent
   dock.querySelectorAll("[data-media] .tip").forEach(t => { const m = media.get(t.parentElement.dataset.media); t.textContent = m?.name || ""; t.parentElement.title = m?.name || ""; });
 }
-const dockVertical = () => getComputedStyle(dock).flexDirection.startsWith("column");
-let dockRaf = 0, dockPt = null;
-function magnify(){
-  dockRaf = 0;
-  const items = dock.querySelectorAll(".dk"), vert = dockVertical();
-  for (const it of items){
-    let s = 1;
-    if (dockPt){
-      const r = it.getBoundingClientRect(), c = vert ? r.top + r.height / 2 : r.left + r.width / 2;
-      const d = (vert ? dockPt.y : dockPt.x) - c;
-      s = 1 + 0.75 * Math.exp(-(d * d) / (2 * 55 * 55));         // curva gaussiana, como no Dock do macOS
-    }
-    it.style.setProperty("--s", s.toFixed(3));
-  }
-}
-dock.addEventListener("pointermove", e => { if (e.pointerType !== "mouse") return; dockPt = { x: e.clientX, y: e.clientY }; if (!dockRaf) dockRaf = requestAnimationFrame(magnify); });
-dock.addEventListener("pointerleave", () => { dockPt = null; if (!dockRaf) dockRaf = requestAnimationFrame(magnify); });
 dock.addEventListener("dragstart", e => {
   const c = e.target.closest(".dk"); if (!c) return;
   const type = c.dataset.media ? "text/x-media" : c.dataset.caption ? "text/x-caption" : "text/x-lettering";
   e.dataTransfer.setData(type, c.dataset.media || "1"); e.dataTransfer.effectAllowed = "copy";
-  dockPt = null; magnify();
 });
 dock.addEventListener("click", e => {
   const c = e.target.closest(".dk"); if (!c) return;

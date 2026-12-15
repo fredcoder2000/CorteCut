@@ -51,14 +51,14 @@ input.projname:hover{border-color:var(--line2)} input.projname:focus{border-colo
 @media (max-width:560px){header.top{position:static}.brand h1{display:none}}
 
 /* ícones da esquerda (projeto) */
-.rail{position:fixed;left:clamp(8px,1.2vw,16px);top:50%;transform:translateY(-50%);z-index:30;display:flex;flex-direction:column;gap:8px;padding:10px 8px;border:1px solid var(--line2);border-radius:24px;
+.rail{position:fixed;left:clamp(8px,1.2vw,16px);top:50%;transform:translateY(-50%);max-height:calc(100vh - 24px);z-index:30;display:flex;flex-direction:column;gap:8px;padding:10px 8px;border:1px solid var(--line2);border-radius:24px;
   background:rgba(28,30,29,.78);backdrop-filter:blur(18px) saturate(1.4);box-shadow:0 20px 50px rgba(0,0,0,.45)}
 .ri{position:relative;width:42px;height:42px;padding:0;border-radius:13px;background:var(--s2)}
 .ri:hover{background:var(--s3)}
 .ri .tip{position:absolute;left:calc(100% + 12px);top:50%;transform:translateY(-50%);white-space:nowrap;background:var(--fg);color:#0e100f;font-size:12px;font-weight:700;padding:5px 10px;border-radius:999px;opacity:0;pointer-events:none;transition:opacity .15s}
 .ri:hover .tip,.ri:focus-visible .tip{opacity:1}
 .rsep{height:1px;background:var(--line2);margin:2px 4px}
-@media (max-width:760px){body{padding-left:clamp(12px,2.2vw,28px);padding-bottom:80px}.rail{top:auto;bottom:12px;left:50%;transform:translateX(-50%);flex-direction:row}.rsep{width:1px;height:auto;margin:4px 2px}.ri .tip{display:none}}
+@media (max-width:760px){body{padding-left:clamp(12px,2.2vw,28px);padding-bottom:80px}.rail{top:auto;bottom:12px;left:12px;right:12px;transform:none;flex-direction:row;overflow-x:auto;scrollbar-width:none}.rsep{width:1px;height:auto;margin:4px 2px}.ri .tip,.dk .tip{display:none}.dock,.dkmedia{flex-direction:row}.dkmedia{max-height:none;overflow:visible}.dk.sep{width:1px;height:26px}}
 
 /* ---------- controles ---------- */
 button,.btn{font:600 13.5px/1.1 var(--font);border-radius:999px;border:1px solid var(--line2);background:var(--s2);color:var(--fg);padding:10px 16px;cursor:pointer;
@@ -159,24 +159,26 @@ input[type=range]{accent-color:var(--green);width:100%}
 .tc{font-family:var(--mono);font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .tc span:first-child{color:var(--fg)}
 
-/* dock de mídias, horizontal acima da timeline (como o Dock do macOS: os ícones crescem perto do mouse) */
-.dockwrap{display:flex;align-items:flex-end;gap:14px;min-height:64px;flex-wrap:wrap}
-.dock{display:flex;flex-direction:row;align-items:flex-end;gap:8px;padding:8px 10px;border:1px solid var(--line2);border-radius:22px;max-width:100%;
-  background:rgba(28,30,29,.72);backdrop-filter:blur(18px) saturate(1.4);box-shadow:0 14px 40px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,252,225,.06);overflow:visible;z-index:5}
-.dk{--s:1;--b:44px;position:relative;width:calc(var(--b) * var(--s));height:calc(var(--b) * var(--s));flex:none;border-radius:calc(13px * var(--s));display:grid;place-items:center;cursor:grab;
-  background:var(--s3);border:1px solid var(--line2);padding:0;color:var(--fg);transition:width .14s var(--ease),height .14s var(--ease),border-radius .14s;user-select:none}
-.dk:hover{transform:none}
+/* mídias e itens da timeline, na barra da esquerda (ícones fixos, do mesmo tamanho dos outros) */
+.dockwrap{display:flex;align-items:center;gap:14px;min-height:36px;flex-wrap:wrap}
+.dock{display:flex;flex-direction:column;align-items:center;gap:8px}
+.dk{position:relative;width:42px;height:42px;flex:none;border-radius:13px;display:grid;place-items:center;cursor:grab;
+  background:var(--s3);border:1px solid var(--line2);padding:0;color:var(--fg);user-select:none}
+.dk:hover{transform:none;border-color:var(--fg)}
 .dk img{width:100%;height:100%;object-fit:cover;border-radius:inherit;pointer-events:none}
-.dk .ic{font-weight:800;font-size:calc(15px * var(--s));pointer-events:none;line-height:1}
-.dk.add{background:var(--green);border-color:var(--green);cursor:pointer}.dk.add .ic{color:#0e100f;font-size:calc(24px * var(--s));font-weight:500}
+.dk .ic{font-weight:800;font-size:14px;pointer-events:none;line-height:1}
+.dk.add{background:var(--green);border-color:var(--green);cursor:pointer}.dk.add .ic{color:#0e100f;font-size:22px;font-weight:500}
 .dk:has(.let){background:var(--pink)}.dk .ic.let{color:#2a1430}
-.dk:has(.cap){background:var(--yellow)}.dk .ic.cap{color:#2a2410;font-size:calc(13px * var(--s))}
+.dk:has(.cap){background:var(--yellow)}.dk .ic.cap{color:#2a2410;font-size:12px}
 .dk:has(.mus){background:var(--green)}.dk .ic.mus{color:#0e100f}
 .dk:has(.musadd){background:#1d3b27}.dk .ic.musadd{color:var(--green)}
-.dk .tip{position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis;background:var(--fg);color:#0e100f;font-size:12px;font-weight:700;padding:5px 10px;border-radius:999px;opacity:0;pointer-events:none;transition:opacity .15s;z-index:30}
-.dk:hover .tip{opacity:1}
-.dk.sep{width:1px;height:34px;background:var(--line2);border:0;border-radius:0;cursor:default;align-self:center}
-@media (max-width:760px){.dock{overflow-x:auto}.dk .tip{display:none}}
+.dk .tip{position:absolute;left:calc(100% + 12px);top:50%;transform:translateY(-50%);white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis;background:var(--fg);color:#0e100f;font-size:12px;font-weight:700;padding:5px 10px;border-radius:999px;opacity:0;pointer-events:none;transition:opacity .15s;z-index:30}
+.dk:hover .tip,.dk:focus-visible .tip{opacity:1}
+.dk.sep{width:26px;height:1px;background:var(--line2);border:0;border-radius:0;cursor:default}
+/* mídias importadas: lista própria que rola quando passa da altura da tela */
+.dkmedia{display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 560px);min-height:42px;overflow-y:auto;scrollbar-width:none;padding:1px}
+.dkmedia::-webkit-scrollbar{display:none}
+.dkmedia .dk .tip{display:none}
 
 /* painel de propriedades */
 .insp{padding:18px;display:flex;flex-direction:column;gap:14px;max-height:calc(clamp(300px,calc(100vh - 560px),640px) + 150px);overflow:auto;scrollbar-width:thin}
