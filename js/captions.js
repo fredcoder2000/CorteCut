@@ -43,6 +43,14 @@ function saveCache(c){
   while (keys.length > 20){ delete c[keys.shift()]; }            // guarda as transcrições dos 20 vídeos mais recentes
   try { localStorage.setItem(CACHE_KEY, JSON.stringify(c)); } catch (e) {}
 }
+/* para salvar/abrir projetos: as transcrições do vídeo vão junto no pacote */
+export function getTranscripts(file){ return loadCache()[fileKey(file)] || []; }
+export function putTranscripts(file, segs){
+  if (!Array.isArray(segs) || !segs.length) return;
+  const c = loadCache(), k = fileKey(file), cur = c[k] || [];
+  for (const sg of segs) if (!cur.some(x => x.model === sg.model && x.in === sg.in && x.out === sg.out)) cur.push(sg);
+  c[k] = cur; saveCache(c);
+}
 export const fileKey = f => `${f.name}|${f.size}|${f.lastModified || 0}`;
 
 // frases que o Whisper costuma "inventar" em silêncio

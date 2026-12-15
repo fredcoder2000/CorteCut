@@ -6,31 +6,53 @@
 <meta name="description" content="Corta vídeos a partir de uma lista de tempos, monta um reels 9:16 e permite editar, adicionar lettering, mídias e trilha.">
 <title>Gerador de Cortes</title>
 <meta name="claude:search" content="Editor de vídeo no navegador que corta um vídeo longo a partir de uma lista de tempos e monta um reels vertical 9:16. Tem timeline com arrastar e soltar, lettering animado, mídias sobrepostas, trilha com fade e exportação em MP4. Tema escuro, parecido com um editor de vídeo simples.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23563f99'/%3E%3Cpath d='M12 9v14l11-7z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230ae448'/%3E%3Cpath d='M12 9v14l11-7z' fill='%230e100f'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,300..900;1,300..900&display=swap">
+<!-- Inter Tight = interface · Montserrat = lettering e legendas (identidade TribeMD) -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400..800&family=JetBrains+Mono:wght@400;600&family=Montserrat:ital,wght@0,300..900;1,300..900&display=swap">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 
 <header class="top">
-  <h1>Gerador de Cortes</h1>
+  <div class="brand"><span class="mark" aria-hidden="true"></span><h1>Gerador de Cortes</h1></div>
   <!-- ETAPAS: as abas 2 e 3 só liberam depois de montar a timeline -->
   <nav class="steps" aria-label="Etapas">
     <button class="step" data-step="1" aria-current="step"><b>1</b> Vídeo e cortes</button>
     <button class="step" data-step="2" disabled><b>2</b> Edit</button>
     <button class="step" data-step="3" disabled><b>3</b> Exportar</button>
   </nav>
+  <!-- PROJETO: nome, abrir (.zip/.json) e salvar (pacote .zip com tudo) -->
+  <div class="proj">
+    <input id="projName" type="text" placeholder="Projeto sem nome" aria-label="Nome do projeto" spellcheck="false">
+    <button id="projOpen" class="ghost">Abrir projeto</button>
+    <button id="projSave" class="ghost" disabled>Salvar projeto</button>
+    <input id="fileProject" type="file" accept=".zip,.json,application/zip,application/json" hidden>
+  </div>
 </header>
+
+<!-- janela de salvar projeto -->
+<div id="saveDlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="saveTitle">
+  <div class="sheet">
+    <h2 id="saveTitle">Salvar projeto</h2>
+    <p class="hint">O pacote (.zip) leva a edição inteira: cortes, letterings, legendas, mídias, trilha e as transcrições já feitas.</p>
+    <label class="check"><input id="saveSrc" type="checkbox"> Incluir o vídeo original <span id="saveSrcSize" class="muted small"></span></label>
+    <p class="hint" id="saveSrcHint">Sem o vídeo original o arquivo fica leve; ao abrir, o app pede para você escolher o vídeo de novo.</p>
+    <div class="bar"><i id="saveProg"></i></div>
+    <div id="saveStatus" class="status"></div>
+    <div class="row end"><button id="saveCancel" class="ghost">Cancelar</button><button id="saveGo" class="primary">Salvar .zip</button></div>
+  </div>
+</div>
 
 <!-- ============ ETAPA 1: vídeo + lista de cortes ============ -->
 <main id="step1" class="view s1">
   <section class="card">
     <h2>Vídeo original</h2>
     <label id="drop" class="drop" for="fileSource" tabindex="0">
+      <span class="dropicon" aria-hidden="true"></span>
       <strong>Solte o vídeo aqui</strong>
-      <span>ou clique para escolher (MP4, MOV, WebM)</span>
+      <span>ou clique para escolher (MP4, MOV, WebM). Também dá para soltar um projeto salvo (.zip).</span>
     </label>
     <input id="fileSource" type="file" accept="video/*" hidden>
     <div id="srcBox" class="srcbox" hidden>
@@ -64,6 +86,8 @@
 <!-- ============ ETAPA 2: editor ============ -->
 <main id="step2" class="view s2" hidden>
   <div class="ed">
+    <!-- DOCK de mídias (como o Dock do macOS): passe o mouse para ampliar, arraste para a timeline, duplo clique coloca no cursor -->
+    <nav id="dock" class="dock" aria-label="Project media"></nav>
     <section class="previewcol">
       <div class="stage" id="stage">
         <canvas id="ghost" aria-hidden="true"></canvas>
@@ -94,7 +118,6 @@
       <input id="fileMedia" type="file" accept="image/*,video/*" multiple hidden>
       <input id="fileMusic" type="file" accept="audio/*,video/*" hidden>
     </div>
-    <div id="bin" class="bin" aria-label="Project media (drag onto the timeline)"></div>
     <div class="row">
       <button class="seg" data-tool="select" aria-pressed="true" title="Selection tool (V)">↖ Selection</button>
       <button class="seg" data-tool="razor" aria-pressed="false" title="Razor tool: click an item to cut it (C)">✂ Razor</button>

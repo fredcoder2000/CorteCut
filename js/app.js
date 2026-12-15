@@ -10,7 +10,8 @@ import { Player } from "./player.js";
 import { exportMp4, exportSupported } from "./export.js";
 import { findFaces, panForFace } from "./reframe.js";
 import { log } from "./debug.js";
-import { transcribeRanges, groupWords } from "./captions.js";
+import { transcribeRanges, groupWords, getTranscripts, putTranscripts } from "./captions.js";
+import { FORMAT, VERSION, buildZip, readZip, safeName } from "./project.js";
 
 /* ================= estado ================= */
 const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capStyle: { ...CAP_DEFAULTS } };
@@ -47,6 +48,7 @@ const CUT_KEY = "gerador-cortes-lista";
 try { $("cutText").value = localStorage.getItem(CUT_KEY) || ""; } catch (e) {}
 
 function loadSource(file){
+  if (file && /\.(zip|json)$/i.test(file.name)) return openProject(file);
   if (!file || !(file.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name))){ setStatus($("s1Status"), "Esse arquivo não parece ser um vídeo.", "warn"); return; }
   if (P.source?.url) URL.revokeObjectURL(P.source.url);
   const url = URL.createObjectURL(file);
@@ -58,11 +60,13 @@ function loadSource(file){
     const mb = (file.size / 1e6).toFixed(file.size > 1e8 ? 0 : 1);
     $("srcInfo").textContent = `${file.name} · ${fmtTime(P.source.duration)} · ${P.source.w}×${P.source.h} · ${mb} MB`;
     player.setSource(url);
+    if (!$("projName").value.trim()) $("projName").value = file.name.replace(/\.[^.]+$/, "");
     log("ok", `vídeo aberto: ${file.name} · ${P.source.w}×${P.source.h} · ${P.source.duration.toFixed(2)}s · ${file.type || "tipo?"}`);
     setStatus($("s1Status"), "");
     refreshCuts();
     // áudio em segundo plano: forma de onda na timeline e mixagem na exportação
     mainPeaks = null;
+    if (pendingProject){ const pj = pendingProject; pendingProject = null; setTimeout(() => applyProject(pj, file), 0); }
     mainBufPromise = decodeFile(file).then(buf => { log(buf ? "ok" : "aviso", buf ? `áudio lido: ${buf.numberOfChannels} canais · ${buf.duration.toFixed(1)}s` : "o vídeo não tem áudio legível"); if (buf){ mainPeaks = computePeaks(buf); renderTimeline(true); } return buf; })
       .catch(err => { console.warn(err); setStatus($("s1Status"), "Não consegui ler o áudio deste vídeo no navegador: a exportação sairá só com a trilha.", "warn"); return null; });
   };
@@ -142,6 +146,7 @@ async function build(){
   normalize();
   built = true; sel = null;
   document.querySelectorAll(".step").forEach(b => b.disabled = false);
+  $("projSave").disabled = false;
   hist = []; fut = []; commit();
   refreshCuts();
   goStep(2);
@@ -333,28 +338,51 @@ async function addMediaFile(file, forceAudio = false){
         .catch(() => { toast("Could not read this file's audio for export.", "warn"); return null; });
     }
   } catch (err){ log("erro", `não abriu ${file.name}:`, err); toast(`Could not open "${file.name}".`, "warn"); return null; }
-  media.set(m.id, m); renderBin();
+  media.set(m.id, m); renderDock();
   log("ok", `mídia adicionada: ${m.kind} · ${m.name}${m.w ? ` · ${m.w}×${m.h}` : ""}${m.duration ? ` · ${m.duration.toFixed(1)}s` : ""}`);
   return m;
 }
-function renderBin(){
-  const bin = $("bin");
-  const chips = [`<div class="mchip" draggable="true" data-lettering="1" title="Drag onto the timeline"><span class="ico" style="background:var(--let);color:#1c1530;font-weight:800">Aa</span><span>Lettering</span></div>`];
+/* ---------- Dock de mídias (estilo macOS): ampliação ao passar o mouse, arrastar para a timeline ---------- */
+const dock = $("dock");
+function renderDock(){
+  const items = [`<button class="dk add" data-act="media" title="Import media"><span class="ic">+</span><span class="tip">Import media</span></button>`,
+    `<div class="dk" draggable="true" data-lettering="1" title="Lettering"><span class="ic let">Aa</span><span class="tip">Lettering</span></div>`,
+    `<div class="dk" draggable="true" data-caption="1" title="Caption"><span class="ic cap">CC</span><span class="tip">Caption</span></div>`];
   for (const m of media.values()){
-    const ico = m.thumb ? `<img src="${m.thumb}" alt="">` : `<span class="ico">♪</span>`;
-    chips.push(`<div class="mchip" draggable="true" data-media="${m.id}" title="${esc(m.name)} — drag onto the timeline">${ico}<span>${esc(m.name)}</span></div>`);
+    const ic = m.thumb ? `<img src="${m.thumb}" alt="">` : `<span class="ic mus">♪</span>`;
+    items.push(`<div class="dk" draggable="true" data-media="${m.id}">${ic}<span class="tip"></span></div>`);
   }
-  bin.innerHTML = chips.join("");
+  dock.innerHTML = items.join("");
+  // nomes vêm do usuário: textContent
+  dock.querySelectorAll("[data-media] .tip").forEach(t => { const m = media.get(t.parentElement.dataset.media); t.textContent = m?.name || ""; t.parentElement.title = m?.name || ""; });
 }
-$("bin").addEventListener("dragstart", e => {
-  const c = e.target.closest(".mchip"); if (!c) return;
-  e.dataTransfer.setData(c.dataset.media ? "text/x-media" : "text/x-lettering", c.dataset.media || "1");
-  e.dataTransfer.effectAllowed = "copy";
+const dockVertical = () => getComputedStyle(dock).flexDirection.startsWith("column");
+let dockRaf = 0, dockPt = null;
+function magnify(){
+  dockRaf = 0;
+  const items = dock.querySelectorAll(".dk"), vert = dockVertical();
+  for (const it of items){
+    let s = 1;
+    if (dockPt){
+      const r = it.getBoundingClientRect(), c = vert ? r.top + r.height / 2 : r.left + r.width / 2;
+      const d = (vert ? dockPt.y : dockPt.x) - c;
+      s = 1 + 0.75 * Math.exp(-(d * d) / (2 * 55 * 55));         // curva gaussiana, como no Dock do macOS
+    }
+    it.style.setProperty("--s", s.toFixed(3));
+  }
+}
+dock.addEventListener("pointermove", e => { if (e.pointerType !== "mouse") return; dockPt = { x: e.clientX, y: e.clientY }; if (!dockRaf) dockRaf = requestAnimationFrame(magnify); });
+dock.addEventListener("pointerleave", () => { dockPt = null; if (!dockRaf) dockRaf = requestAnimationFrame(magnify); });
+dock.addEventListener("dragstart", e => {
+  const c = e.target.closest(".dk"); if (!c) return;
+  const type = c.dataset.media ? "text/x-media" : c.dataset.caption ? "text/x-caption" : "text/x-lettering";
+  e.dataTransfer.setData(type, c.dataset.media || "1"); e.dataTransfer.effectAllowed = "copy";
+  dockPt = null; magnify();
 });
-// clique simples num item da biblioteca: coloca no cursor
-$("bin").addEventListener("dblclick", e => {
-  const c = e.target.closest(".mchip"); if (!c) return;
-  if (c.dataset.lettering) addLettering(player.T); else placeMedia(media.get(c.dataset.media), player.T);
+dock.addEventListener("click", e => { if (e.target.closest('[data-act="media"]')) $("fileMedia").click(); });
+dock.addEventListener("dblclick", e => {
+  const c = e.target.closest(".dk"); if (!c || c.dataset.act) return;
+  if (c.dataset.lettering) addLettering(player.T); else if (c.dataset.caption) addCaption(player.T); else placeMedia(media.get(c.dataset.media), player.T);
 });
 
 function freeTrack(start, dur, ignoreId){
@@ -580,7 +608,7 @@ function renderTimeline(forceWaves){
     const mu = P.music; place(el, mu.start, mu.dur, "music");
     el.querySelector(".lbl").textContent = "♪ " + (m?.name || "Music");
     el.querySelector(".sub").textContent = `vol ${Math.round(mu.vol * 100)}%`;
-    wave(el, m?.peaks, mu.in, mu.in + mu.dur, "#c9f0d6", forceWaves);
+    wave(el, m?.peaks, mu.in, mu.in + mu.dur, "#0e100f", forceWaves);
     const w = mu.dur * pps, fi = Math.min(w, mu.fadeIn * pps), fo = Math.min(w, mu.fadeOut * pps), hgt = ROW_H.music - 8;
     el.querySelector("svg.fades").innerHTML = `<path d="M0 ${hgt} L${fi} 1 L${w - fo} 1 L${w} ${hgt}" fill="none" stroke="#fff" stroke-width="1.5" opacity=".85"/>`;
     el.querySelector(".fi").style.left = (fi - 6) + "px";
@@ -767,6 +795,7 @@ function dropTarget(e){
 async function handleDrop(e, T, track){
   const dt = e.dataTransfer;
   if (dt.getData("text/x-lettering")) return addLettering(T, track);
+  if (dt.getData("text/x-caption")) return addCaption(T);
   const mid = dt.getData("text/x-media");
   if (mid) return placeMedia(media.get(mid), T, track);
   for (const f of dt.files){
@@ -1254,16 +1283,131 @@ $("download").addEventListener("click", async e => {
   } catch (err){ log("aviso", "download não concluído:", err?.code || err); if (err?.code !== "declined") toast("Não deu para baixar aqui: " + (err?.message || err?.code || err), "warn"); }
 });
 
+
+/* ================= projetos: salvar e abrir ================= */
+let pendingProject = null;      // projeto aberto que ainda espera o vídeo original
+const isArtifact = () => IN_ARTIFACT;
+async function deliverFile(blob, filename){
+  if (isArtifact()){
+    const dl = await window.claude.use("downloads");
+    if (!dl) throw new Error("download indisponível nesta visualização");
+    await dl.save({ filename, data: blob }); return;
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+function openSaveDialog(){
+  if (!built) return;
+  const big = P.source.file.size;
+  $("saveSrc").checked = big < 300e6;
+  $("saveSrcSize").textContent = `(${(big / 1e6).toFixed(big > 1e8 ? 0 : 1)} MB)`;
+  $("saveStatus").textContent = ""; $("saveProg").style.width = "0";
+  $("saveDlg").hidden = false; $("saveGo").focus();
+}
+$("projSave").addEventListener("click", openSaveDialog);
+$("saveCancel").addEventListener("click", () => { $("saveDlg").hidden = true; });
+$("saveDlg").addEventListener("keydown", e => { if (e.key === "Escape") $("saveDlg").hidden = true; });
+$("saveGo").addEventListener("click", async () => {
+  const btn = $("saveGo"); btn.disabled = true;
+  try {
+    const name = $("projName").value.trim() || "Projeto";
+    const withSrc = $("saveSrc").checked;
+    const used = [...media.values()];
+    const files = [];
+    const json = {
+      format: FORMAT, version: VERSION, name, savedAt: new Date().toISOString(),
+      cutText: $("cutText").value,
+      source: { name: P.source.name, size: P.source.file.size, lastModified: P.source.file.lastModified, type: P.source.file.type, duration: P.source.duration, w: P.source.w, h: P.source.h, path: withSrc ? "source/" + safeName(P.source.name) : null },
+      clips: P.clips, overlays: P.overlays, music: P.music, origVol: P.origVol, origMute: P.origMute, capStyle: P.capStyle,
+      media: used.map(m => ({ id: m.id, kind: m.kind, name: m.name, type: m.file.type, size: m.file.size, lastModified: m.file.lastModified, path: `media/${m.id}-${safeName(m.name)}` })),
+      transcripts: getTranscripts(P.source.file),
+      settings: { capModel: $("capModel").value },
+    };
+    files.push({ name: "project.json", blob: new Blob([JSON.stringify(json, null, 1)], { type: "application/json" }) });
+    for (const m of used) files.push({ name: `media/${m.id}-${safeName(m.name)}`, blob: m.file });
+    if (withSrc) files.push({ name: json.source.path, blob: P.source.file });
+    setStatus($("saveStatus"), "Montando o pacote…");
+    const zip = await buildZip(files, f => { $("saveProg").style.width = (f * 100).toFixed(1) + "%"; });
+    const fname = safeName(name) + ".gcortes.zip";
+    setStatus($("saveStatus"), `Salvando ${fname} (${(zip.size / 1e6).toFixed(1)} MB)…`);
+    await deliverFile(zip, fname);
+    log("ok", `projeto salvo: ${fname} · ${(zip.size / 1e6).toFixed(1)} MB · vídeo original ${withSrc ? "incluso" : "fora"}`);
+    $("saveDlg").hidden = true; toast("Projeto salvo.", "ok");
+  } catch (err){
+    log("aviso", "salvar projeto:", err?.code || err);
+    setStatus($("saveStatus"), err?.code === "declined" ? "Download cancelado." : "Não deu para salvar: " + (err?.message || err), "warn");
+  } finally { btn.disabled = false; }
+});
+
+$("projOpen").addEventListener("click", () => $("fileProject").click());
+$("fileProject").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) openProject(f); });
+async function openProject(file){
+  try {
+    let json, entries = null;
+    if (/\.json$/i.test(file.name)) json = JSON.parse(await file.text());
+    else { entries = await readZip(file); const pj = entries.get("project.json"); if (!pj) throw new Error("o pacote não tem project.json"); json = JSON.parse(await pj.text()); }
+    if (json.format !== FORMAT) throw new Error("esse arquivo não é um projeto do Gerador de Cortes");
+    log("info", `abrindo projeto "${json.name}" · ${json.clips?.length || 0} cortes · ${json.media?.length || 0} mídias`);
+    player.pause();
+    // mídias do pacote (os ids mudam: guarda a correspondência)
+    media.clear(); renderDock();
+    const idMap = {}, missing = [];
+    for (const m of json.media || []){
+      const blob = entries?.get(m.path);
+      if (!blob){ missing.push(m.name); continue; }
+      const f = new File([blob], m.name, { type: m.type || "", lastModified: m.lastModified || Date.now() });
+      const nm = await addMediaFile(f, m.kind === "audio");
+      if (nm) idMap[m.id] = nm.id; else missing.push(m.name);
+    }
+    json.overlays = (json.overlays || []).filter(o => !o.mediaId || idMap[o.mediaId]).map(o => o.mediaId ? { ...o, mediaId: idMap[o.mediaId] } : o);
+    if (json.music) json.music = idMap[json.music.mediaId] ? { ...json.music, mediaId: idMap[json.music.mediaId] } : null;
+    if (missing.length) toast(`Mídias que não vieram no pacote: ${missing.join(", ")}`, "warn");
+    if (json.settings?.capModel) $("capModel").value = json.settings.capModel;
+    $("projName").value = json.name || "";
+    $("cutText").value = json.cutText || ""; refreshCuts();
+    pendingProject = json;
+    const srcBlob = json.source?.path && entries?.get(json.source.path);
+    if (srcBlob){
+      setStatus($("s1Status"), "Abrindo o vídeo original do projeto…");
+      loadSource(new File([srcBlob], json.source.name, { type: json.source.type || "video/mp4", lastModified: json.source.lastModified || 0 }));
+    } else if (P.source && P.source.name === json.source?.name && P.source.file.size === json.source?.size){
+      const pj = pendingProject; pendingProject = null; applyProject(pj, P.source.file);
+    } else {
+      goStep(1);
+      setStatus($("s1Status"), `Projeto "${json.name}" aberto. Agora escolha o vídeo original: ${json.source?.name || ""} (${((json.source?.size || 0) / 1e6).toFixed(0)} MB).`, "warn");
+      $("drop").hidden = false; $("srcBox").hidden = true;
+    }
+  } catch (err){
+    log("erro", "abrir projeto:", err);
+    toast("Não deu para abrir: " + (err.message || err), "warn");
+  }
+}
+function applyProject(json, srcFile){
+  if (json.source && (srcFile.name !== json.source.name || srcFile.size !== json.source.size))
+    toast(`Atenção: o vídeo escolhido (${srcFile.name}) não é o mesmo do projeto (${json.source.name}). Os tempos podem não bater.`, "warn");
+  putTranscripts(srcFile, json.transcripts);
+  P.clips = json.clips || []; P.overlays = json.overlays || []; P.music = json.music || null;
+  P.origVol = json.origVol ?? 1; P.origMute = !!json.origMute; P.capStyle = { ...CAP_DEFAULTS, ...(json.capStyle || {}) };
+  normalize();
+  built = true; sel = null;
+  document.querySelectorAll(".step").forEach(b => b.disabled = false);
+  $("projSave").disabled = false;
+  player.setMusic(P.music ? media.get(P.music.mediaId)?.url : null);
+  hist = []; fut = []; commit(); refreshCuts();
+  goStep(2);
+  requestAnimationFrame(() => { fitZoom(); player.seek(0); renderInspector(); });
+  toast(`Projeto "${json.name}" aberto.`, "ok");
+}
+
 /* ================= avisos rápidos ================= */
 let toastT = null;
 function toast(msg, cls = ""){
   let t = document.querySelector(".toast");
-  if (!t){ t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t);
-    Object.assign(t.style, { position: "fixed", left: "50%", bottom: "22px", transform: "translateX(-50%)", background: "#2a2632", border: "1px solid #353140", borderRadius: "8px", padding: "10px 14px", fontSize: "13px", zIndex: 50, boxShadow: "0 6px 24px rgba(0,0,0,.4)", maxWidth: "90vw" }); }
-  t.textContent = msg; t.style.color = cls === "warn" ? "#f2b056" : cls === "ok" ? "#6fcf97" : "#f3f3f3"; t.hidden = false;
+  if (!t){ t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+  t.textContent = msg; t.dataset.kind = cls; t.hidden = false;
   clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3200);
 }
 
 /* ================= início ================= */
-renderBin(); refreshCuts(); syncUndo();
+renderDock(); refreshCuts(); syncUndo();
 window.__gc = { runAutoCaptions, captionsFromLabels, addCaption, setSnap, setTool, P, media, player, build, addMediaFile, placeMedia, setMusic, addLettering, select, renderTimeline, goStep, exportMp4, loadSource };

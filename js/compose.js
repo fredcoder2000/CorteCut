@@ -46,9 +46,13 @@ export async function loadAllFonts(p){
 }
 
 /* ---------- desenho do vídeo principal ---------- */
-// fundo do modo "fit": o vídeo é reduzido em duas etapas e ampliado de volta, o que desfoca (rápido e funciona em todo navegador)
+// fundo do modo "fit": desfoque de verdade (filtro do canvas) feito em 1/4 da resolução e ampliado — suave e rápido.
+// Navegadores sem filtro no canvas usam reduções e ampliações sucessivas pela metade (também sem pixelar).
 const bgA = document.createElement("canvas"), bgAx = bgA.getContext("2d");
 const bgB = document.createElement("canvas"), bgBx = bgB.getContext("2d");
+const FILTER_OK = (() => { try { const c = document.createElement("canvas").getContext("2d"); c.filter = "blur(2px)"; return c.filter === "blur(2px)"; } catch (e) { return false; } })();
+const steps = [];   // canvases para o caminho sem filtro
+function stepCanvas(i, w, h){ let c = steps[i]; if (!c){ c = steps[i] = document.createElement("canvas"); } if (c.width !== w || c.height !== h){ c.width = w; c.height = h; } return c; }
 function cover(sw, sh){ return Math.max(W / sw, H / sh); }
 
 /* Enquadramento de um corte: modo "fill" (preenche e corta as laterais) ou "fit" (vídeo inteiro com fundo desfocado).
@@ -65,24 +69,26 @@ function drawFitBackground(ctx, el, sw, sh, fr){
   const o = { ...FIT_DEFAULTS, ...fr };
   ctx.save();
   if (o.bg === "solid"){ ctx.fillStyle = o.bgColor; ctx.fillRect(0, 0, W, H); }
-  else {
-    const sc = cover(sw, sh) * 1.15, dw = sw * sc, dh = sh * sc;
-    if (o.blur <= 0) ctx.drawImage(el, (W - dw) / 2, (H - dh) / 2, dw, dh);
-    else {
-      const d = 1 + o.blur * 0.8;                                   // fator de redução: 1 (nítido) a 81 (bem desfocado)
-      const aw = Math.max(2, Math.round(W / Math.min(d, 4))), ah = Math.max(2, Math.round(H / Math.min(d, 4)));
-      if (bgA.width !== aw || bgA.height !== ah){ bgA.width = aw; bgA.height = ah; }
-      bgAx.imageSmoothingQuality = "high";
-      bgAx.drawImage(el, (aw - dw * aw / W) / 2, (ah - dh * ah / H) / 2, dw * aw / W, dh * ah / H);
-      let src = bgA;
-      if (d > 4){
-        const bw = Math.max(2, Math.round(W / d)), bh = Math.max(2, Math.round(H / d));
-        if (bgB.width !== bw || bgB.height !== bh){ bgB.width = bw; bgB.height = bh; }
-        bgBx.imageSmoothingQuality = "high"; bgBx.drawImage(bgA, 0, 0, bw, bh); src = bgB;
-      }
-      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(src, 0, 0, W, H);
-    }
+  else if (o.blur <= 0){ const sc = cover(sw, sh), dw = sw * sc, dh = sh * sc; ctx.drawImage(el, (W - dw) / 2, (H - dh) / 2, dw, dh); }
+  else if (FILTER_OK){
+    const q = 4, r = o.blur * 0.6 / q;                     // raio no quadro reduzido (até 15 px = 60 px no reels)
+    const m = Math.ceil(r * 2.5), aw = W / q + m * 2, ah = H / q + m * 2;   // margem: as bordas não escurecem
+    if (bgA.width !== aw || bgA.height !== ah){ bgA.width = aw; bgA.height = ah; bgB.width = aw; bgB.height = ah; }
+    const sc = Math.max(aw / sw, ah / sh) * 1.05, dw = sw * sc, dh = sh * sc;
+    bgAx.imageSmoothingQuality = "high"; bgAx.drawImage(el, (aw - dw) / 2, (ah - dh) / 2, dw, dh);
+    bgBx.clearRect(0, 0, aw, ah); bgBx.filter = `blur(${r.toFixed(2)}px)`; bgBx.drawImage(bgA, 0, 0); bgBx.filter = "none";
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bgB, m, m, W / q, H / q, 0, 0, W, H);
+  } else {
+    // sem filtro: reduz pela metade várias vezes e amplia de volta pela metade (cada etapa suaviza um pouco)
+    const n = 2 + Math.round(o.blur / 100 * 4);            // 2 a 6 reduções
+    const sc = cover(sw, sh) * 1.1, dw = sw * sc, dh = sh * sc;
+    let w = Math.round(W / 2), h = Math.round(H / 2);
+    let c = stepCanvas(0, w, h), x = c.getContext("2d"); x.imageSmoothingQuality = "high";
+    x.drawImage(el, (w - dw / 2) / 2, (h - dh / 2) / 2, dw / 2, dh / 2);
+    for (let i = 1; i < n; i++){ const nw = Math.max(2, Math.round(w / 2)), nh = Math.max(2, Math.round(h / 2)); const d = stepCanvas(i, nw, nh), dx = d.getContext("2d"); dx.imageSmoothingQuality = "high"; dx.drawImage(c, 0, 0, nw, nh); c = d; w = nw; h = nh; }
+    for (let i = n - 2; i >= 0; i--){ const d = stepCanvas(i, steps[i].width, steps[i].height), dx = d.getContext("2d"); dx.imageSmoothingQuality = "high"; dx.drawImage(c, 0, 0, d.width, d.height); c = d; }
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high"; ctx.drawImage(c, 0, 0, W, H);
   }
   if (o.dim > 0){ ctx.fillStyle = `rgba(0,0,0,${o.dim})`; ctx.fillRect(0, 0, W, H); }
   ctx.restore();
