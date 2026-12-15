@@ -14,16 +14,17 @@ Transforma um vídeo longo num reels 9:16 a partir de uma lista de cortes, com e
   1m14s a 1m42s
   ```
 - Confira a tabela (▶ assiste o trecho no original) e clique em **Montar timeline**.
+- Com "Gerar legendas automáticas" ligado, a fala de cada corte é transcrita no navegador (Whisper) logo depois de montar a timeline. Na primeira vez o modelo é baixado: cerca de 250 MB na opção precisa e 80 MB na rápida. As transcrições ficam guardadas no navegador, então remontar a timeline ou aparar um corte não transcreve de novo.
 - Com "Enquadrar no rosto automaticamente" ligado, cada corte é reenquadrado em 9:16 centralizando o rosto. O detector roda no navegador e é baixado na primeira vez, com uns 15 MB.
 
-**2. Edição**
+**2. Edit** (os termos da edição ficam em inglês, como no Premiere)
 - **Cortes:** arraste as bordas para ajustar o início e o fim. Dá para estender além do tempo da lista, porque o original nunca é cortado. Arraste o meio de um corte para mudar a ordem e use **S** para dividir no cursor.
 - **Enquadramento:** clique no vídeo do preview e arraste para reposicionar. No painel há zoom, "Preencher" ou "Inteiro + fundo desfocado", e "Aplicar a todos".
 - **Lettering:** use **+ Lettering**. É o mesmo motor do [Gerador de Lettering](https://github.com/rafaelrriva/GeradorLettering). No GitHub Pages os dois ficam no mesmo site, então o estilo salvo no Gerador de Lettering (tipografia, cores, tempos) e os últimos letterings exportados aparecem aqui.
 - **Mídias:** use **+ Mídia** ou arraste imagens e vídeos do computador direto para a timeline. As camadas de cima ficam na frente. No preview, arraste para mover e use o quadrado do canto para redimensionar.
 - **Trilha:** use **+ Trilha**. Na timeline, arraste as bordas para cortar e as bolinhas brancas para ajustar o fade in e o fade out. O volume fica no painel.
 - **Enquadramento com gizmo:** ao selecionar um corte, aparecem o contorno do vídeo com alças nos cantos (zoom), o vídeo fora do quadro em transparência e uma barra vertical de zoom.
-- **Legendas:** ficam numa faixa própria (Legendas), por cima de tudo, e não acompanham o zoom nem o enquadramento do vídeo. Use **+ Legenda** ou "Criar legendas a partir das falas", que pega o texto entre aspas da lista de cortes. O estilo (caixa, contorno ou sombra, tamanho e altura) vale para todas.
+- **Captions:** ficam numa faixa própria, por cima de tudo, e não acompanham o zoom nem o enquadramento do vídeo. As opções são **Auto captions** (transcrição), **From cut list quotes** (usa o texto entre aspas da lista) ou **+ Caption** para escrever à mão. Há três animações de entrada (Pop, Fade up e Word by word, com a palavra falada em destaque) e o estilo vale para todas as legendas.
 - **Snap:** botão "Snap" na barra ou tecla S.
 - **Atalhos do Premiere Pro:** Espaço · J/K/L (repita para acelerar) · V seleção · C navalha · S snap · Ctrl/Cmd+K dividir (com Shift: todas as faixas) · Q/W aparar até o cursor · ↑/↓ pontos de edição · ←/→ quadro (Shift = 5) · Home/End · = e - zoom · \ ajustar · Delete / Shift+Delete (fecha o espaço) · Ctrl/Cmd+C, X, V · Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z.
 
@@ -48,6 +49,7 @@ Não tem build nem dependências para instalar.
 | `js/audio.js` | Forma de onda e mixagem (cortes + trilha com fades) |
 | `js/lettering-engine.js` | Motor de layout e animação copiado do Gerador de Lettering |
 | `js/reframe.js` | Detecção de rosto (MediaPipe) para o enquadramento automático |
+| `js/captions.js` + `js/transcribe-worker.js` | Legendas automáticas: transcrição com Whisper (Transformers.js) num Worker, cache e agrupamento das palavras |
 
 ## Limites
 

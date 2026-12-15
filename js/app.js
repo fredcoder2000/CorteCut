@@ -10,6 +10,7 @@ import { Player } from "./player.js";
 import { exportMp4, exportSupported } from "./export.js";
 import { findFaces, panForFace } from "./reframe.js";
 import { log } from "./debug.js";
+import { transcribeRanges, groupWords } from "./captions.js";
 
 /* ================= estado ================= */
 const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capStyle: { ...CAP_DEFAULTS } };
@@ -94,7 +95,6 @@ function refreshCuts(){
   }
   const okCount = parsed.cuts.filter(c => c.ok).length;
   $("build").disabled = !P.source || !okCount;
-  $("buildWhole").disabled = !P.source;
   $("build").textContent = built ? `Atualizar cortes na timeline (${okCount}) →` : `Montar timeline${okCount ? ` com ${okCount} corte${okCount > 1 ? "s" : ""}` : ""} →`;
   if (P.source && okCount){
     const total = parsed.cuts.filter(c => c.ok).reduce((a, c) => a + Math.min(c.end, P.source.duration) - c.start, 0);
@@ -111,9 +111,9 @@ srcVideo.addEventListener("timeupdate", () => { if (stopAt != null && srcVideo.c
 srcVideo.addEventListener("seeking", () => { if (srcVideo.paused) stopAt = null; });
 
 const newFrame = () => ({ mode: "fill", x: 0.5, y: 0.5, zoom: 1 });
-async function build(whole){
+async function build(){
   const S = P.source; if (!S) return;
-  const cuts = whole ? [{ start: 0, end: S.duration, label: S.name }] : parsed.cuts.filter(c => c.ok);
+  const cuts = parsed.cuts.filter(c => c.ok);
   P.clips = cuts.map(c => ({ id: uid(), in: r3(c.start), out: r3(Math.min(c.end, S.duration)), label: c.label || "", frame: newFrame() })).filter(c => c.out - c.in >= MIN_CLIP);
   if (!P.clips.length) return;
   log("info", `montando timeline com ${P.clips.length} corte(s)`);
@@ -144,9 +144,19 @@ async function build(whole){
   refreshCuts();
   goStep(2);
   requestAnimationFrame(() => { fitZoom(); player.seek(0); renderInspector(); });
+  if ($("autoCap").checked) runAutoCaptions();
 }
-$("build").addEventListener("click", () => build(false));
-$("buildWhole").addEventListener("click", () => build(true));
+$("build").addEventListener("click", () => build());
+// opções da etapa 1 lembradas neste navegador
+try {
+  const o = JSON.parse(localStorage.getItem("gerador-cortes-opcoes") || "{}");
+  if (o.autoCap != null) $("autoCap").checked = o.autoCap;
+  if (o.autoFace != null) $("autoFace").checked = o.autoFace;
+  if (o.capModel) $("capModel").value = o.capModel;
+} catch (e) {}
+for (const id of ["autoCap", "autoFace", "capModel"]) $(id).addEventListener("change", () => {
+  try { localStorage.setItem("gerador-cortes-opcoes", JSON.stringify({ autoCap: $("autoCap").checked, autoFace: $("autoFace").checked, capModel: $("capModel").value })); } catch (e) {}
+});
 
 /* ================= preview ================= */
 const canvas = $("view");
@@ -296,7 +306,7 @@ function guessKind(file, forceAudio){
 function once(el, ev){ return new Promise((res, rej) => { el.addEventListener(ev, res, { once: true }); el.addEventListener("error", () => rej(new Error("arquivo"), { once: true })); }); }
 async function addMediaFile(file, forceAudio = false){
   const kind = guessKind(file, forceAudio);
-  if (!kind){ toast(`"${file.name}" não é imagem, vídeo nem áudio.`); return null; }
+  if (!kind){ toast(`"${file.name}" is not an image, video or audio file.`); return null; }
   const m = { id: uid(), kind, name: file.name, file, url: URL.createObjectURL(file) };
   try {
     if (kind === "image"){
@@ -313,19 +323,19 @@ async function addMediaFile(file, forceAudio = false){
       const a = document.createElement("audio"); a.preload = "metadata"; a.src = m.url;
       await once(a, "loadedmetadata"); m.duration = a.duration;
       m.bufPromise = decodeFile(file).then(buf => { m.buf = buf; if (buf){ m.peaks = computePeaks(buf); m.duration = buf.duration; renderTimeline(true); } return buf; })
-        .catch(() => { toast("Não consegui ler o áudio desse arquivo para exportar.", "warn"); return null; });
+        .catch(() => { toast("Could not read this file's audio for export.", "warn"); return null; });
     }
-  } catch (err){ log("erro", `não abriu ${file.name}:`, err); toast(`Não consegui abrir "${file.name}".`, "warn"); return null; }
+  } catch (err){ log("erro", `não abriu ${file.name}:`, err); toast(`Could not open "${file.name}".`, "warn"); return null; }
   media.set(m.id, m); renderBin();
   log("ok", `mídia adicionada: ${m.kind} · ${m.name}${m.w ? ` · ${m.w}×${m.h}` : ""}${m.duration ? ` · ${m.duration.toFixed(1)}s` : ""}`);
   return m;
 }
 function renderBin(){
   const bin = $("bin");
-  const chips = [`<div class="mchip" draggable="true" data-lettering="1" title="Arraste para a timeline"><span class="ico" style="background:var(--let);color:#1c1530;font-weight:800">Aa</span><span>Lettering</span></div>`];
+  const chips = [`<div class="mchip" draggable="true" data-lettering="1" title="Drag onto the timeline"><span class="ico" style="background:var(--let);color:#1c1530;font-weight:800">Aa</span><span>Lettering</span></div>`];
   for (const m of media.values()){
     const ico = m.thumb ? `<img src="${m.thumb}" alt="">` : `<span class="ico">♪</span>`;
-    chips.push(`<div class="mchip" draggable="true" data-media="${m.id}" title="${esc(m.name)} — arraste para a timeline">${ico}<span>${esc(m.name)}</span></div>`);
+    chips.push(`<div class="mchip" draggable="true" data-media="${m.id}" title="${esc(m.name)} — drag onto the timeline">${ico}<span>${esc(m.name)}</span></div>`);
   }
   bin.innerHTML = chips.join("");
 }
@@ -399,7 +409,7 @@ function addLettering(T, track){
 $("addLettering").addEventListener("click", () => addLettering(player.T));
 
 /* ---------- legendas (camada própria, em px do reels) ---------- */
-function addCaption(T, text = "Digite a legenda"){
+function addCaption(T, text = "Type your caption"){
   const total = totalDuration(P);
   T = clamp(T, 0, Math.max(0, total - MIN_CLIP));
   const o = { id: uid(), kind: "caption", start: r3(T), dur: r3(Math.max(MIN_CLIP, Math.min(3, total - T))), text, track: 0 };
@@ -429,9 +439,48 @@ function captionsFromLabels(){
     for (const ch of chunks){ const dd = d * ch.length / total; P.overlays.push({ id: uid(), kind: "caption", start: r3(t), dur: r3(Math.max(MIN_CLIP, dd)), text: ch, track: 0, auto: true }); t += dd; n++; }
   });
   commit(); renderTimeline(); renderInspector(); player.invalidate();
-  toast(n ? `${n} legendas criadas a partir das falas entre aspas. Confira o tempo de cada uma.` : "Nenhuma descrição tem fala entre aspas.", n ? "ok" : "warn");
+  toast(n ? `${n} captions created from the quoted lines. Check their timing.` : "No clip description has a quoted line.", n ? "ok" : "warn");
 }
 $("addCaption").addEventListener("click", () => addCaption(player.T));
+
+/* Legendas automáticas: transcreve a fala de cada corte (no navegador) e substitui as legendas automáticas.
+   Legendas escritas à mão são mantidas. */
+let capBusy = false;
+function capStatus(msg, busy){ const el = $("capStatus"); el.hidden = !msg; el.textContent = msg || ""; el.classList.toggle("busy", !!busy); }
+async function runAutoCaptions(){
+  if (capBusy) return; capBusy = true;
+  const model = $("capModel").value;
+  try {
+    capStatus("Preparing audio…", true);
+    const buf = mainBufPromise ? await mainBufPromise : null;
+    if (!buf){ capStatus("No readable audio in this video: auto captions skipped."); return; }
+    const clips = P.clips.map(c => ({ id: c.id, in: c.in, out: c.out }));
+    log("info", `legendas automáticas: ${clips.length} corte(s), modelo ${model.split("/").pop()}`);
+    const t0 = performance.now();
+    const perClip = await transcribeRanges(P.source.file, buf, clips, model, msg => capStatus(msg, true));
+    // os cortes podem ter mudado durante a transcrição: usa a timeline atual e só as palavras dentro de cada corte
+    P.overlays = P.overlays.filter(o => !(o.kind === "caption" && o.auto));
+    const starts = clipStarts(P); let n = 0;
+    P.clips.forEach((c, i) => {
+      const j = clips.findIndex(x => x.id === c.id); if (j < 0) return;
+      const words = perClip[j].filter(w => w.s >= c.in - 0.05 && w.s < c.out);
+      for (const g of groupWords(words)){
+        const s0 = Math.max(g.s, c.in), e0 = Math.min(g.e, c.out); if (e0 - s0 < 0.15) continue;
+        const shift = g.s - s0;
+        P.overlays.push({ id: uid(), kind: "caption", auto: true, track: 0, start: r3(starts[i] + s0 - c.in), dur: r3(e0 - s0), text: g.text, words: g.words.map(w => ({ w: w.w, t: Math.max(0, +(w.t + shift).toFixed(3)) })) });
+        n++;
+      }
+    });
+    normalize(); commit(); renderTimeline(); player.invalidate(); if (!sel) renderInspector();
+    const secs = ((performance.now() - t0) / 1000).toFixed(0);
+    capStatus(n ? `${n} captions generated (${secs}s). Review the text before exporting.` : "No speech detected.");
+    log(n ? "ok" : "aviso", `legendas automáticas: ${n} legendas em ${secs}s`);
+    setTimeout(() => { if (!capBusy) capStatus(""); }, 8000);
+  } catch (err){
+    log("erro", "legendas automáticas falharam:", err);
+    capStatus("Auto captions failed: " + (err.message || err) + ". Open Debug for details.");
+  } finally { capBusy = false; }
+}
 $("addMedia").addEventListener("click", () => $("fileMedia").click());
 $("addMusic").addEventListener("click", () => $("fileMusic").click());
 $("fileMedia").addEventListener("change", async e => {
@@ -457,9 +506,9 @@ let rowsKey = "", rulerKey = "", rowGeom = [];
 function rowsDesc(){
   const maxT = P.overlays.reduce((a, o) => o.kind === "caption" ? a : Math.max(a, o.track), -1);
   const n = Math.max(1, maxT + 1);
-  const rows = [{ key: "cap", cls: "cap", label: "Legendas" }, { key: "ov:" + n, cls: "ov newrow", track: n, label: "" }];
-  for (let t = n - 1; t >= 0; t--) rows.push({ key: "ov:" + t, cls: "ov", track: t, label: `Camada ${t + 1}` });
-  rows.push({ key: "video", cls: "video", label: "Vídeo" }, { key: "music", cls: "music", label: "Trilha" });
+  const rows = [{ key: "cap", cls: "cap", label: "Captions" }, { key: "ov:" + n, cls: "ov newrow", track: n, label: "" }];
+  for (let t = n - 1; t >= 0; t--) rows.push({ key: "ov:" + t, cls: "ov", track: t, label: `Layer ${t + 1}` });
+  rows.push({ key: "video", cls: "video", label: "Video" }, { key: "music", cls: "music", label: "Music" });
   let y = RULER;
   for (const r of rows){ r.h = ROW_H[r.cls.includes("newrow") ? "newrow" : r.cls]; r.y = y; y += r.h; }
   return rows;
@@ -478,7 +527,7 @@ function renderTimeline(forceWaves){
   if (rk !== rowsKey){
     rowsKey = rk;
     rowsLayer.innerHTML = rowGeom.map(r => `<div class="trow ${r.cls}" data-row="${r.key}" style="height:${r.h}px"></div>`).join("");
-    heads.innerHTML = `<div class="rhead" style="height:${RULER}px">Tempo</div>` + rowGeom.map(r => `<div class="head" style="height:${r.h}px">${r.label}</div>`).join("");
+    heads.innerHTML = `<div class="rhead" style="height:${RULER}px">Time</div>` + rowGeom.map(r => `<div class="head" style="height:${r.h}px">${r.label}</div>`).join("");
   }
   content.style.height = (rowGeom.at(-1).y + rowGeom.at(-1).h) + "px";
   // régua
@@ -499,7 +548,7 @@ function renderTimeline(forceWaves){
     seen.add(c.id);
     const el = itemEl(c.id, "clip", "clip");
     place(el, starts[i], c.out - c.in, "video");
-    el.querySelector(".lbl").textContent = `${i + 1}. ${c.label || "Corte"}`;
+    el.querySelector(".lbl").textContent = `${i + 1}. ${c.label || "Clip"}`;
     el.querySelector(".sub").textContent = `${fmtTime(c.in, 1)}–${fmtTime(c.out, 1)}`;
     wave(el, mainPeaks, c.in, c.out, "#e7dcff", forceWaves);
   });
@@ -507,7 +556,7 @@ function renderTimeline(forceWaves){
     seen.add(o.id);
     const el = itemEl(o.id, "ov", o.kind);
     place(el, o.start, o.dur, o.kind === "caption" ? "cap" : "ov:" + o.track);
-    const name = o.kind === "caption" ? (o.text || "Legenda").replace(/\s+/g, " ") : o.kind === "lettering" ? "Aa · " + (o.L.title || "Lettering").split("\n")[0] : (media.get(o.mediaId)?.name || "Mídia");
+    const name = o.kind === "caption" ? (o.text || "Caption").replace(/\s+/g, " ") : o.kind === "lettering" ? "Aa · " + (o.L.title || "Lettering").split("\n")[0] : (media.get(o.mediaId)?.name || "Media");
     el.querySelector(".lbl").textContent = name;
     el.querySelector(".sub").textContent = o.dur.toFixed(1) + "s";
   }
@@ -516,7 +565,7 @@ function renderTimeline(forceWaves){
     seen.add(id);
     const el = itemEl(id, "music", "music");
     const mu = P.music; place(el, mu.start, mu.dur, "music");
-    el.querySelector(".lbl").textContent = "♪ " + (m?.name || "Trilha");
+    el.querySelector(".lbl").textContent = "♪ " + (m?.name || "Music");
     el.querySelector(".sub").textContent = `vol ${Math.round(mu.vol * 100)}%`;
     wave(el, m?.peaks, mu.in, mu.in + mu.dur, "#c9f0d6", forceWaves);
     const w = mu.dur * pps, fi = Math.min(w, mu.fadeIn * pps), fo = Math.min(w, mu.fadeOut * pps), hgt = ROW_H.music - 8;
@@ -536,7 +585,7 @@ function itemEl(id, type, kind){
     el = document.createElement("div");
     el.className = "item " + kind; el.dataset.id = id; el.dataset.type = type; el.dataset.kind = kind;
     el.style.pointerEvents = "auto";
-    el.innerHTML = `${type !== "ov" ? '<canvas class="wave"></canvas>' : ""}${type === "music" ? '<svg class="fades"></svg><span class="fade fi" title="Fade in"></span><span class="fade fo" title="Fade out"></span>' : ""}<span class="lbl"></span><span class="sub"></span><span class="h h-l" title="Ajustar início"></span><span class="h h-r" title="Ajustar fim"></span>`;
+    el.innerHTML = `${type !== "ov" ? '<canvas class="wave"></canvas>' : ""}${type === "music" ? '<svg class="fades"></svg><span class="fade fi" title="Fade in"></span><span class="fade fo" title="Fade out"></span>' : ""}<span class="lbl"></span><span class="sub"></span><span class="h h-l" title="Trim in"></span><span class="h h-r" title="Trim out"></span>`;
     itemsLayer.appendChild(el); itemEls.set(id, el);
   }
   return el;
@@ -593,7 +642,7 @@ itemsLayer.addEventListener("pointerdown", e => {
   const type = it.dataset.type, id = it.dataset.id;
   if (tool === "razor"){
     const T = timeAtX(e.clientX);
-    if (type === "clip") splitClipAt(T); else if (type === "ov") splitOverlayAt(P.overlays.find(o => o.id === id), T); else toast("A trilha não é dividida: corte pelas bordas.");
+    if (type === "clip") splitClipAt(T); else if (type === "ov") splitOverlayAt(P.overlays.find(o => o.id === id), T); else toast("Music can't be split: trim it by the edges.");
     return;
   }
   select({ type, id: type === "music" ? P.music.mediaId : id });
@@ -774,7 +823,7 @@ $("undo").addEventListener("click", undo); $("redo").addEventListener("click", r
 
 function splitClipAt(T){
   const at = clipAt(P, T); if (!at) return false;
-  const c = at.clip; if (at.src - c.in < MIN_CLIP || c.out - at.src < MIN_CLIP){ toast("Muito perto da borda do corte para dividir."); return false; }
+  const c = at.clip; if (at.src - c.in < MIN_CLIP || c.out - at.src < MIN_CLIP){ toast("Too close to the clip edge to split."); return false; }
   const b = { ...JSON.parse(JSON.stringify(c)), id: uid(), in: r3(at.src) };
   c.out = r3(at.src); P.clips.splice(at.idx + 1, 0, b);
   commit(); renderTimeline(); renderInspector(); player.seek(player.T); return true;
@@ -783,6 +832,10 @@ function splitOverlayAt(o, T){
   if (!o || T <= o.start + MIN_CLIP || T >= o.start + o.dur - MIN_CLIP) return false;
   const b = JSON.parse(JSON.stringify(o)); b.id = uid();
   const cut = T - o.start; b.start = r3(T); b.dur = r3(o.dur - cut); if (b.kind === "video") b.in = r3((o.in || 0) + cut);
+  if (o.kind === "caption" && Array.isArray(o.words)){
+    const A = o.words.filter(w => w.t < cut), B = o.words.filter(w => w.t >= cut).map(w => ({ ...w, t: r3(w.t - cut) }));
+    if (A.length && B.length){ o.words = A; b.words = B; o.text = A.map(w => w.w).join(" "); b.text = B.map(w => w.w).join(" "); }
+  }
   o.dur = r3(cut); P.overlays.push(b);
   commit(); renderTimeline(); renderInspector(); player.invalidate(); return true;
 }
@@ -799,7 +852,7 @@ function deleteSelected(ripple){
     const o = selObj(), row = o.kind === "caption" ? "cap" : o.track;
     for (const x of P.overlays) if (x !== o && (x.kind === "caption" ? "cap" : x.track) === row && x.start >= o.start + o.dur - 1e-6) x.start = r3(x.start - o.dur);
   }
-  if (sel.type === "clip"){ if (P.clips.length < 2){ toast("O reels precisa de pelo menos um corte."); return; } P.clips = P.clips.filter(c => c.id !== sel.id); }
+  if (sel.type === "clip"){ if (P.clips.length < 2){ toast("The reel needs at least one clip."); return; } P.clips = P.clips.filter(c => c.id !== sel.id); }
   else if (sel.type === "ov") P.overlays = P.overlays.filter(o => o.id !== sel.id);
   else if (sel.type === "music"){ P.music = null; player.setMusic(null); }
   sel = null; normalize(); commit(); renderTimeline(); renderInspector(); player.seek(player.T);
@@ -814,7 +867,7 @@ function setTool(t){
 }
 document.querySelectorAll("[data-tool]").forEach(b => b.addEventListener("click", () => setTool(b.dataset.tool)));
 function setSnap(v){
-  snapOn = v; $("snapBtn").setAttribute("aria-pressed", String(v)); $("snapBtn").textContent = v ? "Snap ligado" : "Snap desligado";
+  snapOn = v; $("snapBtn").setAttribute("aria-pressed", String(v)); $("snapBtn").textContent = v ? "Snap on" : "Snap off";
   try { localStorage.setItem("gerador-cortes-snap", v ? "1" : "0"); } catch (e) {}
 }
 $("snapBtn").addEventListener("click", () => setSnap(!snapOn));
@@ -831,15 +884,15 @@ function editPoints(){
 function rippleTrim(which){
   const T = player.T, at = clipAt(P, T); if (!at) return;
   const c = at.clip;
-  if (which === "q"){ if (at.src - c.in < 1 / 30) return; if (c.out - at.src < MIN_CLIP) return toast("Sobraria um corte curto demais."); c.in = r3(at.src); commit(); renderTimeline(); player.seek(at.start + 0.001); }
-  else { if (c.out - at.src < 1 / 30) return; if (at.src - c.in < MIN_CLIP) return toast("Sobraria um corte curto demais."); c.out = r3(at.src); commit(); renderTimeline(); player.seek(at.start + (c.out - c.in) - 0.001); }
+  if (which === "q"){ if (at.src - c.in < 1 / 30) return; if (c.out - at.src < MIN_CLIP) return toast("The clip would be too short."); c.in = r3(at.src); commit(); renderTimeline(); player.seek(at.start + 0.001); }
+  else { if (c.out - at.src < 1 / 30) return; if (at.src - c.in < MIN_CLIP) return toast("The clip would be too short."); c.out = r3(at.src); commit(); renderTimeline(); player.seek(at.start + (c.out - c.in) - 0.001); }
   normalize(); renderInspector();
 }
 let clipboard = null;
 function copySel(){
   const o = selObj(); if (!o || sel.type === "music") return false;
   clipboard = { type: sel.type, data: JSON.parse(JSON.stringify(o)) };
-  toast("Copiado.", "ok"); return true;
+  toast("Copied.", "ok"); return true;
 }
 function paste(){
   if (!clipboard) return;
@@ -878,7 +931,7 @@ document.addEventListener("keydown", e => {
     case "k": e.preventDefault(); player.pause(); player.setRate(1); break;
     case "v": setTool("select"); break;
     case "c": setTool("razor"); break;
-    case "s": e.preventDefault(); setSnap(!snapOn); toast(snapOn ? "Snap ligado" : "Snap desligado"); break;
+    case "s": e.preventDefault(); setSnap(!snapOn); toast(snapOn ? "Snap on" : "Snap off"); break;
     case "q": case "w": e.preventDefault(); rippleTrim(k); break;
     case "arrowup": case "arrowdown": {
       e.preventDefault(); player.pause(); const pts = editPoints(), T = player.T;
@@ -921,6 +974,7 @@ function fillInspector(){
   });
   insp.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(objFor("frame")?.mode === b.dataset.mode)));
   insp.querySelectorAll("[data-capstyle]").forEach(b => b.setAttribute("aria-pressed", String(P.capStyle.style === b.dataset.capstyle)));
+  insp.querySelectorAll("[data-capanim]").forEach(b => b.setAttribute("aria-pressed", String((P.capStyle.anim || "pop") === b.dataset.capanim)));
   insp.querySelectorAll("[data-fit]").forEach(b => b.setAttribute("aria-pressed", String(selObj()?.fit === b.dataset.fit)));
   insp.querySelectorAll("[data-brand]").forEach(b => b.setAttribute("aria-pressed", String(selObj()?.L?.brand === b.dataset.brand)));
   const d = insp.querySelector("[data-dur]"); if (d && sel?.type === "clip"){ const c = selObj(); d.textContent = (c.out - c.in).toFixed(2) + " s"; }
@@ -936,6 +990,7 @@ function bindInspector(){
       else if (t === "num"){ v = parseFloat(el.value); if (!Number.isFinite(v)) return; }
       else v = el.value;
       o[k] = v;
+      if (k === "text" && o.kind === "caption") delete o.words;     // texto editado: tempos por palavra deixam de valer
       normalize(); renderTimeline(); fillInspectorOutputs();
       if (sel?.type === "music" && (k === "vol")) {}
       player.seek(player.T);
@@ -953,107 +1008,106 @@ function fillInspectorOutputs(){
 function renderInspector(){
   const o = selObj();
   let html = "";
-  if (!o){
-    const total = totalDuration(P);
-    html = `<h3>Projeto</h3>
-      <p class="hint" style="margin:0">${P.clips.length} corte${P.clips.length === 1 ? "" : "s"} · ${fmtTime(total, 1)} · ${P.overlays.length} sobreposiç${P.overlays.length === 1 ? "ão" : "ões"}${P.music ? " · com trilha" : ""}</p>
-      <div class="sec"><b>Áudio do vídeo original</b>
+  const audioSec = (title = "Original audio") => `<div class="sec"><b>${title}</b>
         ${range("origVol", "Volume", 0, 1, 0.01, "proj", "%")}
-        ${check("origMute", "Sem o áudio original", "proj")}
+        ${check("origMute", "Mute original audio", "proj")}
+      </div>`;
+  const capGen = `<div class="row"><button class="seg" id="capAuto">Auto captions (transcribe)</button><button class="seg" id="capFromLabels">From cut list quotes</button></div>`;
+  if (!o){
+    const total = totalDuration(P), nc = P.overlays.filter(x => x.kind === "caption").length;
+    html = `<h3>Project</h3>
+      <p class="hint" style="margin:0">${P.clips.length} clip${P.clips.length === 1 ? "" : "s"} · ${fmtTime(total, 1)} · ${P.overlays.length - nc} overlay${P.overlays.length - nc === 1 ? "" : "s"} · ${nc} caption${nc === 1 ? "" : "s"}${P.music ? " · music" : ""}</p>
+      ${audioSec()}
+      <div class="sec"><b>Captions</b>${capGen}
+        <p class="hint" style="margin:0">Auto captions transcribe the speech of every clip in the browser. Results are saved, so rebuilding or trimming reuses them.</p>
       </div>
-      <div class="sec"><b>Legendas</b>
-        <div class="row"><button class="seg" id="capFromLabels">Criar legendas a partir das falas</button></div>
-        <p class="hint" style="margin:0">Usa o texto entre aspas da lista de cortes. Ou use <b>+ Legenda</b> para escrever à mão.</p>
-      </div>
-      <div class="sec"><b>Como editar</b>
-        <p class="hint" style="margin:0">Clique num item da timeline para editar. Arraste as bordas de um corte para ajustar onde começa e termina (dá para estender além do tempo da lista: nada foi apagado do original). Arraste o meio de um corte para mudar a ordem.<br><br>Para sobrepor, use <b>+ Lettering</b> ou <b>+ Mídia</b>, ou arraste imagens/vídeos do computador direto para a timeline. No preview, arraste para posicionar e use o quadrado do canto para redimensionar.</p>
+      <div class="sec"><b>How to edit</b>
+        <p class="hint" style="margin:0">Click an item on the timeline to edit it. Drag clip edges to trim (you can extend past the cut list: the original is never cut). Drag the middle of a clip to reorder.<br><br>Use <b>+ Lettering</b>, <b>+ Media</b> or drop images/videos from your computer onto the timeline to add overlays. In the preview, drag to move and use the corner handles to scale.</p>
       </div>`;
   } else if (sel.type === "clip"){
     const i = P.clips.indexOf(o) + 1;
-    html = `<h3><i style="background:var(--clip-2)"></i>Corte ${i}</h3>
+    html = `<h3><i style="background:var(--clip-2)"></i>Clip ${i}</h3>
       ${o.label ? `<p class="quote">${esc(o.label)}</p>` : ""}
       <div class="fields">
-        ${timeIn("in", "Início no original")}
-        ${timeIn("out", "Fim no original")}
-        <div class="f"><span>Duração</span><b data-dur></b></div>
+        ${timeIn("in", "In (source)")}
+        ${timeIn("out", "Out (source)")}
+        <div class="f"><span>Duration</span><b data-dur></b></div>
       </div>
-      <div class="sec"><b>Enquadramento 9:16</b>
-        <div class="row"><button class="seg" data-mode="fill">Preencher</button><button class="seg" data-mode="fit">Inteiro + fundo desfocado</button></div>
-        ${range("zoom", "Zoom", 0.5, 3, 0.01, "frame", "x")}
-        ${range("x", "Horizontal", 0, 1, 0.001, "frame", "%")}
-        ${range("y", "Vertical", 0, 1, 0.001, "frame", "%")}
-        <div class="row"><button class="seg" id="faceOne">Enquadrar no rosto</button><button class="seg" id="centerOne">Centralizar</button><button class="seg" id="frameAll">Aplicar a todos</button></div>
-        <p class="hint" style="margin:0">Dica: arraste o vídeo no preview para reposicionar.</p>
+      <div class="sec"><b>Transform 9:16</b>
+        <div class="row"><button class="seg" data-mode="fill">Fill</button><button class="seg" data-mode="fit">Fit + blurred background</button></div>
+        ${range("zoom", "Scale", 0.5, 4, 0.01, "frame", "x")}
+        ${range("x", "Position X", 0, 1, 0.001, "frame", "%")}
+        ${range("y", "Position Y", 0, 1, 0.001, "frame", "%")}
+        <div class="row"><button class="seg" id="faceOne">Reframe on face</button><button class="seg" id="centerOne">Reset</button><button class="seg" id="frameAll">Apply to all clips</button></div>
+        <p class="hint" style="margin:0">Drag the video in the preview to reposition; use the corner handles or the vertical bar to scale.</p>
       </div>
-      <div class="sec"><b>Áudio do vídeo original (todos os cortes)</b>
-        ${range("origVol", "Volume", 0, 1, 0.01, "proj", "%")}
-        ${check("origMute", "Sem o áudio original", "proj")}
-      </div>`;
+      ${audioSec("Original audio (all clips)")}`;
   } else if (sel.type === "ov" && o.kind === "caption"){
     const cs = P.capStyle;
-    html = `<h3><i style="background:#e8d36a"></i>Legenda</h3>
-      <div class="f"><label>Texto (Enter quebra a linha)</label><textarea data-obj="item" data-k="text" data-t="text" rows="3"></textarea></div>
-      <div class="fields">${timeIn("start", "Entra em")}${timeIn("dur", "Duração")}</div>
-      <div class="row"><button class="seg" id="capNext">+ Próxima legenda</button></div>
-      <div class="sec"><b>Estilo (vale para todas as legendas)</b>
-        <div class="row"><button class="seg" data-capstyle="box">Caixa</button><button class="seg" data-capstyle="outline">Contorno</button><button class="seg" data-capstyle="shadow">Sombra</button></div>
-        ${range("size", "Tamanho (px)", 30, 130, 1, "cap")}
-        ${range("y", "Altura na tela", 0.08, 0.95, 0.001, "cap", "%")}
-        ${range("maxW", "Largura máxima", 0.4, 0.96, 0.01, "cap", "%")}
+    html = `<h3><i style="background:#e8d36a"></i>Caption</h3>
+      <div class="f"><label>Text (Enter = new line)</label><textarea data-obj="item" data-k="text" data-t="text" rows="3"></textarea></div>
+      <div class="fields">${timeIn("start", "Start")}${timeIn("dur", "Duration")}</div>
+      <div class="row"><button class="seg" id="capNext">+ Next caption</button></div>
+      <div class="sec"><b>Animation (all captions)</b>
+        <div class="row"><button class="seg" data-capanim="pop">Pop</button><button class="seg" data-capanim="fade">Fade up</button><button class="seg" data-capanim="words">Word by word</button><button class="seg" data-capanim="none">None</button></div>
+      </div>
+      <div class="sec"><b>Style (all captions)</b>
+        <div class="row"><button class="seg" data-capstyle="box">Box</button><button class="seg" data-capstyle="outline">Outline</button><button class="seg" data-capstyle="shadow">Shadow</button></div>
+        ${range("size", "Size (px)", 30, 130, 1, "cap")}
+        ${range("y", "Vertical position", 0.08, 0.95, 0.001, "cap", "%")}
+        ${range("maxW", "Max width", 0.4, 0.96, 0.01, "cap", "%")}
         <div class="fields">
-          <div class="f"><label>Texto</label><input type="color" data-obj="cap" data-k="color" data-t="text"></div>
-          <div class="f"><label>${cs.style === "outline" ? "Contorno" : "Caixa"}</label><input type="color" data-obj="cap" data-k="boxColor" data-t="text"></div>
+          <div class="f"><label>Text color</label><input type="color" data-obj="cap" data-k="color" data-t="text"></div>
+          <div class="f"><label>${cs.style === "outline" ? "Outline color" : cs.style === "box" ? "Box color" : "—"}</label><input type="color" data-obj="cap" data-k="boxColor" data-t="text"${cs.style === "shadow" ? " disabled" : ""}></div>
+          <div class="f"><label>Highlight (word by word)</label><input type="color" data-obj="cap" data-k="hi" data-t="text"></div>
         </div>
-        ${cs.style === "box" ? range("boxAlpha", "Opacidade da caixa", 0, 1, 0.01, "cap", "%") : ""}
-        <div class="f"><label>Peso</label><select data-obj="cap" data-k="weight" data-t="num"><option value="500">Medium</option><option value="600">SemiBold</option><option value="700">Bold</option><option value="800">ExtraBold</option><option value="900">Black</option></select></div>
-        ${check("upper", "Tudo em maiúsculas", "cap")}
-        <p class="hint" style="margin:0">A legenda é uma camada própria: não acompanha o zoom nem o enquadramento do vídeo. No preview, arraste para subir ou descer.</p>
-        <div class="row"><button class="seg" id="capFromLabels">Recriar legendas a partir das falas</button></div>
-      </div>`;
+        ${cs.style === "box" ? range("boxAlpha", "Box opacity", 0, 1, 0.01, "cap", "%") : ""}
+        <div class="f"><label>Weight</label><select data-obj="cap" data-k="weight" data-t="num"><option value="500">Medium</option><option value="600">SemiBold</option><option value="700">Bold</option><option value="800">ExtraBold</option><option value="900">Black</option></select></div>
+        ${check("upper", "All caps", "cap")}
+        <p class="hint" style="margin:0">Captions live on their own layer: they don't follow the video scale or framing. Drag a caption in the preview to move all of them up or down.</p>
+      </div>
+      <div class="sec"><b>Generate</b>${capGen}</div>`;
   } else if (sel.type === "ov" && o.kind === "lettering"){
-    const L = o.L, recent = recentLetterings();
+    const recent = recentLetterings();
     html = `<h3><i style="background:var(--let)"></i>Lettering</h3>
-      <div class="fields">${timeIn("start", "Entra em")}${timeIn("dur", "Duração")}</div>
-      ${recent.length ? `<div class="f"><label>Usar um lettering recente</label><select id="recentL"><option value="">— escolher —</option>${recent.map((h, i) => `<option value="${i}">${esc(h.name)}</option>`).join("")}</select></div>` : ""}
-      <div class="f"><label>Nome</label><textarea data-obj="L" data-k="title" data-t="text" rows="1"></textarea></div>
-      <div class="f"><label>Descrição (Enter quebra a linha)</label><textarea data-obj="L" data-k="desc" data-t="text" rows="3"></textarea></div>
-      <div class="f"><label>CRM</label><div class="row" style="flex-wrap:nowrap"><select data-obj="L" data-k="crmUF" data-t="text" style="width:78px">${UFS.map(u => `<option>${u}</option>`).join("")}</select><input type="text" id="crmNum" data-obj="L" data-k="crmNum" data-t="text" placeholder="Número (cole o CRM)"></div>
-        ${check("crmShow", "Mostrar CRM", "L")}</div>
-      <div class="f"><label>RQE (opcional)</label><input type="text" id="rqeNum" inputmode="numeric" placeholder="Número do RQE"></div>
-      <div class="sec"><b>Estilo</b>
+      <div class="fields">${timeIn("start", "Start")}${timeIn("dur", "Duration")}</div>
+      ${recent.length ? `<div class="f"><label>Recent letterings</label><select id="recentL"><option value="">— choose —</option>${recent.map((h, i) => `<option value="${i}">${esc(h.name)}</option>`).join("")}</select></div>` : ""}
+      <div class="f"><label>Name</label><textarea data-obj="L" data-k="title" data-t="text" rows="1"></textarea></div>
+      <div class="f"><label>Description (Enter = new line)</label><textarea data-obj="L" data-k="desc" data-t="text" rows="3"></textarea></div>
+      <div class="f"><label>CRM</label><div class="row" style="flex-wrap:nowrap"><select data-obj="L" data-k="crmUF" data-t="text" style="width:78px">${UFS.map(u => `<option>${u}</option>`).join("")}</select><input type="text" id="crmNum" data-obj="L" data-k="crmNum" data-t="text" placeholder="Number (paste the CRM)"></div>
+        ${check("crmShow", "Show CRM", "L")}</div>
+      <div class="f"><label>RQE (optional)</label><input type="text" id="rqeNum" inputmode="numeric" placeholder="RQE number"></div>
+      <div class="sec"><b>Style</b>
         <div class="brands">${BRANDS.map(b => `<button class="seg" data-brand="${b.id}"><span class="chip"><i style="background:${b.v.dotsC1}"></i><i style="background:${b.v.dotsC2}"></i></span>${b.name}</button>`).join("")}</div>
-        <div class="f"><label>Caixa</label><select id="boxPreset"><option value="">—</option>${PRESETS.map((p, i) => `<option value="${i}">${p.name}</option>`).join("")}</select></div>
-        ${check("dotsOn", "Círculos da marca", "L")}
-        ${check("exitOn", "Animação de saída no fim", "L")}
-        ${range("s", "Tamanho", 0.3, 2.5, 0.01, "item", "%")}
-        <div class="row"><button class="seg" id="resetPos">Posição padrão</button><a class="btn seg" href="https://rafaelrriva.github.io/GeradorLettering/" target="_blank" rel="noopener">Ajustes finos no Gerador de Lettering ↗</a></div>
-        <p class="hint" style="margin:0">Tipografia, cores e tempos vêm do que estiver salvo no Gerador de Lettering deste navegador. <button class="seg" id="reloadStyle">Recarregar estilo salvo</button></p>
+        <div class="f"><label>Box</label><select id="boxPreset"><option value="">—</option>${PRESETS.map((p, i) => `<option value="${i}">${p.name}</option>`).join("")}</select></div>
+        ${check("dotsOn", "Brand circles", "L")}
+        ${check("exitOn", "Exit animation", "L")}
+        ${range("s", "Scale", 0.3, 2.5, 0.01, "item", "%")}
+        <div class="row"><button class="seg" id="resetPos">Reset position</button><a class="btn seg" href="https://rafaelrriva.github.io/GeradorLettering/" target="_blank" rel="noopener">Fine-tune in Gerador de Lettering ↗</a></div>
+        <p class="hint" style="margin:0">Typography, colors and timing come from what is saved in Gerador de Lettering on this browser. <button class="seg" id="reloadStyle">Reload saved style</button></p>
       </div>`;
   } else if (sel.type === "ov"){
     const m = media.get(o.mediaId);
-    html = `<h3><i style="background:var(--med)"></i>${o.kind === "video" ? "Vídeo" : "Imagem"} sobreposto</h3>
+    html = `<h3><i style="background:var(--med)"></i>${o.kind === "video" ? "Video" : "Image"} overlay</h3>
       <p class="hint" style="margin:0">${esc(m?.name || "")}</p>
-      <div class="fields">${timeIn("start", "Entra em")}${timeIn("dur", "Duração")}${o.kind === "video" ? timeIn("in", "Começa no arquivo em") : ""}</div>
-      <div class="sec"><b>Posição</b>
-        <div class="row"><button class="seg" data-fit="cover">Tela cheia</button><button class="seg" data-fit="free">Livre</button><button class="seg" id="centerOv">Centralizar</button></div>
-        ${o.fit === "free" ? range("w", "Largura (px)", 60, 2400, 1) : ""}
-        ${range("opacity", "Opacidade", 0, 1, 0.01, "item", "%")}
+      <div class="fields">${timeIn("start", "Start")}${timeIn("dur", "Duration")}${o.kind === "video" ? timeIn("in", "Source in") : ""}</div>
+      <div class="sec"><b>Transform</b>
+        <div class="row"><button class="seg" data-fit="cover">Full screen</button><button class="seg" data-fit="free">Free</button><button class="seg" id="centerOv">Center</button></div>
+        ${o.fit === "free" ? range("w", "Width (px)", 60, 2400, 1) : ""}
+        ${range("opacity", "Opacity", 0, 1, 0.01, "item", "%")}
         <div class="fields">${numIn("fadeIn", "Fade in (s)", 0, 10, 0.05)}${numIn("fadeOut", "Fade out (s)", 0, 10, 0.05)}</div>
-        <p class="hint" style="margin:0">No modo Livre, arraste no preview para mover e use o quadrado do canto para redimensionar.${o.kind === "video" ? " O som deste vídeo não entra na edição." : ""}</p>
+        <p class="hint" style="margin:0">In Free mode, drag in the preview to move and use the corner handles to scale.${o.kind === "video" ? " This video's audio is not used." : ""}</p>
       </div>`;
   } else if (sel.type === "music"){
     const m = media.get(o.mediaId);
-    html = `<h3><i style="background:var(--mus)"></i>Trilha</h3>
+    html = `<h3><i style="background:var(--mus)"></i>Music</h3>
       <p class="hint" style="margin:0">${esc(m?.name || "")}${m?.duration ? " · " + fmtTime(m.duration) : ""}</p>
       ${range("vol", "Volume", 0, 1, 0.01, "item", "%")}
       <div class="fields">${numIn("fadeIn", "Fade in (s)", 0, 30, 0.1)}${numIn("fadeOut", "Fade out (s)", 0, 30, 0.1)}
-        ${timeIn("start", "Entra em")}${timeIn("in", "Começa na música em")}${timeIn("dur", "Duração")}</div>
-      <div class="row"><button class="seg" id="musicFit">Ir até o fim do vídeo</button><button class="seg" id="musicSwap">Trocar música</button></div>
-      <p class="hint" style="margin:0">Na timeline: arraste as bordas para cortar, o meio para mover e as bolinhas brancas para o fade.</p>
-      <div class="sec"><b>Áudio do vídeo original</b>
-        ${range("origVol", "Volume", 0, 1, 0.01, "proj", "%")}
-        ${check("origMute", "Sem o áudio original", "proj")}
-      </div>`;
+        ${timeIn("start", "Start")}${timeIn("in", "Source in")}${timeIn("dur", "Duration")}</div>
+      <div class="row"><button class="seg" id="musicFit">Extend to end</button><button class="seg" id="musicSwap">Replace music</button></div>
+      <p class="hint" style="margin:0">On the timeline: drag the edges to trim, the middle to move and the white dots to set the fades.</p>
+      ${audioSec()}`;
   }
   insp.innerHTML = html;
   bindInspector(); fillInspector(); bindExtras(o);
@@ -1073,20 +1127,22 @@ function bindExtras(o){
     const f = selObj().frame; f.mode = b.dataset.mode; f.zoom = 1; f.x = f.mode === "fit" ? 0.5 : f.x; f.y = 0.5; commit(); fillInspector(); player.invalidate();
   }));
   on("centerOne", () => { Object.assign(selObj().frame, { x: 0.5, y: 0.5, zoom: 1 }); commit(); fillInspector(); player.invalidate(); });
-  on("frameAll", () => { const f = selObj().frame; for (const c of P.clips) c.frame = { ...f }; commit(); player.invalidate(); toast("Enquadramento aplicado a todos os cortes.", "ok"); });
+  on("frameAll", () => { const f = selObj().frame; for (const c of P.clips) c.frame = { ...f }; commit(); player.invalidate(); toast("Transform applied to all clips.", "ok"); });
   on("faceOne", async () => {
-    const c = selObj(), b = $("faceOne"); b.disabled = true; b.textContent = "Procurando…";
+    const c = selObj(), b = $("faceOne"); b.disabled = true; b.textContent = "Searching…";
     try { const [fx] = await findFaces(P.source.url, [c]);
       if (fx != null){ c.frame.mode = "fill"; c.frame.x = r3(panForFace(fx, P.source.w, P.source.h, W, H, c.frame.zoom)); commit(); fillInspector(); player.invalidate(); }
-      else toast("Não encontrei um rosto neste corte.", "warn");
-    } catch (e){ toast("Não consegui carregar o detector de rosto.", "warn"); }
-    b.disabled = false; b.textContent = "Enquadrar no rosto";
+      else toast("No face found in this clip.", "warn");
+    } catch (e){ toast("Could not load the face detector.", "warn"); }
+    b.disabled = false; b.textContent = "Reframe on face";
   });
   insp.querySelectorAll("[data-fit]").forEach(b => b.addEventListener("click", () => { const x = selObj(); x.fit = b.dataset.fit; commit(); renderInspector(); player.invalidate(); }));
   on("centerOv", () => { const x = selObj(); x.cx = W / 2; x.cy = H / 2; commit(); player.invalidate(); });
   on("musicFit", () => { const m = P.music, len = media.get(m.mediaId)?.duration || 3600; m.dur = r3(Math.min(totalDuration(P) - m.start, len - m.in)); normalize(); commit(); renderTimeline(); fillInspector(); });
   on("musicSwap", () => $("fileMusic").click());
   on("capFromLabels", captionsFromLabels);
+  on("capAuto", runAutoCaptions);
+  insp.querySelectorAll("[data-capanim]").forEach(b => b.addEventListener("click", () => { P.capStyle.anim = b.dataset.capanim; commit(); fillInspector(); const c = selObj(); if (c?.kind === "caption") player.seek(c.start + 0.001); setTimeout(() => player.play(), 30); setTimeout(() => player.pause(), 1300); }));
   on("capNext", () => { const c = selObj(); addCaption(c.start + c.dur); });
   insp.querySelectorAll("[data-capstyle]").forEach(b => b.addEventListener("click", () => { P.capStyle.style = b.dataset.capstyle; commit(); renderInspector(); player.invalidate(); }));
   if (o?.kind === "caption") document.fonts.load(captionFont(P.capStyle), "Legenda").then(() => player.invalidate()).catch(() => {});
@@ -1107,7 +1163,7 @@ function bindExtras(o){
     rq.addEventListener("input", () => { L.rqes = [{ esp: L.rqes?.[0]?.esp || "", num: rq.value.replace(/\D/g, "") }]; player.invalidate(); });
     rq.addEventListener("change", () => { rq.value = L.rqes[0].num; lChanged(); });
     on("resetPos", () => { o.dx = 0; o.dy = 0; o.s = 1; lChanged(); });
-    on("reloadStyle", () => { Object.assign(L, savedLetteringStyle()); lChanged(); toast("Estilo do Gerador de Lettering aplicado.", "ok"); });
+    on("reloadStyle", () => { Object.assign(L, savedLetteringStyle()); lChanged(); toast("Gerador de Lettering style applied.", "ok"); });
     const rs = $("recentL");
     if (rs) rs.addEventListener("change", () => {
       const h = recentLetterings()[+rs.value]; if (!h) return;
@@ -1187,4 +1243,4 @@ function toast(msg, cls = ""){
 
 /* ================= início ================= */
 renderBin(); refreshCuts(); syncUndo();
-window.__gc = { captionsFromLabels, addCaption, setSnap, setTool, P, media, player, build, addMediaFile, placeMedia, setMusic, addLettering, select, renderTimeline, goStep, exportMp4, loadSource };
+window.__gc = { runAutoCaptions, captionsFromLabels, addCaption, setSnap, setTool, P, media, player, build, addMediaFile, placeMedia, setMusic, addLettering, select, renderTimeline, goStep, exportMp4, loadSource };

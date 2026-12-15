@@ -19,7 +19,7 @@
   <!-- ETAPAS: as abas 2 e 3 só liberam depois de montar a timeline -->
   <nav class="steps" aria-label="Etapas">
     <button class="step" data-step="1" aria-current="step"><b>1</b> Vídeo e cortes</button>
-    <button class="step" data-step="2" disabled><b>2</b> Edição</button>
+    <button class="step" data-step="2" disabled><b>2</b> Edit</button>
     <button class="step" data-step="3" disabled><b>3</b> Exportar</button>
   </nav>
 </header>
@@ -48,8 +48,14 @@
       <label class="check"><input id="autoFace" type="checkbox" checked> Enquadrar no rosto automaticamente</label>
     </div>
     <div class="row">
+      <label class="check"><input id="autoCap" type="checkbox" checked> Gerar legendas automáticas</label>
+      <select id="capModel" aria-label="Qualidade da transcrição" style="width:auto">
+        <option value="onnx-community/whisper-small_timestamped">Transcrição precisa (baixa ~250 MB na 1ª vez)</option>
+        <option value="onnx-community/whisper-base_timestamped">Transcrição rápida (~80 MB)</option>
+      </select>
+    </div>
+    <div class="row">
       <button id="build" class="primary" disabled>Montar timeline →</button>
-      <button id="buildWhole" disabled>Usar o vídeo inteiro</button>
     </div>
     <div id="s1Status" class="status" role="status" aria-live="polite"></div>
   </section>
@@ -61,58 +67,59 @@
     <section class="previewcol">
       <div class="stage" id="stage">
         <canvas id="ghost" aria-hidden="true"></canvas>
-        <canvas id="view" width="540" height="960" aria-label="Preview do reels"></canvas>
+        <canvas id="view" width="540" height="960" aria-label="Reel preview"></canvas>
         <!-- gizmo de transformação: contorno + alças nos cantos (arrastar o meio é feito no próprio preview) -->
         <div id="gizmo" class="gizmo" hidden><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div>
         <!-- barra vertical de zoom do vídeo selecionado -->
-        <div id="zoomBar" class="zoombar" hidden><span>+</span><input id="zoomV" type="range" min="0.5" max="4" step="0.01" orient="vertical" aria-label="Zoom do vídeo"><span>−</span><output id="zoomOut">100%</output></div>
+        <div id="zoomBar" class="zoombar" hidden><span>+</span><input id="zoomV" type="range" min="0.5" max="4" step="0.01" orient="vertical" aria-label="Video scale"><span>−</span><output id="zoomOut">100%</output></div>
       </div>
       <div class="transport">
-        <button id="toStart" class="seg" aria-label="Voltar ao início">⏮</button>
-        <button id="play" class="primary" aria-label="Reproduzir">▶</button>
+        <button id="toStart" class="seg" aria-label="Go to start">⏮</button>
+        <button id="play" class="primary" aria-label="Play">▶</button>
         <span class="tc"><span id="tcNow">00:00.0</span> / <span id="tcTotal">00:00.0</span></span>
-        <label class="check small"><input id="safeZone" type="checkbox"> Zona segura</label>
+        <label class="check small"><input id="safeZone" type="checkbox"> Safe zones</label>
       </div>
     </section>
-    <aside class="panel insp" id="insp" aria-label="Propriedades"></aside>
+    <aside class="panel insp" id="insp" aria-label="Properties"></aside>
   </div>
 
-  <!-- barra de ferramentas da timeline + biblioteca de mídias (arraste para a timeline) -->
+  <!-- barra de ferramentas da timeline + biblioteca de mídias (arraste para a timeline). Termos da edição em inglês, como no Premiere. -->
   <div class="toolbar">
     <div class="row">
       <button id="addLettering">+ Lettering</button>
-      <button id="addMedia">+ Mídia</button>
-      <button id="addMusic">+ Trilha</button>
-      <button id="addCaption">+ Legenda</button>
+      <button id="addMedia">+ Media</button>
+      <button id="addMusic">+ Music</button>
+      <button id="addCaption">+ Caption</button>
+      <span id="capStatus" class="capstatus" hidden></span>
       <input id="fileMedia" type="file" accept="image/*,video/*" multiple hidden>
       <input id="fileMusic" type="file" accept="audio/*,video/*" hidden>
     </div>
-    <div id="bin" class="bin" aria-label="Mídias (arraste para a timeline)"></div>
+    <div id="bin" class="bin" aria-label="Project media (drag onto the timeline)"></div>
     <div class="row">
-      <button class="seg" data-tool="select" aria-pressed="true" title="Ferramenta de seleção (V)">↖ Seleção</button>
-      <button class="seg" data-tool="razor" aria-pressed="false" title="Ferramenta navalha: clique num item para cortar (C)">✂ Navalha</button>
-      <button id="snapBtn" class="seg" aria-pressed="true" title="Encaixe automático (S)">Snap</button>
-      <button id="split" class="seg" title="Dividir no cursor (Ctrl/Cmd+K)">Dividir</button>
-      <button id="del" class="seg" title="Excluir (Delete)">Excluir</button>
-      <button id="undo" class="seg" title="Desfazer (Ctrl+Z)">↶</button>
-      <button id="redo" class="seg" title="Refazer (Ctrl+Shift+Z)">↷</button>
+      <button class="seg" data-tool="select" aria-pressed="true" title="Selection tool (V)">↖ Selection</button>
+      <button class="seg" data-tool="razor" aria-pressed="false" title="Razor tool: click an item to cut it (C)">✂ Razor</button>
+      <button id="snapBtn" class="seg" aria-pressed="true" title="Snapping (S)">Snap</button>
+      <button id="split" class="seg" title="Add edit at playhead (Ctrl/Cmd+K)">Split</button>
+      <button id="del" class="seg" title="Clear (Delete)">Delete</button>
+      <button id="undo" class="seg" title="Undo (Ctrl/Cmd+Z)">↶</button>
+      <button id="redo" class="seg" title="Redo (Ctrl/Cmd+Shift+Z)">↷</button>
       <label class="zoom small muted">Zoom <input id="zoom" type="range" min="8" max="300" step="1" value="60"></label>
-      <button id="fit" class="seg">Ajustar</button>
+      <button id="fit" class="seg" title="Zoom to sequence (\\)">Fit</button>
     </div>
   </div>
   <div class="tl" id="tl">
     <div class="tl-heads" id="tlHeads"></div>
     <div class="tl-scroll" id="tlScroll"><div class="tl-content" id="tlContent"></div></div>
   </div>
-  <details class="hint keys"><summary>Atalhos (mesmos do Premiere Pro)</summary>
+  <details class="hint keys"><summary>Keyboard shortcuts (Premiere Pro)</summary>
     <div class="keygrid">
-      <span><b class="kbd">Espaço</b> tocar / parar</span><span><b class="kbd">J</b> <b class="kbd">K</b> <b class="kbd">L</b> ré · parar · avançar (repita para acelerar)</span>
-      <span><b class="kbd">V</b> seleção · <b class="kbd">C</b> navalha</span><span><b class="kbd">S</b> liga/desliga o snap</span>
-      <span><b class="kbd">Ctrl/Cmd+K</b> dividir no cursor · <b class="kbd">+Shift</b> todas as faixas</span><span><b class="kbd">Q</b> / <b class="kbd">W</b> aparar início / fim do corte até o cursor</span>
-      <span><b class="kbd">↑</b> <b class="kbd">↓</b> ponto de edição anterior / próximo</span><span><b class="kbd">←</b> <b class="kbd">→</b> 1 quadro · <b class="kbd">Shift</b> 5 quadros</span>
-      <span><b class="kbd">Home</b> / <b class="kbd">End</b> início / fim</span><span><b class="kbd">=</b> <b class="kbd">-</b> zoom · <b class="kbd">\</b> ajustar à sequência</span>
-      <span><b class="kbd">Delete</b> excluir · <b class="kbd">Shift+Delete</b> excluir e fechar o espaço</span><span><b class="kbd">Ctrl/Cmd+C</b> <b class="kbd">X</b> <b class="kbd">V</b> copiar · recortar · colar no cursor</span>
-      <span><b class="kbd">Ctrl/Cmd+Z</b> desfazer · <b class="kbd">+Shift</b> refazer</span><span><b class="kbd">Esc</b> tirar a seleção</span>
+      <span><b class="kbd">Space</b> play / stop</span><span><b class="kbd">J</b> <b class="kbd">K</b> <b class="kbd">L</b> shuttle reverse · stop · forward (press again to speed up)</span>
+      <span><b class="kbd">V</b> selection tool · <b class="kbd">C</b> razor tool</span><span><b class="kbd">S</b> snapping on/off</span>
+      <span><b class="kbd">Ctrl/Cmd+K</b> add edit · <b class="kbd">+Shift</b> add edit to all tracks</span><span><b class="kbd">Q</b> / <b class="kbd">W</b> ripple trim previous / next edit to playhead</span>
+      <span><b class="kbd">↑</b> <b class="kbd">↓</b> go to previous / next edit point</span><span><b class="kbd">←</b> <b class="kbd">→</b> step 1 frame · <b class="kbd">Shift</b> 5 frames</span>
+      <span><b class="kbd">Home</b> / <b class="kbd">End</b> go to start / end</span><span><b class="kbd">=</b> <b class="kbd">-</b> zoom in / out · <b class="kbd">\</b> zoom to sequence</span>
+      <span><b class="kbd">Delete</b> clear · <b class="kbd">Shift+Delete</b> ripple delete</span><span><b class="kbd">Ctrl/Cmd+C</b> <b class="kbd">X</b> <b class="kbd">V</b> copy · cut · paste at playhead</span>
+      <span><b class="kbd">Ctrl/Cmd+Z</b> undo · <b class="kbd">+Shift</b> redo</span><span><b class="kbd">Esc</b> deselect</span>
     </div></details>
 </main>
 

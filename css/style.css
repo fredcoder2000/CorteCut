@@ -101,9 +101,12 @@ input[type=range]{accent-color:var(--accent);width:100%}
 .kbd{font-family:var(--mono);font-size:11px;background:var(--field);border:1px solid var(--line);border-radius:4px;padding:0 4px}
 
 .toolbar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:14px 0 8px}
+.capstatus{font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;max-width:320px}
+.capstatus.busy::before{content:"";width:10px;height:10px;border-radius:50%;border:2px solid var(--accent);border-top-color:transparent;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 .zoom{display:inline-flex;align-items:center;gap:6px}.zoom input{width:110px}
 .bin{display:flex;gap:6px;flex:1;min-width:120px;overflow-x:auto;padding:2px}
-.bin:empty::before{content:"Mídias adicionadas aparecem aqui; arraste para a timeline.";color:var(--muted);font-size:12px;align-self:center}
+.bin:empty::before{content:"Imported media shows here; drag it onto the timeline.";color:var(--muted);font-size:12px;align-self:center}
 .mchip{display:flex;align-items:center;gap:7px;padding:4px 8px 4px 4px;border:1px solid var(--line);border-radius:7px;background:var(--field);cursor:grab;font-size:12px;max-width:190px;flex:none;user-select:none}
 .mchip img,.mchip .ico{width:34px;height:34px;border-radius:4px;object-fit:cover;flex:none;background:#000;display:grid;place-items:center;font-size:15px}
 .mchip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -121,7 +124,7 @@ input[type=range]{accent-color:var(--accent);width:100%}
 .trow.cap{height:36px;background:#1d1a24}
 .trow.ov{height:42px;background:repeating-linear-gradient(90deg,transparent 0 39px,rgba(255,255,255,.015) 39px 40px)}
 .trow.ov.newrow{height:30px}
-.trow.ov.newrow::after{content:"solte aqui para criar outra camada";position:absolute;left:8px;top:8px;font-size:11px;color:#5d586a;pointer-events:none}
+.trow.ov.newrow::after{content:"drop here to create a new layer";position:absolute;left:8px;top:8px;font-size:11px;color:#5d586a;pointer-events:none}
 .trow.video{height:66px;background:#1a1820}
 .trow.music{height:52px}
 .item{position:absolute;top:4px;bottom:4px;border-radius:6px;overflow:hidden;cursor:grab;color:#fff;font-size:11.5px;font-weight:600;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}

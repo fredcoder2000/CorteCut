@@ -119,11 +119,12 @@ export function drawFrame(ctx, p, T, src, scale = 1){
     ctx.globalAlpha = a; ctx.drawImage(el, r.x, r.y, r.w, r.h); ctx.globalAlpha = 1;
   }
   // legendas: camada própria, sempre por cima e em px do reels (não acompanham zoom nem enquadramento do vídeo)
-  for (const o of p.overlays) if (o.kind === "caption" && isActive(o, T)) drawCaption(ctx, o, p.capStyle || CAP_DEFAULTS);
+  const cs = { ...CAP_DEFAULTS, ...(p.capStyle || {}) };
+  for (const o of p.overlays) if (o.kind === "caption" && isActive(o, T)) drawCaption(ctx, o, cs, T);
 }
 
 /* ---------- legendas ---------- */
-export const CAP_DEFAULTS = { size: 62, weight: 700, color: "#ffffff", style: "box", boxColor: "#000000", boxAlpha: 0.62, y: 0.7, maxW: 0.84, upper: false, font: "Montserrat" };
+export const CAP_DEFAULTS = { size: 62, weight: 700, color: "#ffffff", style: "box", boxColor: "#000000", boxAlpha: 0.62, y: 0.7, maxW: 0.84, upper: false, font: "Montserrat", anim: "pop", hi: "#ffe066" };
 const capCtx = document.createElement("canvas").getContext("2d");
 export function captionFont(cs){ return `${cs.weight} ${cs.size}px "${cs.font}", "Montserrat", sans-serif`; }
 function capLines(o, cs){
@@ -147,24 +148,57 @@ export function captionBox(o, cs = CAP_DEFAULTS){
   const pad = cs.size * 0.32, cy = cs.y * H;
   return { x: (W - w) / 2 - pad, y: cy - h / 2 - pad * 0.6, w: w + pad * 2, h: h + pad * 1.2, lines, lh };
 }
-function drawCaption(ctx, o, cs){
+/* Animações de entrada da legenda: "pop" (cresce com leve quique), "fade" (sobe aparecendo),
+   "words" (palavra por palavra, com a palavra falada em destaque) e "none".
+   No "words", usa o tempo de cada palavra da transcrição; sem ele, distribui as palavras por igual. */
+const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+const backOut = v => { const c = 1.70158; v -= 1; return 1 + (c + 1) * v * v * v + c * v * v; };
+function wordTimes(o, n){
+  if (Array.isArray(o.words) && o.words.length === n) return o.words.map(x => Math.max(0, x.t));
+  const step = Math.min(0.35, (o.dur * 0.8) / Math.max(1, n));
+  return Array.from({ length: n }, (_, i) => i * step);
+}
+function drawCaption(ctx, o, cs, T){
   const b = captionBox(o, cs); if (!b.lines.length) return;
+  const t = T - o.start, anim = cs.anim || "pop";
+  let alpha = 1, dy = 0, sc = 1;
+  if (anim === "pop"){ const p = clamp01(t / 0.24); sc = 0.72 + 0.28 * backOut(p); alpha = clamp01(t / 0.08); }
+  else if (anim === "fade"){ const p = 1 - (1 - clamp01(t / 0.32)) ** 3; alpha = p; dy = (1 - p) * cs.size * 0.5; }
+  const cx = W / 2, cyc = cs.y * H;
   ctx.save();
-  ctx.font = captionFont(cs); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
-  const pad = cs.size * 0.32, top = cs.y * H - b.lines.length * b.lh / 2;
+  ctx.translate(cx, cyc + dy); ctx.scale(sc, sc); ctx.translate(-cx, -cyc);
+  ctx.font = captionFont(cs); ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+  const pad = cs.size * 0.32, top = cyc - b.lines.length * b.lh / 2;
+  const words = anim === "words" ? b.lines.flatMap(l => l.split(" ")) : null;
+  const wt = words ? wordTimes(o, words.length) : null;
+  let wi = 0;
   b.lines.forEach((l, i) => {
-    const cy = top + b.lh * (i + 0.5), w = ctx.measureText(l).width;
+    const cy = top + b.lh * (i + 0.5), w = ctx.measureText(l).width, x0 = W / 2 - w / 2;
     if (cs.style === "box"){
-      ctx.globalAlpha = cs.boxAlpha; ctx.fillStyle = cs.boxColor;
-      const x = W / 2 - w / 2 - pad, y = cy - b.lh / 2, bw = w + pad * 2, r = cs.size * 0.18;
+      ctx.globalAlpha = cs.boxAlpha * alpha; ctx.fillStyle = cs.boxColor;
+      const x = x0 - pad, y = cy - b.lh / 2, bw = w + pad * 2, r = cs.size * 0.18;
       ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, bw, b.lh, r) : ctx.rect(x, y, bw, b.lh); ctx.fill();
-      ctx.globalAlpha = 1;
-    } else if (cs.style === "outline"){
-      ctx.strokeStyle = cs.boxColor; ctx.lineWidth = cs.size * 0.16; ctx.strokeText(l, W / 2, cy);
-    } else {
-      ctx.shadowColor = "rgba(0,0,0,.65)"; ctx.shadowBlur = cs.size * 0.25; ctx.shadowOffsetY = cs.size * 0.04;
     }
-    ctx.fillStyle = cs.color; ctx.fillText(l, W / 2, cy);
+    ctx.shadowColor = "transparent";
+    if (cs.style === "shadow"){ ctx.shadowColor = "rgba(0,0,0,.65)"; ctx.shadowBlur = cs.size * 0.25; ctx.shadowOffsetY = cs.size * 0.04; }
+    if (cs.style === "outline"){ ctx.strokeStyle = cs.boxColor; ctx.lineWidth = cs.size * 0.16; }
+    if (!words){
+      ctx.globalAlpha = alpha; ctx.textAlign = "center";
+      if (cs.style === "outline") ctx.strokeText(l, W / 2, cy);
+      ctx.fillStyle = cs.color; ctx.fillText(l, W / 2, cy);
+      return;
+    }
+    ctx.textAlign = "left";
+    const parts = l.split(" "); let prefix = "";
+    for (const part of parts){
+      const x = x0 + ctx.measureText(prefix).width; prefix += part + " ";
+      const ts = wt[wi], te = wi + 1 < wt.length ? wt[wi + 1] : o.dur; wi++;
+      const a = clamp01((t - ts) / 0.08); if (a <= 0) continue;
+      ctx.globalAlpha = a;
+      if (cs.style === "outline") ctx.strokeText(part, x, cy);
+      ctx.fillStyle = t >= ts && t < te ? cs.hi : cs.color;
+      ctx.fillText(part, x, cy);
+    }
   });
   ctx.restore();
 }
