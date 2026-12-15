@@ -1,18 +1,25 @@
 /* Enquadramento automático no rosto (opcional).
    Usa o detector de rostos do MediaPipe, que roda no navegador: o vídeo não sai do computador.
-   A biblioteca (~15 MB) só é baixada na primeira vez que o recurso é usado. O modelo fica na pasta models/.
-   Se qualquer coisa falhar (sem internet, navegador antigo), os cortes ficam centralizados. */
+   Biblioteca e motor (.wasm, ~15 MB) ficam em lib/mediapipe/ e o modelo vai embutido em face-model.js,
+   então tudo vem do próprio site (funciona também como artefato do Claude) e só carrega quando é usado.
+   Se qualquer coisa falhar (navegador antigo), os cortes ficam centralizados. */
 
-const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0";
+const MP = new URL("../lib/mediapipe", import.meta.url).href;
 let detectorPromise = null;
 
+async function modelBytes(){
+  const { default: b64 } = await import("./face-model.js");
+  const bin = atob(b64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return u8;
+}
 function getDetector(){
   if (!detectorPromise){
     detectorPromise = (async () => {
       const { FaceDetector, FilesetResolver } = await import(`${MP}/vision_bundle.mjs`);
       const files = await FilesetResolver.forVisionTasks(`${MP}/wasm`);
       return FaceDetector.createFromOptions(files, {
-        baseOptions: { modelAssetPath: new URL("../models/blaze_face_short_range.tflite", import.meta.url).href, delegate: "CPU" },
+        baseOptions: { modelAssetBuffer: await modelBytes(), delegate: "CPU" },
         runningMode: "IMAGE",
         minDetectionConfidence: 0.5,
       });
@@ -30,6 +37,9 @@ function seek(v, t){
     v.currentTime = t;
   });
 }
+
+/* Carrega o detector antes de usar (e serve para testar se ele abre neste navegador). */
+export async function warmUpFaces(){ await getDetector(); return true; }
 
 /* Procura o rosto em alguns quadros de cada corte e devolve, para cada um,
    o centro horizontal do rosto (0 = borda esquerda, 1 = borda direita) ou null se não achou.

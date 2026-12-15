@@ -19,6 +19,8 @@ let mainBufPromise = null, mainPeaks = null;
 let sel = null;                   // { type:"clip"|"ov"|"music", id }
 let pps = 60;                     // pixels por segundo na timeline
 let built = false;
+const IN_ARTIFACT = !!(window.claude && typeof window.claude.use === "function");
+const PAGES_URL = "https://rafaelrriva.github.io/GeradorCortes/";
 let tool = "select";              // "select" | "razor" (V / C, como no Premiere)
 let snapOn = true; try { snapOn = localStorage.getItem("gerador-cortes-snap") !== "0"; } catch (e) {}
 
@@ -147,6 +149,11 @@ async function build(){
   if ($("autoCap").checked) runAutoCaptions();
 }
 $("build").addEventListener("click", () => build());
+if (IN_ARTIFACT){
+  const n = document.createElement("p"); n.className = "hint"; n.style.margin = "0";
+  n.innerHTML = `Neste artefato as legendas automáticas não funcionam (o download do modelo de fala é bloqueado). Para usar, abra a versão publicada: <a href="${PAGES_URL}" target="_blank" rel="noopener">${PAGES_URL}</a>`;
+  $("autoCap").closest(".row").after(n); $("autoCap").checked = false; $("autoCap").disabled = true; $("capModel").disabled = true;
+}
 // opções da etapa 1 lembradas neste navegador
 try {
   const o = JSON.parse(localStorage.getItem("gerador-cortes-opcoes") || "{}");
@@ -448,6 +455,12 @@ $("addCaption").addEventListener("click", () => addCaption(player.T));
 let capBusy = false;
 function capStatus(msg, busy){ const el = $("capStatus"); el.hidden = !msg; el.textContent = msg || ""; el.classList.toggle("busy", !!busy); }
 async function runAutoCaptions(){
+  if (IN_ARTIFACT){
+    // o artefato do Claude bloqueia o download do modelo de fala (Hugging Face); na versão do GitHub Pages funciona
+    capStatus("Auto captions don't run inside the Claude artifact (it blocks the speech model download). Use the GitHub Pages version.");
+    log("aviso", "legendas automáticas indisponíveis no artefato: o download do modelo é bloqueado");
+    return;
+  }
   if (capBusy) return; capBusy = true;
   const model = $("capModel").value;
   try {
