@@ -90,7 +90,13 @@
     <!-- DOCK de mídias (como o Dock do macOS): passe o mouse para ampliar, arraste para a timeline, duplo clique coloca no cursor -->
     <nav id="dock" class="dock" aria-label="Project media"></nav>
     <section class="previewcol">
-      <div class="stage" id="stage">
+      <!-- FORMATOS: os três são editados juntos; clique para ver/ajustar um deles no preview -->
+      <div class="fmtbar" id="fmtBar" role="group" aria-label="Formats">
+        <button class="fmt" data-fmt="reels" aria-pressed="true"><canvas width="72" height="128"></canvas><span>Reels 9:16</span></button>
+        <button class="fmt" data-fmt="square" aria-pressed="false"><canvas width="128" height="128"></canvas><span>Square 1:1</span></button>
+        <button class="fmt" data-fmt="wide" aria-pressed="false"><canvas width="228" height="128"></canvas><span>Wide 16:9</span></button>
+      </div>
+      <div class="stage" id="stage" data-fmt="reels">
         <canvas id="ghost" aria-hidden="true"></canvas>
         <canvas id="view" width="540" height="960" aria-label="Reel preview"></canvas>
         <!-- gizmo de transformação: contorno + alças nos cantos (arrastar o meio é feito no próprio preview) -->
@@ -168,10 +174,15 @@
   <section class="card exp">
     <h2>Exportar MP4</h2>
     <div class="fields">
-      <div class="f"><label for="expRes">Resolução</label><select id="expRes"><option value="1">1080 × 1920 (Full HD)</option><option value="0.6667">720 × 1280 (mais leve)</option></select></div>
+      <div class="f full"><label>Formatos</label><div class="row" id="expFmts">
+        <label class="check"><input type="checkbox" value="reels" checked> Reels 9:16 <span class="muted small">1080×1920</span></label>
+        <label class="check"><input type="checkbox" value="square" checked> Quadrado 1:1 <span class="muted small">1080×1080</span></label>
+        <label class="check"><input type="checkbox" value="wide" checked> Wide 16:9 <span class="muted small">1920×1080</span></label>
+      </div></div>
+      <div class="f"><label for="expRes">Resolução</label><select id="expRes"><option value="1">Full HD (lado menor 1080 px)</option><option value="0.6667">Leve (lado menor 720 px)</option></select></div>
       <div class="f"><label for="expFps">FPS</label><select id="expFps"><option>24</option><option>25</option><option selected>30</option><option>60</option></select></div>
       <div class="f"><label for="expQ">Qualidade</label><select id="expQ"><option value="14000000">Alta</option><option value="8000000" selected>Padrão</option><option value="4000000">Leve</option></select></div>
-      <div class="f full"><label for="expName">Nome do arquivo</label><input id="expName" type="text" spellcheck="false"></div>
+      <div class="f full"><label for="expName">Nome do arquivo (cada formato ganha um final: _reels, _square, _wide)</label><input id="expName" type="text" spellcheck="false"></div>
     </div>
     <div class="row"><button id="doExport" class="primary">Exportar MP4</button><button id="cancelExport" hidden>Cancelar</button></div>
     <div class="bar"><i id="expProg"></i></div>
@@ -184,10 +195,7 @@
       <div class="bar"><i id="prProg"></i></div>
       <div id="prStatus" class="status" role="status" aria-live="polite"></div>
     </div>
-    <div id="expResult" class="result" hidden>
-      <video id="resultVideo" controls playsinline></video>
-      <a id="download" class="btn primary" download>Baixar MP4</a>
-    </div>
+    <div id="expResult" class="results" hidden></div>
   </section>
   <section class="card">
     <h2>Resumo</h2>

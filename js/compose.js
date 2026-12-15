@@ -4,7 +4,36 @@
 
 import { createLettering } from "./lettering-engine.js";
 
-export const W = 1080, H = 1920;
+/* ---------- formatos: o mesmo corte em três telas ----------
+   W/H são "vivos": useFormat() troca o formato antes de desenhar ou calcular posições.
+   Cada função desenha de forma síncrona, então trocar o formato no começo de cada chamada é seguro. */
+export const FORMATS = {
+  reels:  { id: "reels",  W: 1080, H: 1920, label: "Reels 9:16",  short: "9:16" },
+  square: { id: "square", W: 1080, H: 1080, label: "Square 1:1",  short: "1:1" },
+  wide:   { id: "wide",   W: 1920, H: 1080, label: "Wide 16:9",   short: "16:9" },
+};
+export const FORMAT_IDS = Object.keys(FORMATS);
+export let W = 1080, H = 1920, FMT = "reels";
+export function useFormat(id){ const f = FORMATS[id] || FORMATS.reels; W = f.W; H = f.H; FMT = f.id; return f; }
+const SHORT = () => Math.min(W, H);
+
+/* enquadramento de um corte no formato atual (cada formato tem o seu) */
+export function frameOf(clip, fid = FMT){
+  if (!clip.frames) clip.frames = {};
+  if (!clip.frames[fid]) clip.frames[fid] = clip.frame && fid === "reels" ? clip.frame : { mode: "fill", x: 0.5, y: 0.5, zoom: 1 };
+  return clip.frames[fid];
+}
+/* posição de uma sobreposição, relativa ao quadro: rx/ry = centro (fração da largura/altura),
+   rs = tamanho (fração do lado menor; no lettering é a escala). Vale para os três formatos,
+   a não ser que o formato tenha um ajuste próprio em o.custom[formato]. */
+export function relOf(o, fid = FMT){
+  if (!o.rel){
+    if (o.kind === "lettering") o.rel = { rx: (o.dx || 0) / 1080, ry: (o.dy || 0) / 1920, rs: o.s || 1 };
+    else o.rel = { rx: (o.cx ?? 540) / 1080, ry: (o.cy ?? 960) / 1920, rs: (o.w ?? 864) / 1080 };
+    delete o.dx; delete o.dy; delete o.s; delete o.cx; delete o.cy; delete o.w;
+  }
+  return o.custom?.[fid] || o.rel;
+}
 export const MIN_CLIP = 0.2;          // menor duração de um corte (s)
 
 /* ---------- linha do tempo ---------- */
@@ -27,13 +56,14 @@ const LCACHE = new Map();
 let onFontsReady = () => {};
 export function setFontsCallback(fn){ onFontsReady = fn; }
 export function letteringFor(ov){
-  const key = JSON.stringify(ov.L);
-  let e = LCACHE.get(ov.id);
+  const key = JSON.stringify(ov.L), ck = ov.id + "|" + FMT;
+  let e = LCACHE.get(ck);
   if (!e || e.key !== key){
-    const eng = createLettering({ ...ov.L, res: `${W}x${H}`, fitAuto: true });
+    // no wide o lettering fica no terço inferior à esquerda; nos outros, o encaixe automático do Gerador de Lettering
+    const eng = createLettering({ ...ov.L, res: `${W}x${H}`, ...(FMT === "wide" ? { fitAuto: false, pos: "lowerLeft", offX: 0, offY: 0 } : { fitAuto: true }) });
     e = { key, eng, L: null };
-    LCACHE.set(ov.id, e);
-    eng.requestFonts().then(() => { if (LCACHE.get(ov.id) === e){ e.L = null; onFontsReady(); } });
+    LCACHE.set(ck, e);
+    eng.requestFonts().then(() => { if (LCACHE.get(ck) === e){ e.L = null; onFontsReady(); } });
   }
   if (!e.L) e.L = e.eng.layout(W, H);
   return e;
@@ -43,6 +73,8 @@ export async function loadAllFonts(p){
   try { await document.fonts.load(captionFont(cs), "Legenda ÁÇÕ"); } catch (e) {}
   await Promise.all(p.overlays.filter(o => o.kind === "lettering").map(o => letteringFor(o).eng.requestFonts()));
   for (const o of p.overlays) if (o.kind === "lettering"){ const e = letteringFor(o); e.L = e.eng.layout(W, H); }
+  // a fonte pode ter carregado depois do layout dos outros formatos: força refazer
+  for (const [k, e] of LCACHE) e.L = null;
 }
 
 /* ---------- desenho do vídeo principal ---------- */
@@ -111,20 +143,20 @@ function fadeMul(o, T){
 /* Retângulo de uma mídia sobreposta: "cover" ocupa a tela toda; "free" usa centro (cx, cy) e largura w. */
 export function mediaRect(o, ew, eh){
   if (o.fit === "cover"){ const sc = cover(ew, eh); return { x: (W - ew * sc) / 2, y: (H - eh * sc) / 2, w: ew * sc, h: eh * sc }; }
-  const w = o.w, h = w * eh / ew;
-  return { x: o.cx - w / 2, y: o.cy - h / 2, w, h };
+  const r = relOf(o), w = r.rs * SHORT(), h = w * eh / ew, cx = r.rx * W, cy = r.ry * H;
+  return { x: cx - w / 2, y: cy - h / 2, w, h };
 }
 export function letteringBox(o){
-  const { L } = letteringFor(o); const b = L.box, s = o.s || 1;
-  const cx = b.x + b.w / 2 + (o.dx || 0), cy = b.y + b.h / 2 + (o.dy || 0);
+  const { L } = letteringFor(o); const b = L.box, r = relOf(o), s = r.rs || 1;
+  const cx = b.x + b.w / 2 + r.rx * W, cy = b.y + b.h / 2 + r.ry * H;
   return { x: cx - b.w * s / 2, y: cy - b.h * s / 2, w: b.w * s, h: b.h * s };
 }
 export function drawLettering(ctx, o, T){
-  const e = letteringFor(o), L = e.L, b = L.box, s = o.s || 1;
+  const e = letteringFor(o), L = e.L, b = L.box, r = relOf(o), s = r.rs || 1;
   e.eng.S.dur = o.dur;                       // a animação de saída acontece no fim do item
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
   ctx.save();
-  ctx.translate(cx + (o.dx || 0), cy + (o.dy || 0)); ctx.scale(s, s); ctx.translate(-cx, -cy);
+  ctx.translate(cx + r.rx * W, cy + r.ry * H); ctx.scale(s, s); ctx.translate(-cx, -cy);
   e.eng.render(ctx, W, H, Math.min(T - o.start, o.dur - 1e-4), L);
   ctx.restore();
   ctx.globalAlpha = 1;
@@ -132,12 +164,13 @@ export function drawLettering(ctx, o, T){
 
 /* Desenha o quadro do instante T.
    src.main(clip) devolve o <video> do corte já posicionado; src.media(o) devolve <img>/<video> da sobreposição. */
-export function drawFrame(ctx, p, T, src, scale = 1){
+export function drawFrame(ctx, p, T, src, scale = 1, fid){
+  if (fid) useFormat(fid);
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.globalAlpha = 1;
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
   const at = clipAt(p, T);
-  if (at){ const el = src.main(at.clip); if (el) drawMain(ctx, el, at.clip.frame); }
+  if (at){ const el = src.main(at.clip); if (el) drawMain(ctx, el, frameOf(at.clip)); }
   const list = p.overlays.filter(o => o.kind !== "caption" && isActive(o, T)).sort((a, b) => a.track - b.track);
   for (const o of list){
     if (o.kind === "lettering"){ drawLettering(ctx, o, T); continue; }
@@ -150,17 +183,20 @@ export function drawFrame(ctx, p, T, src, scale = 1){
   }
   // legendas: camada própria, sempre por cima e em px do reels (não acompanham zoom nem enquadramento do vídeo)
   const cs = { ...CAP_DEFAULTS, ...(p.capStyle || {}) };
-  for (const o of p.overlays) if (o.kind === "caption" && isActive(o, T)) drawCaption(ctx, o, cs, T);
+  const avoid = captionAvoid(p, T);
+  for (const o of p.overlays) if (o.kind === "caption" && isActive(o, T)) drawCaption(ctx, o, cs, T, avoid);
 }
 
 /* ---------- legendas ---------- */
+export const CAP_Y = { reels: 0.7, square: 0.8, wide: 0.83 };
+export function capY(cs, fid = FMT){ return cs.yBy?.[fid] ?? (fid === "reels" && cs.y != null ? cs.y : CAP_Y[fid]); }
 export const CAP_DEFAULTS = { size: 62, weight: 700, color: "#ffffff", style: "box", boxColor: "#000000", boxAlpha: 0.62, y: 0.7, maxW: 0.84, upper: false, font: "Montserrat", anim: "pop", hi: "#ffe066" };
 const capCtx = document.createElement("canvas").getContext("2d");
 export function captionFont(cs){ return `${cs.weight} ${cs.size}px "${cs.font}", "Montserrat", sans-serif`; }
 function capLines(o, cs){
   capCtx.font = captionFont(cs);
   const text = cs.upper ? String(o.text || "").toLocaleUpperCase("pt-BR") : String(o.text || "");
-  const maxW = cs.maxW * W, out = [];
+  const maxW = cs.maxW * SHORT(), out = [];
   for (const para of text.split("\n")){
     let line = "";
     for (const w of para.split(/\s+/).filter(Boolean)){
@@ -171,11 +207,20 @@ function capLines(o, cs){
   }
   return out;
 }
+/* Letterings na tela no instante T: a legenda desvia deles (sobe para cima da caixa), em qualquer formato. */
+export function captionAvoid(p, T){
+  return p.overlays.filter(o => o.kind === "lettering" && isActive(o, T)).map(o => { try { return letteringBox(o); } catch (e) { return null; } }).filter(Boolean);
+}
 /* Caixa ocupada pela legenda (para clicar/arrastar no preview). */
-export function captionBox(o, cs = CAP_DEFAULTS){
+export function captionBox(o, cs = CAP_DEFAULTS, avoid = []){
   const lines = capLines(o, cs); capCtx.font = captionFont(cs);
   const lh = cs.size * 1.28, h = lines.length * lh, w = Math.max(40, ...lines.map(l => capCtx.measureText(l).width));
-  const pad = cs.size * 0.32, cy = cs.y * H;
+  const pad = cs.size * 0.32;
+  let cy = capY(cs) * H;
+  for (const a of avoid){
+    const top = cy - h / 2 - pad, bot = cy + h / 2 + pad;
+    if (bot > a.y - 10 && top < a.y + a.h + 10 && (W - w) / 2 - pad < a.x + a.w && (W + w) / 2 + pad > a.x) cy = a.y - 24 - h / 2 - pad;
+  }
   return { x: (W - w) / 2 - pad, y: cy - h / 2 - pad * 0.6, w: w + pad * 2, h: h + pad * 1.2, lines, lh };
 }
 /* Animações de entrada da legenda: "pop" (cresce com leve quique), "fade" (sobe aparecendo),
@@ -188,13 +233,13 @@ function wordTimes(o, n){
   const step = Math.min(0.35, (o.dur * 0.8) / Math.max(1, n));
   return Array.from({ length: n }, (_, i) => i * step);
 }
-function drawCaption(ctx, o, cs, T){
-  const b = captionBox(o, cs); if (!b.lines.length) return;
+function drawCaption(ctx, o, cs, T, avoid = []){
+  const b = captionBox(o, cs, avoid); if (!b.lines.length) return;
   const t = T - o.start, anim = cs.anim || "pop";
   let alpha = 1, dy = 0, sc = 1;
   if (anim === "pop"){ const p = clamp01(t / 0.24); sc = 0.72 + 0.28 * backOut(p); alpha = clamp01(t / 0.08); }
   else if (anim === "fade"){ const p = 1 - (1 - clamp01(t / 0.32)) ** 3; alpha = p; dy = (1 - p) * cs.size * 0.5; }
-  const cx = W / 2, cyc = cs.y * H;
+  const cx = W / 2, cyc = b.y + b.h / 2;
   ctx.save();
   ctx.translate(cx, cyc + dy); ctx.scale(sc, sc); ctx.translate(-cx, -cyc);
   ctx.font = captionFont(cs); ctx.textBaseline = "middle"; ctx.lineJoin = "round";

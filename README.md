@@ -18,6 +18,10 @@ Transforma um vídeo longo num reels 9:16 a partir de uma lista de cortes, com e
 - Com "Enquadrar no rosto automaticamente" ligado, cada corte é reenquadrado em 9:16 centralizando o rosto. O detector roda no navegador e é baixado na primeira vez, com uns 15 MB.
 
 **2. Edit** (os termos da edição ficam em inglês, como no Premiere)
+- **Três formatos ao mesmo tempo:** Reels 9:16, Square 1:1 e Wide 16:9 compartilham a mesma timeline (cortes, tempos, legendas, mídias e trilha). As miniaturas acima do preview mostram os três ao vivo; clique numa delas para ver e ajustar aquele formato.
+  - Cada formato tem o próprio enquadramento por corte (zoom, posição, Fill/Fit). O enquadramento no rosto é aplicado nos três.
+  - As sobreposições guardam a posição relativa ao quadro e se ajustam sozinhas à largura de cada formato. Em "Position applies to" dá para ajustar só o formato atual (**1:1 only**, por exemplo) e depois voltar com "Match others".
+  - As legendas quebram as linhas igual nos três formatos, têm altura própria em cada um e sobem sozinhas quando um lettering aparece embaixo delas.
 - **Cortes:** arraste as bordas para ajustar o início e o fim. Dá para estender além do tempo da lista, porque o original nunca é cortado. Arraste o meio de um corte para mudar a ordem e use **S** para dividir no cursor.
 - **Enquadramento:** clique no vídeo do preview e arraste para reposicionar. No painel há zoom, "Preencher" ou "Inteiro + fundo desfocado", e "Aplicar a todos".
 - **Lettering:** use **+ Lettering**. É o mesmo motor do [Gerador de Lettering](https://github.com/rafaelrriva/GeradorLettering). No GitHub Pages os dois ficam no mesmo site, então o estilo salvo no Gerador de Lettering (tipografia, cores, tempos) e os últimos letterings exportados aparecem aqui.
@@ -36,7 +40,7 @@ Transforma um vídeo longo num reels 9:16 a partir de uma lista de cortes, com e
 - **Abrir projeto** (ou soltar o `.zip` na área do vídeo) restaura tudo. Se o vídeo original não estiver no pacote, o app pede para escolher o vídeo de novo.
 
 **3. Exportar**
-- Gera um MP4 (H.264) em 1080×1920 ou 720×1280, com o áudio dos cortes mixado com a trilha.
+- Escolha os formatos (um, dois ou os três) e gere um MP4 (H.264) de cada, com o áudio dos cortes mixado com a trilha. Cada formato aparece com o próprio botão de baixar.
 - **Exportar para o Premiere** gera um `.zip` com a sequência 1080×1920 em XML (Final Cut Pro 7, que o Premiere importa) com cortes, enquadramento, mídias, opacidade, fades e trilha. Vão junto os letterings renderizados em `.mov` com transparência, as legendas em `legendas.srt` e um `LEIA-ME.txt`. No Premiere, use Arquivo › Importar no `.xml` e "Vincular mídia" apontando para a pasta descompactada.
 - Use o **Chrome ou o Edge no computador**. No Windows e no Mac o áudio sai em AAC. Em navegadores sem AAC, sai em Opus.
 

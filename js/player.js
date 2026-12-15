@@ -3,14 +3,14 @@
    no início do próximo corte) para as emendas ficarem sem engasgo. Letterings, mídias e trilha são
    desenhados/sincronizados por cima a cada quadro. */
 
-import { W, H, drawFrame, drawSafeZones, clipAt, totalDuration, isActive } from "./compose.js";
+import { W, H, drawFrame, drawSafeZones, clipAt, totalDuration, isActive, useFormat } from "./compose.js";
 import { musicGain } from "./audio.js";
 
 export class Player {
   constructor(canvas, getProject, getMedia){
     this.canvas = canvas; this.ctx = canvas.getContext("2d", { alpha: false });
     this.getProject = getProject; this.getMedia = getMedia;
-    this.T = 0; this.playing = false; this.safe = false; this.rate = 1;
+    this.T = 0; this.playing = false; this.safe = false; this.rate = 1; this.fmt = "reels";
     this.listeners = new Set();
     this.vids = [this.mkVideo(), this.mkVideo()]; this.cur = 0;
     this.ovVideos = new Map();      // id da sobreposição → <video>
@@ -153,15 +153,23 @@ export class Player {
     this.dirty = false;
     this.render();
   }
+  /* origem das imagens do quadro atual (também usada nas miniaturas dos outros formatos) */
+  get src(){
+    return {
+      main: () => { const v = this.vids[this.cur]; return v.readyState >= 2 ? v : null; },
+      media: o => o.kind === "video" ? this.ovVideo(o) : this.getMedia(o.mediaId)?.el,
+    };
+  }
   render(){
+    useFormat(this.fmt);
     const p = this.getProject(), sc = this.canvas.width / W;
     const src = {
       main: () => { const v = this.vids[this.cur]; return v.readyState >= 2 ? v : null; },
       media: o => o.kind === "video" ? this.ovVideo(o) : this.getMedia(o.mediaId)?.el,
     };
     if (!p.clips.length){ this.ctx.setTransform(1,0,0,1,0,0); this.ctx.fillStyle = "#000"; this.ctx.fillRect(0,0,this.canvas.width,this.canvas.height); return; }
-    drawFrame(this.ctx, p, this.T, src, sc);
-    if (this.safe) drawSafeZones(this.ctx, sc);
+    drawFrame(this.ctx, p, this.T, src, sc, this.fmt);
+    if (this.safe && this.fmt === "reels") drawSafeZones(this.ctx, sc);
     if (this.afterRender) this.afterRender(this.ctx, sc);
   }
 }

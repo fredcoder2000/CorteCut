@@ -3,7 +3,7 @@
    (cortes, sobreposições, trilha); o preview toca essas instruções e a exportação as renderiza. */
 
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
-import { FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont } from "./compose.js";
+import { captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
 import { decodeFile, computePeaks, drawPeaks } from "./audio.js";
 import { Player } from "./player.js";
@@ -21,6 +21,16 @@ let mainBufPromise = null, mainPeaks = null;
 let sel = null;                   // { type:"clip"|"ov"|"music", id }
 let pps = 60;                     // pixels por segundo na timeline
 let built = false;
+let fmt = "reels";                // formato em edição no preview (os três são editados juntos)
+let scope = "all";                // posição das sobreposições: "all" = os três formatos · "this" = só o formato atual
+const F = c => frameOf(c, fmt);
+/* objeto de posição a alterar numa sobreposição, conforme o escopo */
+function relEdit(o){
+  relOf(o);
+  if (scope === "this"){ o.custom = o.custom || {}; if (!o.custom[fmt]) o.custom[fmt] = { ...o.rel }; return o.custom[fmt]; }
+  if (o.custom?.[fmt]) delete o.custom[fmt];
+  return o.rel;
+}
 const IN_ARTIFACT = !!(window.claude && typeof window.claude.use === "function");
 const PAGES_URL = "https://rafaelrriva.github.io/GeradorCortes/";
 let tool = "select";              // "select" | "razor" (V / C, como no Premiere)
@@ -121,11 +131,11 @@ const newFrame = () => ({ mode: "fill", x: 0.5, y: 0.5, zoom: 1 });
 async function build(){
   const S = P.source; if (!S) return;
   const cuts = parsed.cuts.filter(c => c.ok);
-  P.clips = cuts.map(c => ({ id: uid(), in: r3(c.start), out: r3(Math.min(c.end, S.duration)), label: c.label || "", frame: newFrame() })).filter(c => c.out - c.in >= MIN_CLIP);
+  P.clips = cuts.map(c => ({ id: uid(), in: r3(c.start), out: r3(Math.min(c.end, S.duration)), label: c.label || "", frames: { reels: newFrame(), square: newFrame(), wide: newFrame() } })).filter(c => c.out - c.in >= MIN_CLIP);
   if (!P.clips.length) return;
   log("info", `montando timeline com ${P.clips.length} corte(s)`);
   srcVideo.pause();
-  const sourceIsWide = S.w / S.h > W / H + 0.01;
+  const sourceIsWide = S.w / S.h > 9 / 16 + 0.01;      // vai precisar cortar as laterais em pelo menos um formato
   if ($("autoFace").checked && sourceIsWide){
     $("build").disabled = true;
     setStatus($("s1Status"), "Procurando o rosto em cada corte… (na primeira vez baixa o detector, ~15 MB)");
@@ -133,7 +143,7 @@ async function build(){
       const xs = await findFaces(S.url, P.clips, (d, t) => setStatus($("s1Status"), `Procurando o rosto em cada corte… ${Math.round(d / t * 100)}%`));
       log("info", "rostos (centro x por corte):", xs);
       let found = 0;
-      xs.forEach((fx, i) => { if (fx != null){ P.clips[i].frame.x = r3(panForFace(fx, S.w, S.h, W, H)); found++; } });
+      xs.forEach((fx, i) => { if (fx != null){ P.clips[i].faceX = r3(fx); applyFace(P.clips[i]); found++; } });
       setStatus($("s1Status"), `Rosto encontrado em ${found} de ${P.clips.length} cortes. Os outros ficaram centralizados.`, "ok");
     } catch (err){
       console.warn(err);
@@ -155,6 +165,12 @@ async function build(){
   if ($("autoCap").checked) runAutoCaptions();
 }
 $("build").addEventListener("click", () => build());
+/* enquadra o corte no rosto em todos os formatos (onde há sobra nas laterais) */
+function applyFace(c){
+  if (c.faceX == null || !P.source) return;
+  for (const fid of FORMAT_IDS){ useFormat(fid); const f = frameOf(c, fid); if (f.mode === "fill") f.x = r3(panForFace(c.faceX, P.source.w, P.source.h, W, H, f.zoom)); }
+  useFormat(fmt);
+}
 if (IN_ARTIFACT){
   const n = document.createElement("p"); n.className = "hint"; n.style.margin = "0";
   n.innerHTML = `Neste artefato as legendas automáticas não funcionam (o download do modelo de fala é bloqueado). Para usar, abra a versão publicada: <a href="${PAGES_URL}" target="_blank" rel="noopener">${PAGES_URL}</a>`;
@@ -185,9 +201,33 @@ $("play").addEventListener("click", () => { if (player.playing) player.pause(); 
 $("toStart").addEventListener("click", () => player.seek(0));
 $("safeZone").addEventListener("change", e => { player.safe = e.target.checked; player.invalidate(); });
 
+/* ---------- formatos: troca o preview e desenha as miniaturas dos três ---------- */
+function setFormat(id){
+  fmt = id; player.fmt = id; const f = useFormat(id);
+  canvas.width = Math.round(f.W / 2); canvas.height = Math.round(f.H / 2);
+  $("stage").dataset.fmt = id;
+  document.querySelectorAll("#fmtBar .fmt").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.fmt === id)));
+  $("safeZone").disabled = id !== "reels";
+  if (built) renderInspector();
+  player.invalidate();
+}
+$("fmtBar").addEventListener("click", e => { const b = e.target.closest(".fmt"); if (b) setFormat(b.dataset.fmt); });
+let miniTick = 0;
+function drawMinis(){
+  if (!P.clips.length) return;
+  if (player.playing && (++miniTick % 3)) return;              // tocando: atualiza as miniaturas a cada 3 quadros
+  const src = player.src;
+  for (const b of document.querySelectorAll("#fmtBar .fmt")){
+    const c = b.querySelector("canvas"), fid = b.dataset.fmt;
+    drawFrame(c.getContext("2d", { alpha: false }), P, player.T, src, c.width / FORMATS[fid].W, fid);
+  }
+  useFormat(fmt);
+}
+
 /* ---------- gizmo de transformação (contorno + alças) e "fantasma" do vídeo fora do quadro ---------- */
 const ghost = $("ghost"), gctx = ghost.getContext("2d"), giz = $("gizmo"), zbar = $("zoomBar"), zV = $("zoomV");
 function stageMap(){
+  useFormat(fmt);
   const sr = stage.getBoundingClientRect(), cr = canvas.getBoundingClientRect();
   return { k: cr.width / W, ox: cr.left - sr.left, oy: cr.top - sr.top, sw: sr.width, sh: sr.height };
 }
@@ -195,10 +235,10 @@ function selBounds(){
   const o = selObj(); if (!o) return null;
   if (sel.type === "clip"){
     const at = clipAt(P, player.T); if (!at || at.clip !== o || !P.source) return null;
-    return { b: sourceRect(o.frame, P.source.w, P.source.h), handles: true, clip: true };
+    return { b: sourceRect(F(o), P.source.w, P.source.h), handles: true, clip: true };
   }
   if (sel.type === "ov" && isActive(o, player.T)){
-    if (o.kind === "caption") return { b: captionBox(o, P.capStyle), handles: false };
+    if (o.kind === "caption") return { b: captionBox(o, P.capStyle, captionAvoid(P, player.T)), handles: false };
     const b = overlayBounds(o); if (!b) return null;
     return { b, handles: !(o.kind !== "lettering" && o.fit === "cover") };
   }
@@ -220,14 +260,14 @@ function updateGizmo(){
   giz.hidden = false; giz.classList.toggle("nohandles", !s.handles);
   zbar.hidden = !s.clip;
   if (s.clip){
-    const f = selObj().frame;
+    const f = F(selObj());
     if (document.activeElement !== zV) zV.value = f.zoom;
     $("zoomOut").textContent = Math.round(f.zoom * 100) + "%";
     const v = player.vids[player.cur];
     if (v.readyState >= 2){ gctx.globalAlpha = 0.3; gctx.drawImage(v, m.ox + b.x * m.k, m.oy + b.y * m.k, b.w * m.k, b.h * m.k); gctx.globalAlpha = 1; }
   }
 }
-player.afterRender = () => updateGizmo();
+player.afterRender = () => { updateGizmo(); drawMinis(); };
 new ResizeObserver(() => player.invalidate()).observe($("stage"));
 // alças: escala a partir do centro (vídeo = zoom, lettering = tamanho, mídia livre = largura)
 let gdrag = null;
@@ -236,27 +276,27 @@ giz.addEventListener("pointerdown", e => {
   e.preventDefault(); e.stopPropagation();
   const s = selBounds(); if (!s) return;
   const o = selObj(), pt = canvasPoint(e), cx = s.b.x + s.b.w / 2, cy = s.b.y + s.b.h / 2;
-  gdrag = { o, cx, cy, d0: Math.max(10, Math.hypot(pt.x - cx, pt.y - cy)), orig: JSON.parse(JSON.stringify(o)) };
+  gdrag = { o, cx, cy, d0: Math.max(10, Math.hypot(pt.x - cx, pt.y - cy)), z0: sel.type === "clip" ? F(o).zoom : 0, rs0: sel.type === "ov" ? relOf(o, fmt).rs : 0 };
   h.setPointerCapture(e.pointerId);
 });
 giz.addEventListener("pointermove", e => {
   if (!gdrag) return;
-  const pt = canvasPoint(e), k = Math.hypot(pt.x - gdrag.cx, pt.y - gdrag.cy) / gdrag.d0, o = gdrag.o, g = gdrag.orig;
-  if (sel.type === "clip") o.frame.zoom = r3(clamp(g.frame.zoom * k, 0.5, 4));
-  else if (o.kind === "lettering") o.s = r3(clamp((g.s || 1) * k, 0.3, 2.5));
-  else o.w = Math.round(clamp(g.w * k, 60, W * 4));
+  const pt = canvasPoint(e), k = Math.hypot(pt.x - gdrag.cx, pt.y - gdrag.cy) / gdrag.d0, o = gdrag.o;
+  if (sel.type === "clip") F(o).zoom = r3(clamp(gdrag.z0 * k, 0.5, 4));
+  else if (o.kind === "lettering") relEdit(o).rs = r3(clamp(gdrag.rs0 * k, 0.3, 2.5));
+  else relEdit(o).rs = r3(clamp(gdrag.rs0 * k, 0.04, 4));
   gdrag.moved = true; player.invalidate(); fillInspector();
 });
 const endG = () => { if (gdrag?.moved) commit(); gdrag = null; };
 giz.addEventListener("pointerup", endG); giz.addEventListener("pointercancel", endG);
-zV.addEventListener("input", () => { const o = selObj(); if (sel?.type !== "clip") return; o.frame.zoom = r3(+zV.value); player.invalidate(); fillInspector(); });
+zV.addEventListener("input", () => { const o = selObj(); if (sel?.type !== "clip") return; F(o).zoom = r3(+zV.value); player.invalidate(); fillInspector(); });
 zV.addEventListener("change", () => commit());
 function overlayBounds(o){
   if (o.kind === "lettering") return letteringBox(o);
   const m = media.get(o.mediaId); if (!m || !m.w) return null;
   return mediaRect(o, m.w, m.h);
 }
-function canvasPoint(e){ const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
+function canvasPoint(e){ useFormat(fmt); const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
 let pdrag = null;
 canvas.addEventListener("pointerdown", e => {
   if (!P.clips.length) return;
@@ -264,10 +304,10 @@ canvas.addEventListener("pointerdown", e => {
   // legendas ficam por cima de tudo: arrastar muda a altura (vale para todas)
   for (const o of P.overlays){
     if (o.kind !== "caption" || !isActive(o, T)) continue;
-    const b = captionBox(o, P.capStyle);
+    const b = captionBox(o, P.capStyle, captionAvoid(P, T));
     if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h){
       select({ type: "ov", id: o.id });
-      pdrag = { mode: "capy", p0: pt, origY: P.capStyle.y }; canvas.setPointerCapture(e.pointerId); return;
+      pdrag = { mode: "capy", p0: pt, origY: capY(P.capStyle, fmt) }; canvas.setPointerCapture(e.pointerId); return;
     }
   }
   // de cima para baixo: a sobreposição mais alta ganha o clique
@@ -279,29 +319,28 @@ canvas.addEventListener("pointerdown", e => {
     if (pt.x >= b.x - 20 && pt.x <= b.x + b.w + 20 && pt.y >= b.y - 20 && pt.y <= b.y + b.h + 20){
       select({ type: "ov", id: o.id });
       if (isCover) return;
-      pdrag = { o, mode: "move", p0: pt, orig: { ...o } };
+      pdrag = { o, mode: "move", p0: pt, orig: { ...relOf(o, fmt) } };
       canvas.setPointerCapture(e.pointerId); return;
     }
   }
   const at = clipAt(P, T); if (!at) return;
   select({ type: "clip", id: at.clip.id });
-  const r = sourceRect(at.clip.frame, P.source.w, P.source.h);
-  pdrag = { clip: at.clip, mode: "pan", p0: pt, orig: { ...at.clip.frame }, r };
+  const r = sourceRect(F(at.clip), P.source.w, P.source.h);
+  pdrag = { clip: at.clip, mode: "pan", p0: pt, orig: { ...F(at.clip) }, r };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener("pointermove", e => {
   if (!pdrag){ const o = selObj(); canvas.style.cursor = o && sel.type === "ov" && isActive(o, player.T) ? (o.kind === "caption" ? "ns-resize" : "move") : "grab"; return; }
   const pt = canvasPoint(e), dx = pt.x - pdrag.p0.x, dy = pt.y - pdrag.p0.y;
   pdrag.moved = true;
-  if (pdrag.mode === "capy"){ P.capStyle.y = r3(clamp(pdrag.origY + dy / H, 0.08, 0.95)); }
+  if (pdrag.mode === "capy"){ P.capStyle.yBy = { ...CAP_Y, ...(P.capStyle.yBy || {}) }; P.capStyle.yBy[fmt] = r3(clamp(pdrag.origY + dy / H, 0.08, 0.95)); }
   else if (pdrag.mode === "pan"){
-    const f = pdrag.clip.frame, r = pdrag.r;
+    const f = F(pdrag.clip), r = pdrag.r;
     if (Math.abs(W - r.w) > 1) f.x = r3(clamp(pdrag.orig.x + dx / (W - r.w), 0, 1));
     if (Math.abs(H - r.h) > 1) f.y = r3(clamp(pdrag.orig.y + dy / (H - r.h), 0, 1));
   } else if (pdrag.mode === "move"){
-    const o = pdrag.o;
-    if (o.kind === "lettering"){ o.dx = Math.round(pdrag.orig.dx + dx); o.dy = Math.round(pdrag.orig.dy + dy); }
-    else { o.cx = Math.round(pdrag.orig.cx + dx); o.cy = Math.round(pdrag.orig.cy + dy); }
+    const o = pdrag.o, t = relEdit(o);
+    t.rx = +(pdrag.orig.rx + dx / W).toFixed(4); t.ry = +(pdrag.orig.ry + dy / H).toFixed(4); t.rs = pdrag.orig.rs;
   }
   player.invalidate(); fillInspector();
 });
@@ -400,7 +439,7 @@ function placeMedia(m, T, track){
   if (m.kind === "audio"){ setMusic(m, P.music ? P.music.start : 0); return; }
   const dur = m.kind === "video" ? Math.max(MIN_CLIP, Math.min(m.duration, Math.max(1, total - T))) : Math.min(4, Math.max(1, total - T));
   const o = { id: uid(), kind: m.kind, mediaId: m.id, start: r3(T), dur: r3(dur), in: 0,
-    track: track ?? freeTrack(T, dur), fit: m.kind === "video" ? "cover" : "free", cx: W / 2, cy: H / 2, w: Math.round(W * 0.8),
+    track: track ?? freeTrack(T, dur), fit: m.kind === "video" ? "cover" : "free", rel: { rx: 0.5, ry: 0.5, rs: 0.8 },
     opacity: 1, fadeIn: 0.25, fadeOut: 0.25 };
   if (track != null && P.overlays.some(x => x.track === track && x.start < o.start + o.dur && o.start < x.start + x.dur)) o.track = freeTrack(o.start, o.dur);
   P.overlays.push(o); liftLetterings(o); normalize(); commit();
@@ -504,11 +543,13 @@ $("fileFooter").addEventListener("change", async e => { const f = e.target.files
 /* coloca (ou troca) o PNG do rodapé na timeline */
 function placeFooter(m){
   const old = footerTarget && P.overlays.find(o => o.id === footerTarget);
-  if (old){ old.mediaId = m.id; old.cy = Math.round(Math.min(old.cy, H - 40 - old.w * m.h / m.w / 2)); }
+  // rodapé: tamanho real do PNG (o lado menor dos três formatos é 1080 px) e apoiado embaixo em cada formato
+  const rs = r3(Math.min(0.9, m.w / 1080)), footRel = fid => { const f = FORMATS[fid], h = rs * 1080 * m.h / m.w; return { rx: 0.5, ry: +((f.H - (fid === "reels" ? 150 : 50) - h / 2) / f.H).toFixed(4), rs }; };
+  if (old){ old.mediaId = m.id; old.rel = footRel("reels"); old.custom = { square: footRel("square"), wide: footRel("wide") }; }
   else {
-    const total = totalDuration(P), w0 = Math.round(Math.min(W * 0.9, m.w)), h0 = w0 * m.h / m.w;
+    const total = totalDuration(P);
     const o = { id: uid(), kind: "image", footer: true, mediaId: m.id, start: 0, dur: r3(total), in: 0, track: freeTrack(0, total), fit: "free",
-      cx: W / 2, cy: Math.round(H - 150 - h0 / 2), w: w0, opacity: 1, fadeIn: 0, fadeOut: 0 };
+      rel: footRel("reels"), custom: { square: footRel("square"), wide: footRel("wide") }, opacity: 1, fadeIn: 0, fadeOut: 0 };
     P.overlays.push(o); footerTarget = o.id;
   }
   normalize(); commit(); goStep(2);
@@ -879,6 +920,9 @@ function select(s){
 /* Mantém tudo dentro dos limites depois de qualquer edição. */
 function normalize(){
   const sd = P.source?.duration ?? 0;
+  // projetos antigos: um enquadramento só (reels) e posições em px → enquadramento por formato e posições relativas
+  for (const c of P.clips){ for (const fid of FORMAT_IDS) frameOf(c, fid); delete c.frame; }
+  for (const o of P.overlays) if (o.kind !== "caption") relOf(o);
   for (const c of P.clips){ c.in = clamp(c.in, 0, Math.max(0, sd - MIN_CLIP)); c.out = clamp(c.out, c.in + MIN_CLIP, sd); }
   const total = totalDuration(P);
   for (const o of P.overlays){
@@ -1048,7 +1092,9 @@ const check = (k, label, obj = "item") => `<label class="check"><input type="che
 
 function objFor(name){
   const o = selObj();
-  return { item: o, frame: o?.frame, L: o?.L, proj: P, cap: P.capStyle }[name];
+  if (name === "capy"){ P.capStyle.yBy = { ...CAP_Y, ...(P.capStyle.y != null && !P.capStyle.yBy ? { reels: P.capStyle.y } : {}), ...(P.capStyle.yBy || {}) }; return P.capStyle.yBy; }
+  if (name === "rel") return o && sel?.type === "ov" ? relOf(o, fmt) : null;
+  return { item: o, frame: o && sel?.type === "clip" ? F(o) : null, L: o?.L, proj: P, cap: P.capStyle }[name];
 }
 function fmtOut(v, fmt){ return fmt === "%" ? Math.round(v * 100) + "%" : fmt === "x" ? v.toFixed(2) + "×" : fmt === "s" ? v.toFixed(1) + "s" : String(v); }
 function fillInspector(){
@@ -1074,7 +1120,7 @@ function fillInspector(){
 function bindInspector(){
   insp.querySelectorAll("[data-k]").forEach(el => {
     const apply = final => {
-      const o = objFor(el.dataset.obj); if (!o) return;
+      const o = el.dataset.obj === "rel" ? (selObj() && relEdit(selObj())) : objFor(el.dataset.obj); if (!o) return;
       const k = el.dataset.k, t = el.dataset.t;
       let v;
       if (t === "check") v = el.checked;
@@ -1097,6 +1143,7 @@ function fillInspectorOutputs(){
   const d = insp.querySelector("[data-dur]"); if (d && sel?.type === "clip"){ const c = selObj(); d.textContent = (c.out - c.in).toFixed(2) + " s"; }
 }
 
+const scopeRow = o => `<div class="row"><span class="small muted">Position applies to</span><button class="seg" data-scope="all" aria-pressed="${scope === "all"}">All formats</button><button class="seg" data-scope="this" aria-pressed="${scope === "this"}">${FORMATS[fmt].short} only</button>${o.custom?.[fmt] ? `<button class="seg" id="resetFmt" title="Use the shared position again in this format">Match others</button>` : ""}</div>`;
 function renderInspector(){
   const o = selObj();
   let html = "";
@@ -1118,7 +1165,7 @@ function renderInspector(){
       </div>`;
   } else if (sel.type === "clip"){
     const i = P.clips.indexOf(o) + 1;
-    if (o.frame.mode === "fit") for (const k in FIT_DEFAULTS) if (o.frame[k] == null) o.frame[k] = FIT_DEFAULTS[k];
+    if (F(o).mode === "fit") for (const k in FIT_DEFAULTS) if (F(o)[k] == null) F(o)[k] = FIT_DEFAULTS[k];
     html = `<h3><i style="background:var(--clip-2)"></i>Clip ${i}</h3>
       ${o.label ? `<p class="quote">${esc(o.label)}</p>` : ""}
       <div class="fields">
@@ -1126,11 +1173,11 @@ function renderInspector(){
         ${timeIn("out", "Out (source)")}
         <div class="f"><span>Duration</span><b data-dur></b></div>
       </div>
-      <div class="sec"><b>Transform 9:16</b>
+      <div class="sec"><b>Transform · ${FORMATS[fmt].label}</b>
         <div class="row"><button class="seg" data-mode="fill">Fill</button><button class="seg" data-mode="fit">Fit + background</button></div>
-        ${o.frame.mode === "fit" ? `<div class="fitbg">
+        ${F(o).mode === "fit" ? `<div class="fitbg">
           <div class="row"><span class="small muted">Background</span><button class="seg" data-fitbg="blur">Blur</button><button class="seg" data-fitbg="solid">Solid</button></div>
-          ${(o.frame.bg ?? FIT_DEFAULTS.bg) === "blur" ? range("blur", "Blur", 0, 100, 1, "frame") : `<div class="f"><label>Color</label><input type="color" data-obj="frame" data-k="bgColor" data-t="text"></div>`}
+          ${(F(o).bg ?? FIT_DEFAULTS.bg) === "blur" ? range("blur", "Blur", 0, 100, 1, "frame") : `<div class="f"><label>Color</label><input type="color" data-obj="frame" data-k="bgColor" data-t="text"></div>`}
           ${range("dim", "Darken", 0, 1, 0.01, "frame", "%")}
         </div>` : ""}
         ${range("zoom", "Scale", 0.5, 4, 0.01, "frame", "x")}
@@ -1152,7 +1199,7 @@ function renderInspector(){
       <div class="sec"><b>Style (all captions)</b>
         <div class="row"><button class="seg" data-capstyle="box">Box</button><button class="seg" data-capstyle="outline">Outline</button><button class="seg" data-capstyle="shadow">Shadow</button></div>
         ${range("size", "Size (px)", 30, 130, 1, "cap")}
-        ${range("y", "Vertical position", 0.08, 0.95, 0.001, "cap", "%")}
+        ${range(fmt, `Vertical position (${FORMATS[fmt].short})`, 0.08, 0.95, 0.001, "capy", "%")}
         ${range("maxW", "Max width", 0.4, 0.96, 0.01, "cap", "%")}
         <div class="fields">
           <div class="f"><label>Text color</label><input type="color" data-obj="cap" data-k="color" data-t="text"></div>
@@ -1180,7 +1227,8 @@ function renderInspector(){
         <div class="f"><label>Box</label><select id="boxPreset"><option value="">—</option>${PRESETS.map((p, i) => `<option value="${i}">${p.name}</option>`).join("")}</select></div>
         ${check("dotsOn", "Brand circles", "L")}
         ${check("exitOn", "Exit animation", "L")}
-        ${range("s", "Scale", 0.3, 2.5, 0.01, "item", "%")}
+        ${scopeRow(o)}
+        ${range("rs", "Scale", 0.3, 2.5, 0.01, "rel", "%")}
         <div class="row"><button class="seg" id="resetPos">Reset position</button><a class="btn seg" href="https://rafaelrriva.github.io/GeradorLettering/" target="_blank" rel="noopener">Fine-tune in Gerador de Lettering ↗</a></div>
         <p class="hint" style="margin:0">Typography, colors and timing come from what is saved in Gerador de Lettering on this browser. <button class="seg" id="reloadStyle">Reload saved style</button></p>
       </div>`;
@@ -1192,7 +1240,7 @@ function renderInspector(){
       <div class="sec"><b>Transform</b>
         ${o.footer ? `<div class="row"><button class="seg" id="editFooter">Edit footer in generator</button></div>` : ""}
         <div class="row"><button class="seg" data-fit="cover">Full screen</button><button class="seg" data-fit="free">Free</button><button class="seg" id="centerOv">Center</button></div>
-        ${o.fit === "free" ? range("w", "Width (px)", 60, 2400, 1) : ""}
+        ${o.fit === "free" ? scopeRow(o) + range("rs", "Size", 0.04, 3, 0.01, "rel", "%") : ""}
         ${range("opacity", "Opacity", 0, 1, 0.01, "item", "%")}
         <div class="fields">${numIn("fadeIn", "Fade in (s)", 0, 10, 0.05)}${numIn("fadeOut", "Fade out (s)", 0, 10, 0.05)}</div>
         <p class="hint" style="margin:0">In Free mode, drag in the preview to move and use the corner handles to scale.${o.kind === "video" ? " This video's audio is not used." : ""}</p>
@@ -1223,23 +1271,25 @@ function lChanged(){ commit(); renderTimeline(); player.invalidate(); fillInspec
 function bindExtras(o){
   const on = (id, fn) => { const el = $(id); if (el) el.addEventListener("click", fn); };
   insp.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => {
-    const f = selObj().frame; f.mode = b.dataset.mode; f.zoom = 1; f.x = f.mode === "fit" ? 0.5 : f.x; f.y = 0.5;
+    const f = F(selObj()); f.mode = b.dataset.mode; f.zoom = 1; f.x = f.mode === "fit" ? 0.5 : f.x; f.y = 0.5;
     if (f.mode === "fit") for (const k in FIT_DEFAULTS) if (f[k] == null) f[k] = FIT_DEFAULTS[k];
     commit(); renderInspector(); player.invalidate();
   }));
-  insp.querySelectorAll("[data-fitbg]").forEach(b => b.addEventListener("click", () => { const f = selObj().frame; for (const k in FIT_DEFAULTS) if (f[k] == null) f[k] = FIT_DEFAULTS[k]; f.bg = b.dataset.fitbg; commit(); renderInspector(); player.invalidate(); }));
-  on("centerOne", () => { Object.assign(selObj().frame, { x: 0.5, y: 0.5, zoom: 1 }); commit(); fillInspector(); player.invalidate(); });
-  on("frameAll", () => { const f = selObj().frame; for (const c of P.clips) c.frame = { ...f }; commit(); player.invalidate(); toast("Transform applied to all clips.", "ok"); });
+  insp.querySelectorAll("[data-fitbg]").forEach(b => b.addEventListener("click", () => { const f = F(selObj()); for (const k in FIT_DEFAULTS) if (f[k] == null) f[k] = FIT_DEFAULTS[k]; f.bg = b.dataset.fitbg; commit(); renderInspector(); player.invalidate(); }));
+  on("centerOne", () => { Object.assign(F(selObj()), { x: 0.5, y: 0.5, zoom: 1 }); commit(); fillInspector(); player.invalidate(); });
+  on("frameAll", () => { const f = F(selObj()); for (const c of P.clips) c.frames[fmt] = { ...f }; commit(); player.invalidate(); toast(`Transform applied to all clips (${FORMATS[fmt].label}).`, "ok"); });
   on("faceOne", async () => {
     const c = selObj(), b = $("faceOne"); b.disabled = true; b.textContent = "Searching…";
     try { const [fx] = await findFaces(P.source.url, [c]);
-      if (fx != null){ c.frame.mode = "fill"; c.frame.x = r3(panForFace(fx, P.source.w, P.source.h, W, H, c.frame.zoom)); commit(); fillInspector(); player.invalidate(); }
+      if (fx != null){ c.faceX = r3(fx); for (const fid of FORMAT_IDS) frameOf(c, fid).mode = "fill"; applyFace(c); commit(); fillInspector(); player.invalidate(); }
       else toast("No face found in this clip.", "warn");
     } catch (e){ toast("Could not load the face detector.", "warn"); }
     b.disabled = false; b.textContent = "Reframe on face";
   });
   insp.querySelectorAll("[data-fit]").forEach(b => b.addEventListener("click", () => { const x = selObj(); x.fit = b.dataset.fit; commit(); renderInspector(); player.invalidate(); }));
-  on("centerOv", () => { const x = selObj(); x.cx = W / 2; x.cy = H / 2; commit(); player.invalidate(); });
+  on("centerOv", () => { const t = relEdit(selObj()); t.rx = 0.5; t.ry = 0.5; commit(); player.invalidate(); });
+  insp.querySelectorAll("[data-scope]").forEach(b => b.addEventListener("click", () => { scope = b.dataset.scope; renderInspector(); }));
+  on("resetFmt", () => { const x = selObj(); if (x.custom) delete x.custom[fmt]; commit(); renderInspector(); player.invalidate(); });
   on("musicFit", () => { const m = P.music, len = media.get(m.mediaId)?.duration || 3600; m.dur = r3(Math.min(totalDuration(P) - m.start, len - m.in)); normalize(); commit(); renderTimeline(); fillInspector(); });
   on("musicSwap", () => $("fileMusic").click());
   on("editFooter", () => openFooter(selObj()?.id));
@@ -1265,7 +1315,7 @@ function bindExtras(o){
     const rq = $("rqeNum"); rq.value = L.rqes?.[0]?.num || "";
     rq.addEventListener("input", () => { L.rqes = [{ esp: L.rqes?.[0]?.esp || "", num: rq.value.replace(/\D/g, "") }]; player.invalidate(); });
     rq.addEventListener("change", () => { rq.value = L.rqes[0].num; lChanged(); });
-    on("resetPos", () => { o.dx = 0; o.dy = 0; o.s = 1; lChanged(); });
+    on("resetPos", () => { const t = relEdit(o); t.rx = 0; t.ry = 0; t.rs = 1; lChanged(); });
     on("reloadStyle", () => { Object.assign(L, savedLetteringStyle()); lChanged(); toast("Gerador de Lettering style applied.", "ok"); });
     const rs = $("recentL");
     if (rs) rs.addEventListener("change", () => {
@@ -1283,7 +1333,7 @@ function bindExtras(o){
 let abortCtl = null;
 function baseName(){ return (P.source?.name || "reels").replace(/\.[^.]+$/, "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "reels"; }
 function renderSummary(){
-  if (!$("expName").value) $("expName").value = baseName() + "_reels";
+  if (!$("expName").value) $("expName").value = baseName();
   const s = clipStarts(P);
   $("summary").innerHTML = P.clips.map((c, i) => `<div class="li"><b>${fmtTime(s[i], 1)} · ${(c.out - c.in).toFixed(1)}s</b><span>${esc(c.label || `Corte ${i + 1}`)}</span></div>`).join("")
     + `<div class="li"><b>Total</b><span>${fmtTime(totalDuration(P), 1)}</span></div>`
@@ -1293,34 +1343,50 @@ function renderSummary(){
   if (!exportSupported()) setStatus($("expStatus"), "Este navegador não exporta vídeo. Use o Chrome ou o Edge atualizados no computador.", "err");
 }
 $("prSrc").addEventListener("change", () => { $("prSrc").dataset.touched = "1"; });
+const chosenFormats = () => [...document.querySelectorAll("#expFmts input:checked")].map(i => i.value);
 $("doExport").addEventListener("click", async () => {
   if (!exportSupported()){ setStatus($("expStatus"), "Este navegador não exporta vídeo. Use o Chrome ou o Edge atualizados.", "err"); return; }
+  const fmts = chosenFormats(); if (!fmts.length){ setStatus($("expStatus"), "Escolha pelo menos um formato.", "warn"); return; }
   player.pause();
-  $("doExport").disabled = true; $("cancelExport").hidden = false; $("expResult").hidden = true;
+  $("doExport").disabled = true; $("cancelExport").hidden = false;
+  const box = $("expResult"); box.innerHTML = ""; box.hidden = true;
   abortCtl = new AbortController();
   const prog = (f, txt) => { $("expProg").style.width = (f * 100).toFixed(1) + "%"; if (txt) setStatus($("expStatus"), txt); };
   try {
     prog(0, "Lendo o áudio…");
     const mainBuf = mainBufPromise ? await mainBufPromise : null;
     const musicBuf = P.music ? await (media.get(P.music.mediaId)?.bufPromise ?? null) : null;
-    log("info", `exportação: ${$("expRes").selectedOptions[0].text} · ${$("expFps").value} fps · ${$("expQ").selectedOptions[0].text} · áudio original ${mainBuf ? "sim" : "não"} · trilha ${musicBuf ? "sim" : "não"}`);
-    const tExp = performance.now();
-    const { blob, warnings, info } = await exportMp4(P, media, {
-      fps: +$("expFps").value, scale: +$("expRes").value, bitrate: +$("expQ").value,
-      mainBuf, musicBuf, onProgress: prog, signal: abortCtl.signal,
-    });
-    log("ok", `exportado em ${((performance.now() - tExp) / 1000).toFixed(1)}s · ${(blob.size / 1e6).toFixed(1)} MB`, info);
-    lastExport = { blob };
-    const url = URL.createObjectURL(blob);
-    const name = ($("expName").value.trim() || baseName() + "_reels").replace(/[^\w.\- ]+/g, "_").replace(/\.mp4$/i, "") + ".mp4";
-    $("resultVideo").src = url; $("download").href = url; $("download").download = name; lastExport.name = name;
-    $("expResult").hidden = false;
-    setStatus($("expStatus"), `Pronto: ${name} · ${(blob.size / 1e6).toFixed(1)} MB${warnings.length ? " · " + warnings.join(" ") : ""}`, warnings.length ? "warn" : "ok");
+    const base = ($("expName").value.trim() || baseName()).replace(/[^\w.\- ]+/g, "_").replace(/\.mp4$/i, "").replace(/_(reels|square|wide)$/i, "");
+    const warns = new Set();
+    for (let i = 0; i < fmts.length; i++){
+      const fid = fmts[i], f = FORMATS[fid];
+      log("info", `exportação ${f.label}: ${$("expRes").selectedOptions[0].text} · ${$("expFps").value} fps · ${$("expQ").selectedOptions[0].text}`);
+      const tExp = performance.now();
+      const { blob, warnings, info } = await exportMp4(P, media, {
+        fid, fps: +$("expFps").value, scale: +$("expRes").value, bitrate: +$("expQ").value * (fid === "reels" ? 1 : fid === "square" ? 0.75 : 1),
+        mainBuf, musicBuf, signal: abortCtl.signal,
+        onProgress: (x, txt) => prog((i + x) / fmts.length, `${f.label} (${i + 1}/${fmts.length}): ${txt || ""}`),
+      });
+      warnings.forEach(w => warns.add(w));
+      log("ok", `${f.label} exportado em ${((performance.now() - tExp) / 1000).toFixed(1)}s · ${(blob.size / 1e6).toFixed(1)} MB`, info);
+      const name = `${base}_${fid}.mp4`, url = URL.createObjectURL(blob);
+      const card = document.createElement("div"); card.className = "res";
+      card.innerHTML = `<b></b><video controls playsinline></video><button class="primary">Baixar MP4</button><span class="muted small"></span>`;
+      card.querySelector("b").textContent = f.label;
+      card.querySelector("video").src = url;
+      card.querySelector("span").textContent = `${name} · ${(blob.size / 1e6).toFixed(1)} MB`;
+      card.querySelector("button").addEventListener("click", async () => {
+        try { await deliverFile(blob, name); } catch (err){ if (err?.code !== "declined") toast("Não deu para baixar: " + (err?.message || err?.code || err), "warn"); }
+      });
+      box.appendChild(card); box.hidden = false;
+    }
+    setStatus($("expStatus"), `Pronto: ${fmts.length} formato${fmts.length > 1 ? "s" : ""}. Use os botões abaixo para baixar.${warns.size ? " " + [...warns].join(" ") : ""}`, warns.size ? "warn" : "ok");
+    prog(1);
   } catch (err){
     if (err.name === "AbortError") setStatus($("expStatus"), "Exportação cancelada.", "warn");
     else { log("erro", "exportação falhou:", err); setStatus($("expStatus"), "Erro na exportação: " + (err.message || err), "err"); }
     prog(0);
-  } finally { $("doExport").disabled = false; $("cancelExport").hidden = true; abortCtl = null; }
+  } finally { $("doExport").disabled = false; $("cancelExport").hidden = true; abortCtl = null; useFormat(fmt); player.invalidate(); }
 });
 $("cancelExport").addEventListener("click", () => abortCtl?.abort());
 
@@ -1332,7 +1398,9 @@ $("doPremiere").addEventListener("click", async () => {
   try {
     const name = $("projName").value.trim() || baseName();
     const t0 = performance.now();
-    const { zip, files } = await exportPremiere(P, media, { fps: +$("expFps").value, includeSource: $("prSrc").checked, name, onProgress: prog });
+    const formats = chosenFormats(); if (!formats.length) throw new Error("escolha pelo menos um formato");
+    const { zip, files } = await exportPremiere(P, media, { fps: +$("expFps").value, includeSource: $("prSrc").checked, name, formats, onProgress: prog });
+    useFormat(fmt);
     const fname = `${safeName(name)} - Premiere.zip`;
     log("ok", `pacote do Premiere: ${(zip.size / 1e6).toFixed(1)} MB em ${((performance.now() - t0) / 1000).toFixed(1)}s`, files);
     setStatus($("prStatus"), `Pronto: ${fname} (${(zip.size / 1e6).toFixed(1)} MB). Descompacte e, no Premiere, use Arquivo › Importar no .xml (instruções no LEIA-ME).`, "ok");
@@ -1341,18 +1409,6 @@ $("doPremiere").addEventListener("click", async () => {
     log("erro", "exportar para o Premiere:", err);
     setStatus($("prStatus"), err?.code === "declined" ? "Download cancelado." : "Erro: " + (err.message || err), err?.code === "declined" ? "warn" : "err");
   } finally { btn.disabled = false; }
-});
-/* Dentro de um artefato do Claude o navegador não deixa baixar direto: o arquivo passa pelo recurso "downloads". */
-let lastExport = null;
-$("download").addEventListener("click", async e => {
-  if (!(window.claude && typeof window.claude.use === "function") || !lastExport) return;
-  e.preventDefault();
-  try {
-    const dl = await window.claude.use("downloads");
-    if (!dl){ toast("Download indisponível nesta visualização.", "warn"); return; }
-    await dl.save({ filename: lastExport.name, data: lastExport.blob });
-    log("ok", "download confirmado");
-  } catch (err){ log("aviso", "download não concluído:", err?.code || err); if (err?.code !== "declined") toast("Não deu para baixar aqui: " + (err?.message || err?.code || err), "warn"); }
 });
 
 

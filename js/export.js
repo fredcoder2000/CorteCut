@@ -4,7 +4,7 @@
    3) o mp4-muxer junta vídeo e áudio num .mp4. */
 
 import { Muxer, ArrayBufferTarget } from "../lib/mp4-muxer.mjs";
-import { W, H, drawFrame, clipAt, totalDuration, isActive, loadAllFonts } from "./compose.js";
+import { W, H, drawFrame, clipAt, totalDuration, isActive, loadAllFonts, useFormat } from "./compose.js";
 import { mixdown, RATE } from "./audio.js";
 
 export function exportSupported(){ return typeof VideoEncoder !== "undefined" && typeof VideoFrame !== "undefined"; }
@@ -47,6 +47,8 @@ function makeVideo(url){
    Devolve { blob, warnings } */
 export async function exportMp4(p, media, opts){
   const { fps, bitrate, onProgress = () => {}, signal } = opts;
+  const fid = opts.fid || "reels";
+  useFormat(fid);
   const scale = opts.scale || 1;
   const w = Math.round(W * scale / 2) * 2, h = Math.round(H * scale / 2) * 2;
   const warnings = [];
@@ -88,7 +90,7 @@ export async function exportMp4(p, media, opts){
 
   // ---- vídeo ----
   onProgress(0, "Preparando os vídeos…");
-  await loadAllFonts(p);
+  useFormat(fid); await loadAllFonts(p);
   const main = await makeVideo(p.source.url);
   const ovVideos = new Map();
   for (const o of p.overlays){
@@ -116,7 +118,7 @@ export async function exportMp4(p, media, opts){
       const v = ovVideos.get(o.id); if (v) waits.push(seek(v, Math.min(v.duration - 0.01, (o.in || 0) + T - o.start)));
     }
     await Promise.all(waits);
-    drawFrame(ctx, p, T, src, scale);
+    drawFrame(ctx, p, T, src, scale, fid);
     const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
     venc.encode(frame, { keyFrame: i % (fps * 2) === 0 });
     frame.close();

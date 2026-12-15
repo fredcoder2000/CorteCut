@@ -9,7 +9,7 @@
    Convenções do Premiere no FCP7 XML: escala = % do tamanho do próprio arquivo; centro = deslocamento em px
    do quadro dividido pelo tamanho do arquivo (0,0 = centro, y para baixo). */
 
-import { W, H, clipStarts, totalDuration, sourceRect, mediaRect, drawLettering, loadAllFonts, FIT_DEFAULTS } from "./compose.js";
+import { W, H, clipStarts, totalDuration, sourceRect, mediaRect, drawLettering, loadAllFonts, FIT_DEFAULTS, useFormat, frameOf, FORMATS } from "./compose.js";
 import { encodeQtrle, buildMov } from "./mov.js";
 import { buildZip, safeName } from "./project.js";
 
@@ -26,12 +26,14 @@ export function buildSrt(p){
 }
 
 /* Lettering → .mov transparente do tamanho do reels (a posição e a escala já vão no próprio vídeo). */
-async function renderLetteringMov(o, fps, onFrame){
+async function renderLetteringMov(o, fps, onFrame, fid){
+  useFormat(fid);
   const n = Math.max(1, Math.round(o.dur * fps));
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const ctx = c.getContext("2d", { willReadFrequently: true });
   const frames = [];
   for (let i = 0; i < n; i++){
+    useFormat(fid);                       // o preview pode ter trocado o formato durante a espera
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
     drawLettering(ctx, o, o.start + (i + 0.5) / fps);
     frames.push(encodeQtrle(ctx.getImageData(0, 0, W, H).data, W, H));
@@ -41,7 +43,48 @@ async function renderLetteringMov(o, fps, onFrame){
   return buildMov(frames, W, H, fps);
 }
 
-export async function exportPremiere(p, media, { fps = 30, includeSource = false, name = "Reels", onProgress = () => {} } = {}){
+/* Um ou mais formatos no mesmo pacote: cada formato vira um .xml (e os seus letterings). */
+export async function exportPremiere(p, media, { fps = 30, includeSource = false, name = "Reels", formats = ["reels"], onProgress = () => {} } = {}){
+  const parts = [], seenNames = new Set(); let xmls = [];
+  for (let i = 0; i < formats.length; i++){
+    const fid = formats[i], f = FORMATS[fid];
+    const r = await premiereOne(p, media, { fps, includeSource: includeSource && i === 0, name: formats.length > 1 ? `${name} - ${f.short.replace(":", "x")}` : name, fid,
+      onProgress: (x, t) => onProgress((i + x * 0.9) / formats.length * 0.9, formats.length > 1 ? `${f.label}: ${t}` : t) });
+    for (const it of r.files) if (!seenNames.has(it.name)){ seenNames.add(it.name); parts.push(it); }
+    xmls.push(r.xmlName);
+  }
+  const caps = p.overlays.filter(o => o.kind === "caption").length;
+  const S = p.source;
+  const readme = `PROJETO PARA O ADOBE PREMIERE PRO — ${name}
+
+1. Descompacte este .zip numa pasta.
+2. No Premiere: Arquivo > Importar e escolha ${xmls.map(x => `"${x}"`).join(", ")}.
+   Cada .xml cria uma sequência (${formats.map(f => FORMATS[f].label).join(", ")}) com os cortes, o enquadramento, as sobreposições e a trilha.
+3. As mídias vão aparecer como "offline" na primeira vez. Clique com o botão direito numa delas >
+   "Vincular mídia" (Link Media) e aponte para esta pasta. Com "Vincular outras automaticamente"
+   marcado, o Premiere encontra o resto sozinho.${includeSource ? "" : `
+   O vídeo original não está no pacote: aponte para o seu arquivo "${S.name}".`}
+${caps ? `4. Legendas: importe "legendas.srt" e arraste para a timeline (vira uma faixa de legendas editável).
+` : ""}
+O que vem pronto: cortes e ordem, escala e posição de cada corte em cada formato, fundo desfocado do modo Fit,
+mídias com posição, opacidade e fades, letterings (vídeos .mov com transparência, um por formato), trilha com volume e fades.
+O que ajustar no Premiere: animação das legendas (o SRT leva só o texto e o tempo), escurecimento do fundo do modo Fit.
+Gerado pelo Gerador de Cortes.
+`;
+  const all = [
+    ...parts.filter(f => f.name.endsWith(".xml")),
+    { name: "LEIA-ME.txt", blob: new Blob([readme], { type: "text/plain" }) },
+    ...(caps ? [{ name: "legendas.srt", blob: new Blob([buildSrt(p)], { type: "text/plain" }) }] : []),
+    ...parts.filter(f => !f.name.endsWith(".xml")),
+  ];
+  onProgress(0.9, "Packing…");
+  const zip = await buildZip(all, x => onProgress(0.9 + x * 0.1, "Packing…"));
+  onProgress(1, "Ready.");
+  return { zip, files: all.map(f => f.name) };
+}
+
+async function premiereOne(p, media, { fps, includeSource, name, fid, onProgress }){
+  useFormat(fid);
   const fr = t => Math.round(t * fps);
   const total = totalDuration(p), N = fr(total);
   const rate = `<rate><timebase>${fps}</timebase><ntsc>FALSE</ntsc></rate>`;
@@ -79,7 +122,7 @@ export async function exportPremiere(p, media, { fps = 30, includeSource = false
   // V1: fundo dos cortes em "Fit + background" (o próprio vídeo ampliado e desfocado)
   const bgItems = [];
   p.clips.forEach((c, i) => {
-    const f = { ...FIT_DEFAULTS, ...c.frame };
+    const f = { ...FIT_DEFAULTS, ...frameOf(c, fid) };
     if (f.mode !== "fit" || f.bg !== "blur") return;
     const s = fr(starts[i]), e = fr(starts[i] + c.out - c.in), sc = Math.max(W / S.w, H / S.h) * 1.15;
     bgItems.push(`<clipitem id="${id("clipitem")}"><name>${x(S.name)} (fundo)</name><enabled>TRUE</enabled><duration>${srcFrames}</duration>${rate}<start>${s}</start><end>${e}</end><in>${fr(c.in)}</in><out>${fr(c.in) + e - s}</out>${fileXml("file-src", srcName, srcFrames, "video", S.w, S.h)}${motion(sc * 100, 0, 0)}${f.blur > 0 ? blur(f.blur * 0.8) : ""}</clipitem>`);
@@ -89,7 +132,7 @@ export async function exportPremiere(p, media, { fps = 30, includeSource = false
   // V2: cortes
   vTracks.push(p.clips.map((c, i) => {
     const s = fr(starts[i]), e = fr(starts[i] + c.out - c.in);
-    return `<clipitem id="${id("clipitem")}"><name>${x(c.label || S.name)}</name><enabled>TRUE</enabled><duration>${srcFrames}</duration>${rate}<start>${s}</start><end>${e}</end><in>${fr(c.in)}</in><out>${fr(c.in) + e - s}</out>${fileXml("file-src", srcName, srcFrames, "video", S.w, S.h)}${transform(sourceRect(c.frame, S.w, S.h), S.w, S.h)}</clipitem>`;
+    return `<clipitem id="${id("clipitem")}"><name>${x(c.label || S.name)}</name><enabled>TRUE</enabled><duration>${srcFrames}</duration>${rate}<start>${s}</start><end>${e}</end><in>${fr(c.in)}</in><out>${fr(c.in) + e - s}</out>${fileXml("file-src", srcName, srcFrames, "video", S.w, S.h)}${transform(sourceRect(frameOf(c, fid), S.w, S.h), S.w, S.h)}</clipitem>`;
   }).join("\n"));
 
   // A1: áudio dos cortes
@@ -105,7 +148,7 @@ export async function exportPremiere(p, media, { fps = 30, includeSource = false
   const lettCount = ovs.filter(o => o.kind === "lettering").length;
   const lettFrames = ovs.filter(o => o.kind === "lettering").reduce((a, o) => a + Math.max(1, Math.round(o.dur * fps)), 0) || 1;
   let lettDone = 0, lettIdx = 0;
-  if (lettCount) await loadAllFonts(p);
+  if (lettCount){ await loadAllFonts(p); useFormat(fid); }
   const usedMedia = new Map();
   const layers = [...new Set(ovs.map(o => o.track))].sort((a, b) => a - b);
   for (const t of layers){
@@ -115,9 +158,10 @@ export async function exportPremiere(p, media, { fps = 30, includeSource = false
       let fileTag, motionTag, inF = 0, nm;
       if (o.kind === "lettering"){
         lettIdx++;
-        nm = `lettering-${lettIdx}-${safeName((o.L.title || "lettering").split("\n")[0]).replace(/\s+/g, "_")}.mov`;
+        nm = `lettering-${fid}-${lettIdx}-${safeName((o.L.title || "lettering").split("\n")[0]).replace(/\s+/g, "_")}.mov`;
         onProgress(lettDone / lettFrames * 0.9, `Rendering lettering ${lettIdx} of ${lettCount}…`);
-        const mov = await renderLetteringMov(o, fps, () => { lettDone++; if (lettDone % 10 === 0) onProgress(lettDone / lettFrames * 0.9, `Rendering lettering ${lettIdx} of ${lettCount}…`); });
+        const mov = await renderLetteringMov(o, fps, () => { lettDone++; if (lettDone % 10 === 0) onProgress(lettDone / lettFrames * 0.9, `Rendering lettering ${lettIdx} of ${lettCount}…`); }, fid);
+        useFormat(fid);
         pkgFiles.push({ name: nm, blob: mov });
         fileTag = fileXml(id("file"), nm, e - s, "image", W, H);   // vídeo sem áudio
         motionTag = motion(100, 0, 0);
@@ -175,31 +219,6 @@ ${aTracks.map(t => `<track>\n${t}\n<enabled>TRUE</enabled><locked>FALSE</locked>
 </sequence>
 </xmeml>
 `;
-  const caps = p.overlays.filter(o => o.kind === "caption").length;
-  const readme = `PROJETO PARA O ADOBE PREMIERE PRO — ${name}
-
-1. Descompacte este .zip numa pasta.
-2. No Premiere: Arquivo > Importar e escolha "${safeName(name)}.xml".
-   Ele cria a sequência 1080 x 1920 com os cortes, o enquadramento, as sobreposições e a trilha.
-3. As mídias vão aparecer como "offline" na primeira vez. Clique com o botão direito numa delas >
-   "Vincular mídia" (Link Media) e aponte para esta pasta. Com "Vincular outras automaticamente"
-   marcado, o Premiere encontra o resto sozinho.${includeSource ? "" : `
-   O vídeo original não está no pacote: aponte para o seu arquivo "${S.name}".`}
-${caps ? `4. Legendas: importe "legendas.srt" e arraste para a timeline (vira uma faixa de legendas editável).
-` : ""}
-O que vem pronto: cortes e ordem, escala e posição de cada corte, fundo desfocado do modo Fit,
-mídias com posição, opacidade e fades, letterings (vídeos .mov com transparência), trilha com volume e fades.
-O que ajustar no Premiere: animação das legendas (o SRT leva só o texto e o tempo), escurecimento do fundo do modo Fit.
-Gerado pelo Gerador de Cortes.
-`;
-  const all = [
-    { name: `${safeName(name)}.xml`, blob: new Blob([xml], { type: "application/xml" }) },
-    { name: "LEIA-ME.txt", blob: new Blob([readme], { type: "text/plain" }) },
-    ...(caps ? [{ name: "legendas.srt", blob: new Blob([buildSrt(p)], { type: "text/plain" }) }] : []),
-    ...pkgFiles,
-  ];
-  onProgress(0.9, "Packing…");
-  const zip = await buildZip(all, f => onProgress(0.9 + f * 0.1, "Packing…"));
-  onProgress(1, "Ready.");
-  return { zip, xml, files: all.map(f => f.name) };
+  const xmlName = `${safeName(name)}.xml`;
+  return { xmlName, files: [{ name: xmlName, blob: new Blob([xml], { type: "application/xml" }) }, ...pkgFiles] };
 }
