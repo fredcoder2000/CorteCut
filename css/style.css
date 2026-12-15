@@ -31,6 +31,7 @@ body{padding-left:calc(clamp(12px,2.2vw,28px) + 64px)}
 header.top{position:sticky;top:0;z-index:20;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:16px;max-width:1640px;margin:0 auto 16px;padding:14px 0;background:linear-gradient(var(--bg) 72%,transparent)}
 .brand{display:flex;align-items:center;gap:10px;min-width:0}
 .brand h1{white-space:nowrap;flex:none}
+.brand h1.logo{margin:0;line-height:0}.brand h1.logo img{height:32px;width:auto;display:block}
 .mark{flex:none;width:28px;height:28px;border-radius:9px;background:conic-gradient(from 200deg,var(--green),var(--blue),var(--lilac),var(--pink),var(--orange),var(--green));box-shadow:0 0 24px rgba(10,228,72,.35)}
 .slash{color:var(--dim);font-size:22px;font-weight:300}
 input.projname{flex:1;min-width:120px;border:1px solid transparent;background:transparent;font:600 15px var(--font);color:var(--muted);padding:7px 10px;border-radius:10px;width:min(100%,340px)}
@@ -48,7 +49,7 @@ input.projname:hover{border-color:var(--line2)} input.projname:focus{border-colo
 .shine:disabled{background:var(--s3);color:var(--muted);box-shadow:none}.shine:disabled::after{display:none}
 @keyframes sweep{0%,55%{left:-60%}100%{left:130%}}
 @media (max-width:980px){header.top{grid-template-columns:minmax(0,1fr) auto}.tabs{grid-column:1/-1;grid-row:2;justify-self:start}}
-@media (max-width:560px){header.top{position:static}.brand h1{display:none}}
+@media (max-width:560px){header.top{position:static}.brand h1.logo img{height:24px}}
 
 /* ícones da esquerda (projeto) */
 .rail{position:fixed;left:clamp(8px,1.2vw,16px);top:50%;transform:translateY(-50%);max-height:calc(100vh - 24px);z-index:30;display:flex;flex-direction:column;gap:8px;padding:10px 8px;border:1px solid var(--line2);border-radius:24px;
@@ -179,6 +180,8 @@ input[type=range]{accent-color:var(--green);width:100%}
 .dkmedia{display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 560px);min-height:42px;overflow-y:auto;scrollbar-width:none;padding:1px}
 .dkmedia::-webkit-scrollbar{display:none}
 .dkmedia .dk .tip{display:none}
+
+@media (max-width:760px){.rail .dock,.rail .dkmedia{flex-direction:row}.rail .dkmedia{max-height:none;overflow:visible}.rail .dk.sep{width:1px;height:26px}}
 
 /* painel de propriedades */
 .insp{padding:18px;display:flex;flex-direction:column;gap:14px;max-height:calc(clamp(300px,calc(100vh - 560px),640px) + 150px);overflow:auto;scrollbar-width:thin}

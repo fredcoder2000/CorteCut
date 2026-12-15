@@ -1,4 +1,4 @@
-# Gerador de Cortes
+# CorteCut (Gerador de Cortes)
 
 Transforma um vídeo longo num reels 9:16 a partir de uma lista de cortes, com edição não destrutiva, lettering, mídias sobrepostas e trilha. Tudo roda no navegador: o vídeo não sai do computador.
 
