@@ -46,8 +46,9 @@ export async function loadAllFonts(p){
 }
 
 /* ---------- desenho do vídeo principal ---------- */
-const blurC = document.createElement("canvas"); blurC.width = 54; blurC.height = 96;
-const blurX = blurC.getContext("2d");
+// fundo do modo "fit": o vídeo é reduzido em duas etapas e ampliado de volta, o que desfoca (rápido e funciona em todo navegador)
+const bgA = document.createElement("canvas"), bgAx = bgA.getContext("2d");
+const bgB = document.createElement("canvas"), bgBx = bgB.getContext("2d");
 function cover(sw, sh){ return Math.max(W / sw, H / sh); }
 
 /* Enquadramento de um corte: modo "fill" (preenche e corta as laterais) ou "fit" (vídeo inteiro com fundo desfocado).
@@ -57,16 +58,39 @@ export function sourceRect(fr, sw, sh){
   const dw = sw * sc, dh = sh * sc;
   return { x: (W - dw) * fr.x, y: (H - dh) * fr.y, w: dw, h: dh };
 }
+/* Fundo do modo "fit": bg = "blur" (o próprio vídeo desfocado) ou "solid" (cor sólida, preto por padrão).
+   blur = intensidade 0–100 (0 = sem desfoque); dim = escurecimento 0–1 por cima do fundo. */
+export const FIT_DEFAULTS = { bg: "blur", blur: 35, dim: 0.28, bgColor: "#000000" };
+function drawFitBackground(ctx, el, sw, sh, fr){
+  const o = { ...FIT_DEFAULTS, ...fr };
+  ctx.save();
+  if (o.bg === "solid"){ ctx.fillStyle = o.bgColor; ctx.fillRect(0, 0, W, H); }
+  else {
+    const sc = cover(sw, sh) * 1.15, dw = sw * sc, dh = sh * sc;
+    if (o.blur <= 0) ctx.drawImage(el, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    else {
+      const d = 1 + o.blur * 0.8;                                   // fator de redução: 1 (nítido) a 81 (bem desfocado)
+      const aw = Math.max(2, Math.round(W / Math.min(d, 4))), ah = Math.max(2, Math.round(H / Math.min(d, 4)));
+      if (bgA.width !== aw || bgA.height !== ah){ bgA.width = aw; bgA.height = ah; }
+      bgAx.imageSmoothingQuality = "high";
+      bgAx.drawImage(el, (aw - dw * aw / W) / 2, (ah - dh * ah / H) / 2, dw * aw / W, dh * ah / H);
+      let src = bgA;
+      if (d > 4){
+        const bw = Math.max(2, Math.round(W / d)), bh = Math.max(2, Math.round(H / d));
+        if (bgB.width !== bw || bgB.height !== bh){ bgB.width = bw; bgB.height = bh; }
+        bgBx.imageSmoothingQuality = "high"; bgBx.drawImage(bgA, 0, 0, bw, bh); src = bgB;
+      }
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(src, 0, 0, W, H);
+    }
+  }
+  if (o.dim > 0){ ctx.fillStyle = `rgba(0,0,0,${o.dim})`; ctx.fillRect(0, 0, W, H); }
+  ctx.restore();
+}
 function drawMain(ctx, el, fr){
   const sw = el.videoWidth || el.naturalWidth, sh = el.videoHeight || el.naturalHeight;
   if (!sw || !sh) return;
-  if (fr.mode === "fit"){
-    // fundo: o próprio vídeo ampliado a partir de um quadro minúsculo fica naturalmente desfocado
-    const sc = cover(sw, sh) * 1.15, dw = sw * sc, dh = sh * sc;
-    blurX.drawImage(el, (blurC.width - dw / 20) / 2, (blurC.height - dh / 20) / 2, dw / 20, dh / 20);
-    ctx.save(); ctx.imageSmoothingQuality = "high"; ctx.drawImage(blurC, 0, 0, W, H);
-    ctx.fillStyle = "rgba(0,0,0,.28)"; ctx.fillRect(0, 0, W, H); ctx.restore();
-  }
+  if (fr.mode === "fit") drawFitBackground(ctx, el, sw, sh, fr);
   const r = sourceRect(fr, sw, sh);
   ctx.drawImage(el, r.x, r.y, r.w, r.h);
 }

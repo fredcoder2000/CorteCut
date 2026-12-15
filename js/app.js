@@ -3,7 +3,7 @@
    (cortes, sobreposições, trilha); o preview toca essas instruções e a exportação as renderiza. */
 
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
-import { W, H, MIN_CLIP, clipStarts, totalDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont } from "./compose.js";
+import { FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
 import { decodeFile, computePeaks, drawPeaks } from "./audio.js";
 import { Player } from "./player.js";
@@ -987,6 +987,7 @@ function fillInspector(){
   });
   insp.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(objFor("frame")?.mode === b.dataset.mode)));
   insp.querySelectorAll("[data-capstyle]").forEach(b => b.setAttribute("aria-pressed", String(P.capStyle.style === b.dataset.capstyle)));
+  insp.querySelectorAll("[data-fitbg]").forEach(b => b.setAttribute("aria-pressed", String((objFor("frame")?.bg ?? FIT_DEFAULTS.bg) === b.dataset.fitbg)));
   insp.querySelectorAll("[data-capanim]").forEach(b => b.setAttribute("aria-pressed", String((P.capStyle.anim || "pop") === b.dataset.capanim)));
   insp.querySelectorAll("[data-fit]").forEach(b => b.setAttribute("aria-pressed", String(selObj()?.fit === b.dataset.fit)));
   insp.querySelectorAll("[data-brand]").forEach(b => b.setAttribute("aria-pressed", String(selObj()?.L?.brand === b.dataset.brand)));
@@ -1039,6 +1040,7 @@ function renderInspector(){
       </div>`;
   } else if (sel.type === "clip"){
     const i = P.clips.indexOf(o) + 1;
+    if (o.frame.mode === "fit") for (const k in FIT_DEFAULTS) if (o.frame[k] == null) o.frame[k] = FIT_DEFAULTS[k];
     html = `<h3><i style="background:var(--clip-2)"></i>Clip ${i}</h3>
       ${o.label ? `<p class="quote">${esc(o.label)}</p>` : ""}
       <div class="fields">
@@ -1047,7 +1049,12 @@ function renderInspector(){
         <div class="f"><span>Duration</span><b data-dur></b></div>
       </div>
       <div class="sec"><b>Transform 9:16</b>
-        <div class="row"><button class="seg" data-mode="fill">Fill</button><button class="seg" data-mode="fit">Fit + blurred background</button></div>
+        <div class="row"><button class="seg" data-mode="fill">Fill</button><button class="seg" data-mode="fit">Fit + background</button></div>
+        ${o.frame.mode === "fit" ? `<div class="fitbg">
+          <div class="row"><span class="small muted">Background</span><button class="seg" data-fitbg="blur">Blur</button><button class="seg" data-fitbg="solid">Solid</button></div>
+          ${(o.frame.bg ?? FIT_DEFAULTS.bg) === "blur" ? range("blur", "Blur", 0, 100, 1, "frame") : `<div class="f"><label>Color</label><input type="color" data-obj="frame" data-k="bgColor" data-t="text"></div>`}
+          ${range("dim", "Darken", 0, 1, 0.01, "frame", "%")}
+        </div>` : ""}
         ${range("zoom", "Scale", 0.5, 4, 0.01, "frame", "x")}
         ${range("x", "Position X", 0, 1, 0.001, "frame", "%")}
         ${range("y", "Position Y", 0, 1, 0.001, "frame", "%")}
@@ -1137,8 +1144,11 @@ function lChanged(){ commit(); renderTimeline(); player.invalidate(); fillInspec
 function bindExtras(o){
   const on = (id, fn) => { const el = $(id); if (el) el.addEventListener("click", fn); };
   insp.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => {
-    const f = selObj().frame; f.mode = b.dataset.mode; f.zoom = 1; f.x = f.mode === "fit" ? 0.5 : f.x; f.y = 0.5; commit(); fillInspector(); player.invalidate();
+    const f = selObj().frame; f.mode = b.dataset.mode; f.zoom = 1; f.x = f.mode === "fit" ? 0.5 : f.x; f.y = 0.5;
+    if (f.mode === "fit") for (const k in FIT_DEFAULTS) if (f[k] == null) f[k] = FIT_DEFAULTS[k];
+    commit(); renderInspector(); player.invalidate();
   }));
+  insp.querySelectorAll("[data-fitbg]").forEach(b => b.addEventListener("click", () => { const f = selObj().frame; for (const k in FIT_DEFAULTS) if (f[k] == null) f[k] = FIT_DEFAULTS[k]; f.bg = b.dataset.fitbg; commit(); renderInspector(); player.invalidate(); }));
   on("centerOne", () => { Object.assign(selObj().frame, { x: 0.5, y: 0.5, zoom: 1 }); commit(); fillInspector(); player.invalidate(); });
   on("frameAll", () => { const f = selObj().frame; for (const c of P.clips) c.frame = { ...f }; commit(); player.invalidate(); toast("Transform applied to all clips.", "ok"); });
   on("faceOne", async () => {
