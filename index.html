@@ -22,6 +22,7 @@
     <button class="step" data-step="1" aria-current="step"><b>1</b> Vídeo e cortes</button>
     <button class="step" data-step="2" disabled><b>2</b> Edit</button>
     <button class="step" data-step="3" disabled><b>3</b> Exportar</button>
+    <button class="step" data-step="4" hidden><b>▭</b> Rodapé</button>
   </nav>
   <!-- PROJETO: nome, abrir (.zip/.json) e salvar (pacote .zip com tudo) -->
   <div class="proj">
@@ -114,6 +115,7 @@
       <button id="addMedia">+ Media</button>
       <button id="addMusic">+ Music</button>
       <button id="addCaption">+ Caption</button>
+      <button id="addFooter">+ Footer</button>
       <span id="capStatus" class="capstatus" hidden></span>
       <input id="fileMedia" type="file" accept="image/*,video/*" multiple hidden>
       <input id="fileMusic" type="file" accept="audio/*,video/*" hidden>
@@ -146,6 +148,16 @@
     </div></details>
 </main>
 
+<!-- ============ ABA DO RODAPÉ: o Gerador de Rodapé dentro do app ============ -->
+<main id="step4" class="view s4" hidden>
+  <div class="footbar">
+    <button id="footBack" class="ghost">← Voltar para a edição</button>
+    <p class="hint">Monte o rodapé e clique em <b>Adicionar ao vídeo</b>. Ele entra na timeline por cima do vídeo, durante o reels inteiro.</p>
+    <button id="footAdd" class="primary">Adicionar ao vídeo</button>
+  </div>
+  <iframe id="footFrame" class="footframe" title="Gerador de rodapé"></iframe>
+</main>
+
 <!-- ============ ETAPA 3: exportação ============ -->
 <main id="step3" class="view s3" hidden>
   <section class="card exp">
@@ -159,6 +171,14 @@
     <div class="row"><button id="doExport" class="primary">Exportar MP4</button><button id="cancelExport" hidden>Cancelar</button></div>
     <div class="bar"><i id="expProg"></i></div>
     <div id="expStatus" class="status" role="status" aria-live="polite"></div>
+    <div class="prem">
+      <h2>Premiere Pro</h2>
+      <p class="hint">Pacote .zip para continuar a edição no Premiere: a sequência 1080 × 1920 (XML) com cortes, enquadramento, mídias e trilha, os letterings em vídeo com transparência e as legendas em .srt.</p>
+      <label class="check"><input id="prSrc" type="checkbox"> Incluir o vídeo original <span id="prSrcSize" class="muted small"></span></label>
+      <div class="row"><button id="doPremiere">Exportar para o Premiere</button></div>
+      <div class="bar"><i id="prProg"></i></div>
+      <div id="prStatus" class="status" role="status" aria-live="polite"></div>
+    </div>
     <div id="expResult" class="result" hidden>
       <video id="resultVideo" controls playsinline></video>
       <a id="download" class="btn primary" download>Baixar MP4</a>

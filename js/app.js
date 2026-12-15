@@ -12,6 +12,7 @@ import { findFaces, panForFace } from "./reframe.js";
 import { log } from "./debug.js";
 import { transcribeRanges, groupWords, getTranscripts, putTranscripts } from "./captions.js";
 import { FORMAT, VERSION, buildZip, readZip, safeName } from "./project.js";
+import { exportPremiere } from "./premiere.js";
 
 /* ================= estado ================= */
 const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capStyle: { ...CAP_DEFAULTS } };
@@ -35,7 +36,7 @@ function setStatus(el, msg, cls = ""){ el.textContent = msg; el.className = "sta
 /* ================= etapas ================= */
 function goStep(n){
   document.querySelectorAll(".step").forEach(b => { if (+b.dataset.step === n) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current"); });
-  [1, 2, 3].forEach(i => $("step" + i).hidden = i !== n);
+  [1, 2, 3, 4].forEach(i => $("step" + i).hidden = i !== n);
   if (n !== 2) player.pause();
   if (n === 2){ requestAnimationFrame(() => { renderTimeline(); player.invalidate(); }); }
   if (n === 3) renderSummary();
@@ -347,7 +348,8 @@ const dock = $("dock");
 function renderDock(){
   const items = [`<button class="dk add" data-act="media" title="Import media"><span class="ic">+</span><span class="tip">Import media</span></button>`,
     `<div class="dk" draggable="true" data-lettering="1" title="Lettering"><span class="ic let">Aa</span><span class="tip">Lettering</span></div>`,
-    `<div class="dk" draggable="true" data-caption="1" title="Caption"><span class="ic cap">CC</span><span class="tip">Caption</span></div>`];
+    `<div class="dk" draggable="true" data-caption="1" title="Caption"><span class="ic cap">CC</span><span class="tip">Caption</span></div>`,
+    `<button class="dk" data-act="footer" title="Footer"><span class="ic foot">▭</span><span class="tip">Footer (opens the footer generator)</span></button>`];
   for (const m of media.values()){
     const ic = m.thumb ? `<img src="${m.thumb}" alt="">` : `<span class="ic mus">♪</span>`;
     items.push(`<div class="dk" draggable="true" data-media="${m.id}">${ic}<span class="tip"></span></div>`);
@@ -379,7 +381,7 @@ dock.addEventListener("dragstart", e => {
   e.dataTransfer.setData(type, c.dataset.media || "1"); e.dataTransfer.effectAllowed = "copy";
   dockPt = null; magnify();
 });
-dock.addEventListener("click", e => { if (e.target.closest('[data-act="media"]')) $("fileMedia").click(); });
+dock.addEventListener("click", e => { if (e.target.closest('[data-act="media"]')) $("fileMedia").click(); if (e.target.closest('[data-act="footer"]')) openFooter(); });
 dock.addEventListener("dblclick", e => {
   const c = e.target.closest(".dk"); if (!c || c.dataset.act) return;
   if (c.dataset.lettering) addLettering(player.T); else if (c.dataset.caption) addCaption(player.T); else placeMedia(media.get(c.dataset.media), player.T);
@@ -477,6 +479,47 @@ function captionsFromLabels(){
   toast(n ? `${n} captions created from the quoted lines. Check their timing.` : "No clip description has a quoted line.", n ? "ok" : "warn");
 }
 $("addCaption").addEventListener("click", () => addCaption(player.T));
+
+/* ---------- Rodapé: o Gerador de Rodapé abre numa aba própria; "Adicionar ao vídeo" traz o PNG para a timeline ---------- */
+let footerTarget = null;          // id da sobreposição de rodapé sendo editada (null = novo)
+async function footerUrl(){
+  // no GitHub Pages usa o gerador publicado (mesmo site, logos sempre atualizados); senão, a cópia em rodape/
+  if (!IN_ARTIFACT && /github\.io$/.test(location.hostname)){
+    try { const r = await fetch("../GeradorRodapeTribe/logos/logos.json", { cache: "no-cache" }); if (r.ok) return "../GeradorRodapeTribe/"; } catch (e) {}
+  }
+  return "rodape/index.html";
+}
+async function openFooter(targetId = null){
+  footerTarget = targetId;
+  const f = $("footFrame");
+  if (!f.getAttribute("src")){ const u = await footerUrl(); f.src = u; log("info", `gerador de rodapé: ${u}`); }
+  document.querySelector('.step[data-step="4"]').hidden = false;
+  goStep(4);
+}
+$("addFooter").addEventListener("click", () => openFooter());
+$("footBack").addEventListener("click", () => goStep(2));
+$("footAdd").addEventListener("click", async () => {
+  const w = $("footFrame").contentWindow;
+  if (!w || typeof w.exportCanvas !== "function"){ toast("O gerador de rodapé ainda está carregando.", "warn"); return; }
+  let c;
+  try { if (typeof w.readyToExport === "function") await w.readyToExport(); c = w.exportCanvas(); } catch (e){ c = null; }
+  if (!c || !c.width || !c.height){ toast("Coloque pelo menos um logo no rodapé.", "warn"); return; }
+  const blob = await new Promise(r => c.toBlob(r, "image/png"));
+  let nm = "rodapé"; try { nm = w.downloadName() || nm; } catch (e) {}
+  const m = await addMediaFile(new File([blob], nm + ".png", { type: "image/png" }));
+  if (!m) return;
+  const old = footerTarget && P.overlays.find(o => o.id === footerTarget);
+  if (old){ old.mediaId = m.id; old.cy = Math.round(Math.min(old.cy, H - 40 - old.w * m.h / m.w / 2)); }
+  else {
+    const total = totalDuration(P), w0 = Math.round(Math.min(W * 0.9, m.w)), h0 = w0 * m.h / m.w;
+    const o = { id: uid(), kind: "image", footer: true, mediaId: m.id, start: 0, dur: r3(total), in: 0, track: freeTrack(0, total), fit: "free",
+      cx: W / 2, cy: Math.round(H - 150 - h0 / 2), w: w0, opacity: 1, fadeIn: 0, fadeOut: 0 };
+    P.overlays.push(o); footerTarget = o.id;
+  }
+  normalize(); commit(); goStep(2);
+  select({ type: "ov", id: footerTarget }); renderTimeline(); player.seek(Math.min(player.T, totalDuration(P) - 0.01));
+  log("ok", `rodapé adicionado: ${m.w}×${m.h}`); toast("Rodapé adicionado ao vídeo.", "ok");
+});
 
 /* Legendas automáticas: transcreve a fala de cada corte (no navegador) e substitui as legendas automáticas.
    Legendas escritas à mão são mantidas. */
@@ -1137,10 +1180,11 @@ function renderInspector(){
       </div>`;
   } else if (sel.type === "ov"){
     const m = media.get(o.mediaId);
-    html = `<h3><i style="background:var(--med)"></i>${o.kind === "video" ? "Video" : "Image"} overlay</h3>
+    html = `<h3><i style="background:var(--med)"></i>${o.footer ? "Footer" : o.kind === "video" ? "Video overlay" : "Image overlay"}</h3>
       <p class="hint" style="margin:0">${esc(m?.name || "")}</p>
       <div class="fields">${timeIn("start", "Start")}${timeIn("dur", "Duration")}${o.kind === "video" ? timeIn("in", "Source in") : ""}</div>
       <div class="sec"><b>Transform</b>
+        ${o.footer ? `<div class="row"><button class="seg" id="editFooter">Edit footer in generator</button></div>` : ""}
         <div class="row"><button class="seg" data-fit="cover">Full screen</button><button class="seg" data-fit="free">Free</button><button class="seg" id="centerOv">Center</button></div>
         ${o.fit === "free" ? range("w", "Width (px)", 60, 2400, 1) : ""}
         ${range("opacity", "Opacity", 0, 1, 0.01, "item", "%")}
@@ -1192,6 +1236,7 @@ function bindExtras(o){
   on("centerOv", () => { const x = selObj(); x.cx = W / 2; x.cy = H / 2; commit(); player.invalidate(); });
   on("musicFit", () => { const m = P.music, len = media.get(m.mediaId)?.duration || 3600; m.dur = r3(Math.min(totalDuration(P) - m.start, len - m.in)); normalize(); commit(); renderTimeline(); fillInspector(); });
   on("musicSwap", () => $("fileMusic").click());
+  on("editFooter", () => openFooter(selObj()?.id));
   on("capFromLabels", captionsFromLabels);
   on("capAuto", runAutoCaptions);
   insp.querySelectorAll("[data-capanim]").forEach(b => b.addEventListener("click", () => { P.capStyle.anim = b.dataset.capanim; commit(); fillInspector(); const c = selObj(); if (c?.kind === "caption") player.seek(c.start + 0.001); setTimeout(() => player.play(), 30); setTimeout(() => player.pause(), 1300); }));
@@ -1238,8 +1283,10 @@ function renderSummary(){
     + `<div class="li"><b>Total</b><span>${fmtTime(totalDuration(P), 1)}</span></div>`
     + `<div class="li"><b>Sobreposições</b><span>${P.overlays.filter(o => o.kind === "lettering").length} lettering(s), ${P.overlays.filter(o => o.kind === "image" || o.kind === "video").length} mídia(s), ${P.overlays.filter(o => o.kind === "caption").length} legenda(s)</span></div>`
     + `<div class="li"><b>Trilha</b><span>${P.music ? esc(media.get(P.music.mediaId)?.name || "") : "nenhuma"}</span></div>`;
+  if (P.source){ const sz = P.source.file.size; $("prSrcSize").textContent = `(${(sz / 1e6).toFixed(sz > 1e8 ? 0 : 1)} MB)`; if (!$("prSrc").dataset.touched) $("prSrc").checked = sz < 300e6; }
   if (!exportSupported()) setStatus($("expStatus"), "Este navegador não exporta vídeo. Use o Chrome ou o Edge atualizados no computador.", "err");
 }
+$("prSrc").addEventListener("change", () => { $("prSrc").dataset.touched = "1"; });
 $("doExport").addEventListener("click", async () => {
   if (!exportSupported()){ setStatus($("expStatus"), "Este navegador não exporta vídeo. Use o Chrome ou o Edge atualizados.", "err"); return; }
   player.pause();
@@ -1270,6 +1317,25 @@ $("doExport").addEventListener("click", async () => {
   } finally { $("doExport").disabled = false; $("cancelExport").hidden = true; abortCtl = null; }
 });
 $("cancelExport").addEventListener("click", () => abortCtl?.abort());
+
+/* Exportar para o Premiere: pacote .zip com XML + letterings em .mov + legendas .srt + mídias */
+$("doPremiere").addEventListener("click", async () => {
+  player.pause();
+  const btn = $("doPremiere"); btn.disabled = true;
+  const prog = (f, txt) => { $("prProg").style.width = (f * 100).toFixed(1) + "%"; if (txt) setStatus($("prStatus"), txt); };
+  try {
+    const name = $("projName").value.trim() || baseName();
+    const t0 = performance.now();
+    const { zip, files } = await exportPremiere(P, media, { fps: +$("expFps").value, includeSource: $("prSrc").checked, name, onProgress: prog });
+    const fname = `${safeName(name)} - Premiere.zip`;
+    log("ok", `pacote do Premiere: ${(zip.size / 1e6).toFixed(1)} MB em ${((performance.now() - t0) / 1000).toFixed(1)}s`, files);
+    setStatus($("prStatus"), `Pronto: ${fname} (${(zip.size / 1e6).toFixed(1)} MB). Descompacte e, no Premiere, use Arquivo › Importar no .xml (instruções no LEIA-ME).`, "ok");
+    await deliverFile(zip, fname);
+  } catch (err){
+    log("erro", "exportar para o Premiere:", err);
+    setStatus($("prStatus"), err?.code === "declined" ? "Download cancelado." : "Erro: " + (err.message || err), err?.code === "declined" ? "warn" : "err");
+  } finally { btn.disabled = false; }
+});
 /* Dentro de um artefato do Claude o navegador não deixa baixar direto: o arquivo passa pelo recurso "downloads". */
 let lastExport = null;
 $("download").addEventListener("click", async e => {

@@ -119,7 +119,7 @@ export function letteringBox(o){
   const cx = b.x + b.w / 2 + (o.dx || 0), cy = b.y + b.h / 2 + (o.dy || 0);
   return { x: cx - b.w * s / 2, y: cy - b.h * s / 2, w: b.w * s, h: b.h * s };
 }
-function drawLettering(ctx, o, T){
+export function drawLettering(ctx, o, T){
   const e = letteringFor(o), L = e.L, b = L.box, s = o.s || 1;
   e.eng.S.dur = o.dur;                       // a animação de saída acontece no fim do item
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2;

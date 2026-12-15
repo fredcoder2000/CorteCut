@@ -29,12 +29,15 @@ Transforma um vídeo longo num reels 9:16 a partir de uma lista de cortes, com e
 - **Snap:** botão "Snap" na barra ou tecla S.
 - **Atalhos do Premiere Pro:** Espaço · J/K/L (repita para acelerar) · V seleção · C navalha · S snap · Ctrl/Cmd+K dividir (com Shift: todas as faixas) · Q/W aparar até o cursor · ↑/↓ pontos de edição · ←/→ quadro (Shift = 5) · Home/End · = e - zoom · \ ajustar · Delete / Shift+Delete (fecha o espaço) · Ctrl/Cmd+C, X, V · Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z.
 
+- **Rodapé:** **+ Footer** (ou o ícone ▭ no dock) abre a aba "Rodapé" com o Gerador de Rodapé. Monte o rodapé e clique em **Adicionar ao vídeo**: o PNG entra na timeline durante o reels inteiro, na parte de baixo. Para mudar depois, selecione o rodapé e use **Edit footer in generator**. No GitHub Pages a aba usa o gerador publicado (`/GeradorRodapeTribe/`), então logos novos aparecem na hora. Fora dele (no artefato, por exemplo), usa a cópia em `rodape/`.
+
 **Projetos**
 - **Salvar projeto** (no topo) gera um pacote `.zip` com a edição inteira: cortes, letterings, legendas, mídias, trilha e as transcrições já feitas. O vídeo original é opcional, já que costuma ser grande.
 - **Abrir projeto** (ou soltar o `.zip` na área do vídeo) restaura tudo. Se o vídeo original não estiver no pacote, o app pede para escolher o vídeo de novo.
 
 **3. Exportar**
 - Gera um MP4 (H.264) em 1080×1920 ou 720×1280, com o áudio dos cortes mixado com a trilha.
+- **Exportar para o Premiere** gera um `.zip` com a sequência 1080×1920 em XML (Final Cut Pro 7, que o Premiere importa) com cortes, enquadramento, mídias, opacidade, fades e trilha. Vão junto os letterings renderizados em `.mov` com transparência, as legendas em `legendas.srt` e um `LEIA-ME.txt`. No Premiere, use Arquivo › Importar no `.xml` e "Vincular mídia" apontando para a pasta descompactada.
 - Use o **Chrome ou o Edge no computador**. No Windows e no Mac o áudio sai em AAC. Em navegadores sem AAC, sai em Opus.
 
 ## Publicar no GitHub Pages
@@ -54,6 +57,8 @@ Não tem build nem dependências para instalar.
 | `js/audio.js` | Forma de onda e mixagem (cortes + trilha com fades) |
 | `js/lettering-engine.js` | Motor de layout e animação copiado do Gerador de Lettering |
 | `js/reframe.js` | Detecção de rosto (MediaPipe) para o enquadramento automático |
+| `js/premiere.js` + `js/mov.js` | Exportação para o Premiere (FCP7 XML, letterings em QuickTime Animation com alfa, SRT) |
+| `rodape/` | Cópia do [Gerador de Rodapé](https://github.com/rafaelrriva/GeradorRodapeTribe), usada quando o gerador publicado não está acessível. Para atualizar, copie de novo os arquivos de lá |
 | `js/project.js` | Salvar e abrir projetos (pacote .zip sem compressão, lido direto do arquivo) |
 | `js/captions.js` + `js/transcribe-worker.js` | Legendas automáticas: transcrição com Whisper (Transformers.js) num Worker, cache e agrupamento das palavras |
 

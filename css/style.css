@@ -224,3 +224,10 @@ input[type=range]{accent-color:var(--green);width:100%}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:80;background:var(--fg);color:#0e100f;border-radius:999px;padding:11px 18px;font-size:13.5px;font-weight:600;box-shadow:0 12px 40px rgba(0,0,0,.5);max-width:min(92vw,640px);text-align:center}
 .toast[data-kind="warn"]{background:var(--orange)}
 .toast[data-kind="ok"]{background:var(--green)}
+
+/* ---------- aba do rodapé e exportação para o Premiere ---------- */
+.footbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.footbar .hint{flex:1;min-width:220px}
+.footframe{width:100%;height:calc(100vh - 170px);min-height:560px;border:1px solid var(--line);border-radius:var(--r);background:#fff}
+.prem{display:flex;flex-direction:column;gap:12px;padding-top:18px;margin-top:6px;border-top:1px solid var(--line)}
+.dk:has(.foot){background:#fff}.dk .ic.foot{color:#563f99;font-size:calc(12px * var(--s))}
