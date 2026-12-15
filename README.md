@@ -18,7 +18,7 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
   ```
 - **Speakers:** busque no banco de letterings quem aparece no vídeo (por exemplo, Dr. Remo). O lettering de cada um entra sozinho no começo dos cortes em que ele fala. Com mais de um speaker, cada corte ganha um seletor para dizer quem fala nele.
 - **Legendas automáticas** (animação Pop): a fala de cada corte é transcrita logo depois da importação, no navegador (Whisper; na primeira vez baixa 80 a 250 MB) ou pela Groq (veja abaixo). As transcrições ficam guardadas, então remontar ou aparar não transcreve de novo.
-- **Enquadrar no rosto:** cada corte é reenquadrado centralizando o rosto (detector de ~15 MB, baixado na primeira vez).
+- **Enquadrar no rosto:** o app acha o rosto de quem fala em cada corte (detector de ~15 MB, baixado na primeira vez). No **Square** o vídeo centraliza e aproxima no rosto (até 1,8×, com o rosto ocupando uns 30% da altura e os olhos um pouco acima do meio); no **Reels** centraliza sem aproximar; o **Wide** continua mostrando o vídeo inteiro. Funciona com vídeos horizontais e verticais, e o botão **Reframe on face** refaz um corte.
 - **Importar para a timeline** fecha a janela e monta tudo. Para mudar a lista depois, use o ícone de vídeo e cortes, à esquerda.
 
 **2. Edit** (os termos da edição ficam em inglês, como no Premiere)

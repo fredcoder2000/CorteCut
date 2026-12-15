@@ -9,7 +9,7 @@ import { decodeFile, computePeaks, drawPeaks } from "./audio.js";
 import { openMainAudio, fillPeaks } from "./mainaudio.js";
 import { Player } from "./player.js";
 import { exportMp4, exportSupported } from "./export.js";
-import { findFaces, panForFace } from "./reframe.js";
+import { findFaces, frameForFace } from "./reframe.js";
 import { log } from "./debug.js";
 import { transcribeRanges, groupWords, getTranscripts, putTranscripts, isGroq, getGroqKey, setGroqKey, testGroqKey } from "./captions.js";
 import { FORMAT, VERSION, buildZip, readZip, safeName } from "./project.js";
@@ -233,15 +233,14 @@ async function build(){
   importBusy = true;
   log("info", `montando timeline com ${P.clips.length} corte(s)`);
   srcVideo.pause();
-  const sourceIsWide = S.w / S.h > 9 / 16 + 0.01;      // vai precisar cortar as laterais em pelo menos um formato
-  if ($("autoFace").checked && sourceIsWide){
+  if ($("autoFace").checked){                            // qualquer proporção: algum formato sempre corta o original
     $("build").disabled = true;
     setStatus($("s1Status"), "Procurando o rosto em cada corte… (na primeira vez baixa o detector, ~15 MB)");
     try {
       const xs = await findFaces(S.url, P.clips, (d, t) => setStatus($("s1Status"), `Procurando o rosto em cada corte… ${Math.round(d / t * 100)}%`));
       log("info", "rostos (centro x por corte):", xs);
       let found = 0;
-      xs.forEach((fx, i) => { if (fx != null){ P.clips[i].faceX = r3(fx); applyFace(P.clips[i]); found++; } });
+      xs.forEach((fc, i) => { if (fc){ setFace(P.clips[i], fc); applyFace(P.clips[i]); found++; } });
       setStatus($("s1Status"), `Rosto encontrado em ${found} de ${P.clips.length} cortes. Os outros ficaram centralizados.`, "ok");
     } catch (err){
       console.warn(err);
@@ -265,10 +264,17 @@ async function build(){
   if ($("autoCap").checked) runAutoCaptions();
 }
 $("build").addEventListener("click", () => build());
-/* enquadra o corte no rosto em todos os formatos (onde há sobra nas laterais) */
+function setFace(c, fc){ c.face = { x: r3(fc.x), y: r3(fc.y), h: r3(fc.h) }; c.faceX = c.face.x; }
+/* enquadra o corte no rosto em todos os formatos (onde o original é cortado) */
 function applyFace(c){
-  if (c.faceX == null || !P.source) return;
-  for (const fid of FORMAT_IDS){ useFormat(fid); const f = frameOf(c, fid); if (f.mode === "fill") f.x = r3(panForFace(c.faceX, P.source.w, P.source.h, W, H, f.zoom)); }
+  const face = c.face || (c.faceX != null ? { x: c.faceX, y: 0.4, h: 0 } : null);
+  if (!face || !P.source) return;
+  for (const fid of FORMAT_IDS){
+    useFormat(fid); const f = frameOf(c, fid); if (f.mode !== "fill") continue;
+    // Square: centraliza e aproxima no rosto · Reels e Wide: só centralizam (sem aproximar)
+    const r = frameForFace(face, P.source.w, P.source.h, W, H, fid === "square" ? 1 : f.zoom, fid === "square");
+    f.x = r3(r.x); f.y = r3(r.y); if (fid === "square") f.zoom = r.zoom;
+  }
   useFormat(fmt);
 }
 if (IN_ARTIFACT){
@@ -1713,8 +1719,8 @@ function bindExtras(o){
   on("frameAll", () => { const f = F(selObj()); for (const c of P.clips) c.frames[fmt] = { ...f }; commit(); player.invalidate(); toast(`Transform applied to all clips (${FORMATS[fmt].label}).`, "ok"); });
   on("faceOne", async () => {
     const c = selObj(), b = $("faceOne"); b.disabled = true; b.textContent = "Searching…";
-    try { const [fx] = await findFaces(P.source.url, [c]);
-      if (fx != null){ c.faceX = r3(fx); for (const fid of FORMAT_IDS) frameOf(c, fid).mode = "fill"; applyFace(c); commit(); fillInspector(); player.invalidate(); }
+    try { const [fc] = await findFaces(P.source.url, [c]);
+      if (fc){ setFace(c, fc); for (const fid of FORMAT_IDS) if (fid !== "wide") frameOf(c, fid).mode = "fill"; applyFace(c); commit(); fillInspector(); player.invalidate(); }
       else toast("No face found in this clip.", "warn");
     } catch (e){ toast("Could not load the face detector.", "warn"); }
     b.disabled = false; b.textContent = "Reframe on face";
