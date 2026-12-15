@@ -492,22 +492,17 @@ async function footerUrl(){
 async function openFooter(targetId = null){
   footerTarget = targetId;
   const f = $("footFrame");
-  if (!f.getAttribute("src")){ const u = await footerUrl(); f.src = u; log("info", `gerador de rodapé: ${u}`); }
+  if (IN_ARTIFACT){ f.hidden = true; $("footNote").hidden = false; $("footAdd").hidden = true; }
+  else if (!f.getAttribute("src")){ const u = await footerUrl(); f.src = u; log("info", `gerador de rodapé: ${u}`); }
   document.querySelector('.step[data-step="4"]').hidden = false;
   goStep(4);
 }
 $("addFooter").addEventListener("click", () => openFooter());
 $("footBack").addEventListener("click", () => goStep(2));
-$("footAdd").addEventListener("click", async () => {
-  const w = $("footFrame").contentWindow;
-  if (!w || typeof w.exportCanvas !== "function"){ toast("O gerador de rodapé ainda está carregando.", "warn"); return; }
-  let c;
-  try { if (typeof w.readyToExport === "function") await w.readyToExport(); c = w.exportCanvas(); } catch (e){ c = null; }
-  if (!c || !c.width || !c.height){ toast("Coloque pelo menos um logo no rodapé.", "warn"); return; }
-  const blob = await new Promise(r => c.toBlob(r, "image/png"));
-  let nm = "rodapé"; try { nm = w.downloadName() || nm; } catch (e) {}
-  const m = await addMediaFile(new File([blob], nm + ".png", { type: "image/png" }));
-  if (!m) return;
+$("footImport").addEventListener("click", () => $("fileFooter").click());
+$("fileFooter").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (f){ const m = await addMediaFile(f); if (m) placeFooter(m); } });
+/* coloca (ou troca) o PNG do rodapé na timeline */
+function placeFooter(m){
   const old = footerTarget && P.overlays.find(o => o.id === footerTarget);
   if (old){ old.mediaId = m.id; old.cy = Math.round(Math.min(old.cy, H - 40 - old.w * m.h / m.w / 2)); }
   else {
@@ -519,6 +514,17 @@ $("footAdd").addEventListener("click", async () => {
   normalize(); commit(); goStep(2);
   select({ type: "ov", id: footerTarget }); renderTimeline(); player.seek(Math.min(player.T, totalDuration(P) - 0.01));
   log("ok", `rodapé adicionado: ${m.w}×${m.h}`); toast("Rodapé adicionado ao vídeo.", "ok");
+}
+$("footAdd").addEventListener("click", async () => {
+  const w = $("footFrame").contentWindow;
+  if (!w || typeof w.exportCanvas !== "function"){ toast("O gerador de rodapé ainda está carregando.", "warn"); return; }
+  let c;
+  try { if (typeof w.readyToExport === "function") await w.readyToExport(); c = w.exportCanvas(); } catch (e){ c = null; }
+  if (!c || !c.width || !c.height){ toast("Coloque pelo menos um logo no rodapé.", "warn"); return; }
+  const blob = await new Promise(r => c.toBlob(r, "image/png"));
+  let nm = "rodapé"; try { nm = w.downloadName() || nm; } catch (e) {}
+  const m = await addMediaFile(new File([blob], nm + ".png", { type: "image/png" }));
+  if (m) placeFooter(m);
 });
 
 /* Legendas automáticas: transcreve a fala de cada corte (no navegador) e substitui as legendas automáticas.
