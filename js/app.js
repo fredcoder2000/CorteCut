@@ -3,7 +3,7 @@
    (cortes, sobreposições, trilha); o preview toca essas instruções e a exportação as renderiza. */
 
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
-import { captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont } from "./compose.js";
+import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
 import { decodeFile, computePeaks, drawPeaks } from "./audio.js";
 import { Player } from "./player.js";
@@ -18,7 +18,8 @@ import { exportPremiere } from "./premiere.js";
 const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capStyle: { ...CAP_DEFAULTS } };
 const media = new Map();          // id → { id, kind:"image"|"video"|"audio", name, file, url, el, w, h, duration, thumb, buf, peaks, bufPromise }
 let mainBufPromise = null, mainPeaks = null;
-let sel = null;                   // { type:"clip"|"ov"|"music", id }
+let sel = null;                   // item principal (o último clicado)
+let multi = [];                   // seleção múltipla: [{ type, id }] (Shift/Ctrl/Cmd+clique ou arrastar uma caixa no fundo da timeline)                   // { type:"clip"|"ov"|"music", id }
 let pps = 60;                     // pixels por segundo na timeline
 let built = false;
 let fmt = "reels";                // formato em edição no preview (os três são editados juntos)
@@ -45,13 +46,30 @@ function setStatus(el, msg, cls = ""){ el.textContent = msg; el.className = "sta
 
 /* ================= etapas ================= */
 function goStep(n){
-  document.querySelectorAll(".step").forEach(b => { if (+b.dataset.step === n) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current"); });
-  [1, 2, 3, 4].forEach(i => $("step" + i).hidden = i !== n);
+  const main = n === 4 || n === 5 ? 2 : n;                  // Rodapé e Lettering são abas dentro de "Edit"
+  document.querySelectorAll(".step").forEach(b => { if (+b.dataset.step === main) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current"); });
+  [1, 2, 3, 4, 5].forEach(i => $("step" + i).hidden = i !== n);
+  const sn = $("subnav"); sn.hidden = main !== 2 || (document.querySelector('.sub[data-step="4"]').hidden && document.querySelector('.sub[data-step="5"]').hidden);
+  sn.querySelectorAll(".sub").forEach(b => { if (+b.dataset.step === n) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  alignSubnav();
   if (n !== 2) player.pause();
   if (n === 2){ requestAnimationFrame(() => { renderTimeline(); player.invalidate(); }); }
   if (n === 3) renderSummary();
 }
 document.querySelectorAll(".step").forEach(b => b.addEventListener("click", () => !b.disabled && goStep(+b.dataset.step)));
+/* abas da edição: alinhadas embaixo do botão "Edit" */
+function alignSubnav(){
+  const sn = $("subnav"), eb = document.querySelector('.step[data-step="2"]'); if (sn.hidden || !eb) return;
+  const hdr = sn.parentElement.getBoundingClientRect(), r = eb.getBoundingClientRect();
+  sn.style.marginLeft = Math.max(0, r.left - hdr.left) + "px";
+}
+window.addEventListener("resize", alignSubnav);
+$("subnav").addEventListener("click", e => {
+  const c = e.target.closest("[data-close]");
+  if (c){ e.stopPropagation(); document.querySelector(`.sub[data-step="${c.dataset.close}"]`).hidden = true; goStep(2); return; }
+  const b = e.target.closest(".sub"); if (b) goStep(+b.dataset.step);
+});
+function showSub(n){ document.querySelector(`.sub[data-step="${n}"]`).hidden = false; }
 
 /* ================= etapa 1: vídeo + cortes ================= */
 const srcVideo = $("srcVideo");
@@ -131,7 +149,7 @@ const newFrame = () => ({ mode: "fill", x: 0.5, y: 0.5, zoom: 1 });
 async function build(){
   const S = P.source; if (!S) return;
   const cuts = parsed.cuts.filter(c => c.ok);
-  P.clips = cuts.map(c => ({ id: uid(), in: r3(c.start), out: r3(Math.min(c.end, S.duration)), label: c.label || "", frames: { reels: newFrame(), square: newFrame(), wide: newFrame() } })).filter(c => c.out - c.in >= MIN_CLIP);
+  P.clips = cuts.map(c => ({ id: uid(), in: r3(c.start), out: r3(Math.min(c.end, S.duration)), label: c.label || "", frames: { reels: defaultFrame("reels"), square: defaultFrame("square"), wide: defaultFrame("wide") } })).filter(c => c.out - c.in >= MIN_CLIP);
   if (!P.clips.length) return;
   log("info", `montando timeline com ${P.clips.length} corte(s)`);
   srcVideo.pause();
@@ -472,17 +490,17 @@ function recentLetterings(){ try { return JSON.parse(localStorage.getItem("gerad
 function newLetteringState(){
   return { ...L_DEFAULTS, ...savedLetteringStyle(), title: "Dr. Nome Sobrenome", desc: "Especialidade · Instituição", crmShow: false, crmUF: "SP", crmNum: "", rqes: [{ esp: "", num: "" }], exitOn: true };
 }
-function addLettering(T, track){
+function addLettering(T, track, Lstate){
   const total = totalDuration(P);
   T = clamp(T, 0, Math.max(0, total - MIN_CLIP));
   const dur = Math.max(MIN_CLIP, Math.min(5, total - T));
   const under = P.overlays.filter(x => x.kind !== "caption" && x.start < T + dur && T < x.start + x.dur);
-  const o = { id: uid(), kind: "lettering", start: r3(T), dur: r3(dur), track: track ?? (under.length ? Math.max(...under.map(x => x.track)) + 1 : 0), dx: 0, dy: 0, s: 1, L: newLetteringState() };
+  const o = { id: uid(), kind: "lettering", start: r3(T), dur: r3(dur), track: track ?? (under.length ? Math.max(...under.map(x => x.track)) + 1 : 0), rel: { rx: 0, ry: 0, rs: 1 }, L: Lstate || newLetteringState() };
   if (track != null && P.overlays.some(x => x.track === track && x.start < o.start + o.dur && o.start < x.start + x.dur)) o.track = freeTrack(o.start, o.dur);
   P.overlays.push(o); commit();
   select({ type: "ov", id: o.id }); renderTimeline(); player.seek(Math.min(total - 0.01, o.start + 1.5));
 }
-$("addLettering").addEventListener("click", () => addLettering(player.T));
+$("addLettering").addEventListener("click", () => openLetteringGen());
 
 /* ---------- legendas (camada própria, em px do reels) ---------- */
 function addCaption(T, text = "Type your caption"){
@@ -533,10 +551,50 @@ async function openFooter(targetId = null){
   const f = $("footFrame");
   if (IN_ARTIFACT){ f.hidden = true; $("footNote").hidden = false; $("footAdd").hidden = true; }
   else if (!f.getAttribute("src")){ const u = await footerUrl(); f.src = u; log("info", `gerador de rodapé: ${u}`); }
-  document.querySelector('.step[data-step="4"]').hidden = false;
-  goStep(4);
+  showSub(4); goStep(4);
 }
 $("addFooter").addEventListener("click", () => openFooter());
+
+/* ---------- Lettering: o Gerador de Lettering abre numa aba da edição ----------
+   O gerador salva tudo no navegador (localStorage "gerador-lettering-v4"); como fica no mesmo site,
+   "Adicionar ao vídeo" lê esse estado e cria (ou atualiza) o lettering na timeline. */
+const LET_KEY = "gerador-lettering-v4";
+const LET_SKIP = ["res", "fps", "fname", "fitAuto", "pos", "offX", "offY", "dur"];
+let letTarget = null;
+async function letteringUrl(){
+  if (!IN_ARTIFACT && /github\.io$/.test(location.hostname)){
+    try { const r = await fetch("../GeradorLettering/index.html", { method: "HEAD", cache: "no-cache" }); if (r.ok) return "../GeradorLettering/"; } catch (e) {}
+  }
+  return "lettering/index.html";
+}
+async function openLetteringGen(targetId = null){
+  letTarget = targetId;
+  const o = targetId && P.overlays.find(x => x.id === targetId);
+  const label = o ? "Atualizar lettering" : "Adicionar ao vídeo";
+  $("letAdd").textContent = label; $("letAddLabel").textContent = label;
+  const f = $("letFrame");
+  if (IN_ARTIFACT){ f.hidden = true; $("letNote").hidden = false; $("letAdd").hidden = true; }
+  else {
+    if (o){ try { const cur = JSON.parse(localStorage.getItem(LET_KEY) || "{}"); localStorage.setItem(LET_KEY, JSON.stringify({ ...cur, ...o.L })); } catch (e) {} }
+    const u = await letteringUrl();
+    if (!f.getAttribute("src") || o) f.src = u + (o ? (u.includes("?") ? "&" : "?") + "t=" + Date.now() : "");
+    log("info", `gerador de lettering: ${u}`);
+  }
+  showSub(5); goStep(5);
+}
+$("letBack").addEventListener("click", () => goStep(2));
+$("letBasic").addEventListener("click", () => { goStep(2); addLettering(player.T); });
+$("letAdd").addEventListener("click", () => {
+  let st = null; try { st = JSON.parse(localStorage.getItem(LET_KEY) || "null"); } catch (e) {}
+  if (!st){ toast("Monte o lettering no gerador primeiro.", "warn"); return; }
+  const L = { ...L_DEFAULTS }; for (const k in st) if (!LET_SKIP.includes(k)) L[k] = st[k];
+  L.exitOn = st.exitOn ?? true;
+  const o = letTarget && P.overlays.find(x => x.id === letTarget);
+  goStep(2);
+  if (o){ o.L = L; commit(); renderTimeline(); select({ type: "ov", id: o.id }); renderInspector(); player.invalidate(); toast("Lettering atualizado.", "ok"); }
+  else { addLettering(player.T, undefined, L); toast("Lettering adicionado no cursor.", "ok"); }
+  log("ok", `lettering do gerador: ${(L.title || "").split("\n")[0]}`);
+});
 $("footBack").addEventListener("click", () => goStep(2));
 $("footImport").addEventListener("click", () => $("fileFooter").click());
 $("fileFooter").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (f){ const m = await addMediaFile(f); if (m) placeFooter(m); } });
@@ -705,7 +763,7 @@ function renderTimeline(forceWaves){
     el.querySelector(".fo").style.left = (w - fo - 6) + "px";
   }
   for (const [id, el] of itemEls) if (!seen.has(id)){ el.remove(); itemEls.delete(id); }
-  for (const [id, el] of itemEls) el.classList.toggle("sel", !!sel && (sel.id === id || (sel.type === "music" && id === "music")));
+  syncSelClasses();
   updatePlayhead(false);
   $("tcTotal").textContent = fmtTime(total, 1);
 }
@@ -776,12 +834,16 @@ itemsLayer.addEventListener("pointerdown", e => {
     if (type === "clip") splitClipAt(T); else if (type === "ov") splitOverlayAt(P.overlays.find(o => o.id === id), T); else toast("Music can't be split: trim it by the edges.");
     return;
   }
-  select({ type, id: type === "music" ? P.music.mediaId : id });
-  if (type === "clip"){ const i = P.clips.findIndex(c => c.id === id), st = clipStarts(P)[i], d = P.clips[i].out - P.clips[i].in; if (player.T < st || player.T >= st + d) player.seek(st + 0.001); }
+  const sObj = { type, id: type === "music" ? P.music.mediaId : id };
+  if (e.shiftKey || e.ctrlKey || e.metaKey){ select(sObj, "toggle"); return; }
+  if (multi.length > 1 && isSelKey(keyOf(sObj))) select(sObj, "keep"); else select(sObj);
+  if (type === "clip" && multi.length < 2){ const i = P.clips.findIndex(c => c.id === id), st = clipStarts(P)[i], d = P.clips[i].out - P.clips[i].in; if (player.T < st || player.T >= st + d) player.seek(st + 0.001); }
   const cl = e.target.classList;
   const part = cl.contains("h-l") ? "l" : cl.contains("h-r") ? "r" : cl.contains("fi") ? "fi" : cl.contains("fo") ? "fo" : "move";
   const obj = type === "clip" ? P.clips.find(c => c.id === id) : type === "ov" ? P.overlays.find(o => o.id === id) : P.music;
-  drag = { type, id, part, obj, x0: e.clientX, y0: e.clientY, orig: JSON.parse(JSON.stringify(obj)), moved: false, el: it, pts: snapPoints(type === "music" ? "music" : id) };
+  // mover em grupo: as outras sobreposições/trilha selecionadas andam junto
+  const group = part === "move" && type !== "clip" ? selItems().filter(x => x.type !== "clip" && x.o !== obj).map(x => ({ o: x.o, start: x.o.start })) : [];
+  drag = { type, id, part, obj, group, x0: e.clientX, y0: e.clientY, orig: JSON.parse(JSON.stringify(obj)), moved: false, el: it, pts: snapPoints(type === "music" ? "music" : id) };
   it.setPointerCapture(e.pointerId);
 });
 itemsLayer.addEventListener("pointermove", e => {
@@ -848,6 +910,7 @@ itemsLayer.addEventListener("pointermove", e => {
     } else if (drag.part === "fi") o.fadeIn = r3(clamp(g.fadeIn + dt, 0, o.dur - o.fadeOut));
     else if (drag.part === "fo") o.fadeOut = r3(clamp(g.fadeOut - dt, 0, o.dur - o.fadeIn));
   }
+  if (drag.group?.length){ const d = drag.obj.start - drag.orig.start; for (const g of drag.group) g.o.start = r3(Math.max(0, g.start + d)); }
   showSnap(snapped);
   normalize(); renderTimeline(); fillInspector();
   if (previewT != null) player.seek(previewT); else player.seek(player.T);
@@ -867,15 +930,41 @@ itemsLayer.addEventListener("pointerup", endDrag);
 itemsLayer.addEventListener("pointercancel", endDrag);
 
 /* ---- clicar na régua / fundo: mover o cursor ---- */
-let scrubbing = false;
+let scrubbing = false, marq = null;
+const marqEl = document.createElement("div"); marqEl.className = "marquee"; marqEl.hidden = true; content.appendChild(marqEl);
 content.addEventListener("pointerdown", e => {
   if (e.target.closest(".item") || e.button !== 0) return;
-  scrubbing = true; content.setPointerCapture(e.pointerId);
-  if (!e.target.closest(".ruler")) select(null);
-  player.pause(); player.seek(timeAtX(e.clientX));
+  content.setPointerCapture(e.pointerId);
+  if (e.target.closest(".ruler")){ scrubbing = true; player.pause(); player.seek(timeAtX(e.clientX)); return; }
+  // fundo da timeline: clique = mover o cursor; arrastar = caixa de seleção (como no Premiere)
+  const r = content.getBoundingClientRect();
+  marq = { x0: e.clientX - r.left, y0: e.clientY - r.top, add: e.shiftKey || e.ctrlKey || e.metaKey, base: e.shiftKey || e.ctrlKey || e.metaKey ? [...multi] : [], moved: false, cx: e.clientX };
 });
-content.addEventListener("pointermove", e => { if (scrubbing) player.seek(timeAtX(e.clientX)); });
-content.addEventListener("pointerup", () => { scrubbing = false; });
+content.addEventListener("pointermove", e => {
+  if (scrubbing){ player.seek(timeAtX(e.clientX)); return; }
+  if (!marq) return;
+  const r = content.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (!marq.moved && Math.hypot(x - marq.x0, y - marq.y0) < 4) return;
+  marq.moved = true;
+  const L = Math.min(x, marq.x0), T = Math.min(y, marq.y0), Wd = Math.abs(x - marq.x0), Hd = Math.abs(y - marq.y0);
+  Object.assign(marqEl.style, { left: L + "px", top: T + "px", width: Wd + "px", height: Hd + "px" }); marqEl.hidden = false;
+  const hits = [];
+  for (const [id, el] of itemEls){
+    const a = el.offsetLeft, b = el.offsetTop, c = a + el.offsetWidth, d = b + el.offsetHeight;
+    if (c > L && a < L + Wd && d > T && b < T + Hd){
+      const type = el.dataset.type; hits.push({ type, id: type === "music" ? P.music.mediaId : id });
+    }
+  }
+  multi = [...marq.base.filter(m => !hits.some(h => keyOf(h) === keyOf(m))), ...hits];
+  sel = multi.at(-1) || null; syncSelClasses();
+});
+content.addEventListener("pointerup", () => {
+  scrubbing = false;
+  if (!marq) return;
+  const m = marq; marq = null; marqEl.hidden = true;
+  if (!m.moved){ if (!m.add) select(null); player.pause(); player.seek(timeAtX(m.cx)); return; }
+  renderInspector(); player.invalidate();
+});
 
 /* ---- soltar mídia (da biblioteca ou do computador) na timeline ou no preview ---- */
 function dropTarget(e){
@@ -909,12 +998,25 @@ function selObj(){
   if (sel.type === "music") return P.music;
   return null;
 }
-function select(s){
-  const same = s && sel && s.type === sel.type && s.id === sel.id;
-  sel = s;
-  if (!same) renderInspector();
-  for (const [id, el] of itemEls) el.classList.toggle("sel", !!sel && (sel.id === id || (sel.type === "music" && id === "music")));
+const keyOf = s => s.type === "music" ? "music" : s.id;
+const isSelKey = k => multi.some(m => keyOf(m) === k);
+function syncSelClasses(){ for (const [id, el] of itemEls) el.classList.toggle("sel", isSelKey(id)); }
+/* mode: undefined = só este · "toggle" = soma/tira da seleção · "keep" = mantém a seleção múltipla e muda o principal */
+function select(s, mode){
+  const before = multi.map(keyOf).join(",") + "|" + (sel ? keyOf(sel) : "");
+  if (mode === "toggle" && s){
+    const i = multi.findIndex(m => keyOf(m) === keyOf(s));
+    if (i >= 0) multi.splice(i, 1); else multi.push(s);
+    sel = multi.at(-1) || null;
+  } else if (mode === "keep" && s){ sel = s; }
+  else { multi = s ? [s] : []; sel = s; }
+  if (multi.map(keyOf).join(",") + "|" + (sel ? keyOf(sel) : "") !== before) renderInspector();
+  syncSelClasses();
   player.invalidate();
+}
+/* objetos da seleção múltipla */
+function selItems(){
+  return multi.map(m => ({ type: m.type, o: m.type === "clip" ? P.clips.find(c => c.id === m.id) : m.type === "ov" ? P.overlays.find(o => o.id === m.id) : P.music })).filter(x => x.o);
 }
 
 /* Mantém tudo dentro dos limites depois de qualquer edição. */
@@ -948,6 +1050,7 @@ function commit(){ const s = snapshot(); if (hist.at(-1) === s) return; hist.pus
 function restore(s){
   Object.assign(P, JSON.parse(s));
   if (sel && !selObj()) sel = null;
+  multi = multi.filter(m => m.type === "clip" ? P.clips.some(c => c.id === m.id) : m.type === "ov" ? P.overlays.some(o => o.id === m.id) : !!P.music);
   player.setMusic(P.music ? media.get(P.music.mediaId)?.url : null);
   renderTimeline(); renderInspector(); player.seek(player.T); syncUndo();
 }
@@ -983,6 +1086,16 @@ function splitAtPlayhead(all){
 }
 function deleteSelected(ripple){
   if (!sel) return;
+  if (multi.length > 1){
+    const items = selItems();
+    const clipIds = new Set(items.filter(x => x.type === "clip").map(x => x.o.id));
+    if (clipIds.size && clipIds.size >= P.clips.length){ toast("The reel needs at least one clip."); clipIds.delete(P.clips[0].id); }
+    P.clips = P.clips.filter(c => !clipIds.has(c.id));
+    const ovIds = new Set(items.filter(x => x.type === "ov").map(x => x.o.id));
+    P.overlays = P.overlays.filter(o => !ovIds.has(o.id));
+    if (items.some(x => x.type === "music")){ P.music = null; player.setMusic(null); }
+    multi = []; sel = null; normalize(); commit(); renderTimeline(); renderInspector(); player.seek(player.T); return;
+  }
   if (ripple && sel.type === "ov"){
     const o = selObj(), row = o.kind === "caption" ? "cap" : o.track;
     for (const x of P.overlays) if (x !== o && (x.kind === "caption" ? "cap" : x.track) === row && x.start >= o.start + o.dur - 1e-6) x.start = r3(x.start - o.dur);
@@ -990,7 +1103,7 @@ function deleteSelected(ripple){
   if (sel.type === "clip"){ if (P.clips.length < 2){ toast("The reel needs at least one clip."); return; } P.clips = P.clips.filter(c => c.id !== sel.id); }
   else if (sel.type === "ov") P.overlays = P.overlays.filter(o => o.id !== sel.id);
   else if (sel.type === "music"){ P.music = null; player.setMusic(null); }
-  sel = null; normalize(); commit(); renderTimeline(); renderInspector(); player.seek(player.T);
+  sel = null; multi = []; normalize(); commit(); renderTimeline(); renderInspector(); player.seek(player.T);
 }
 $("split").addEventListener("click", () => splitAtPlayhead(false));
 $("del").addEventListener("click", () => deleteSelected(false));
@@ -1053,6 +1166,7 @@ document.addEventListener("keydown", e => {
     if (k === "z"){ e.preventDefault(); e.shiftKey ? redo() : undo(); }
     else if (k === "y"){ e.preventDefault(); redo(); }
     else if (k === "k"){ e.preventDefault(); splitAtPlayhead(e.shiftKey); }
+    else if (k === "a"){ e.preventDefault(); if (e.shiftKey) select(null); else { multi = [...P.clips.map(c => ({ type: "clip", id: c.id })), ...P.overlays.map(o => ({ type: "ov", id: o.id })), ...(P.music ? [{ type: "music", id: P.music.mediaId }] : [])]; sel = multi.at(-1) || null; syncSelClasses(); renderInspector(); } }
     else if (k === "c"){ if (copySel()) e.preventDefault(); }
     else if (k === "x"){ if (copySel()){ e.preventDefault(); deleteSelected(false); } }
     else if (k === "v"){ if (clipboard){ e.preventDefault(); paste(); } }
@@ -1144,7 +1258,98 @@ function fillInspectorOutputs(){
 }
 
 const scopeRow = o => `<div class="row"><span class="small muted">Position applies to</span><button class="seg" data-scope="all" aria-pressed="${scope === "all"}">All formats</button><button class="seg" data-scope="this" aria-pressed="${scope === "this"}">${FORMATS[fmt].short} only</button>${o.custom?.[fmt] ? `<button class="seg" id="resetFmt" title="Use the shared position again in this format">Match others</button>` : ""}</div>`;
+/* ---------- várias seleções: propriedades em comum, aplicadas a todos ---------- */
+function multiGroups(){
+  const items = selItems();
+  return {
+    items,
+    clip: items.filter(x => x.type === "clip").map(x => x.o),
+    lett: items.filter(x => x.o.kind === "lettering").map(x => x.o),
+    media: items.filter(x => x.o.kind === "image" || x.o.kind === "video").map(x => x.o),
+    cap: items.filter(x => x.o.kind === "caption").map(x => x.o),
+    mus: items.filter(x => x.type === "music").map(x => x.o),
+    ov: items.filter(x => x.type !== "clip").map(x => x.o),
+  };
+}
+function fitDefaults(f){ for (const k in FIT_DEFAULTS) if (f[k] == null) f[k] = FIT_DEFAULTS[k]; return f; }
+function getMulti(key){
+  const [g, k] = key.split("."), G = multiGroups(), o = G[g]?.[0]; if (!o && g !== "cap") return null;
+  if (g === "clip") return k === "bg" ? (F(o).bg ?? FIT_DEFAULTS.bg) : (F(o)[k] ?? FIT_DEFAULTS[k]);
+  if (g === "lett") return k === "rs" ? relOf(o, fmt).rs : o.L[k];
+  if (g === "media") return k === "rs" ? relOf(o, fmt).rs : o[k];
+  if (g === "cap") return P.capStyle[k] ?? CAP_DEFAULTS[k];
+  return o[k];
+}
+function setMulti(key, v){
+  const [g, k] = key.split("."), G = multiGroups();
+  if (g === "clip") for (const c of G.clip){ const f = F(c);
+    if (k === "mode"){ f.mode = v; f.zoom = 1; f.y = 0.5; if (v === "fit"){ f.x = 0.5; fitDefaults(f); } }
+    else { if (["bg", "blur", "dim"].includes(k)) fitDefaults(f); f[k] = v; } }
+  if (g === "lett") for (const o of G.lett){
+    if (k === "brand"){ const br = BRANDS.find(b => b.id === v); Object.assign(o.L, br.v); o.L.brand = v; }
+    else if (k === "preset"){ if (v !== "") Object.assign(o.L, PRESETS[+v].v); }
+    else if (k === "rs") relEdit(o).rs = v; else o.L[k] = v; }
+  if (g === "media") for (const o of G.media){ if (k === "rs") relEdit(o).rs = v; else o[k] = v; }
+  if (g === "cap") P.capStyle[k] = v;
+  if (g === "mus") for (const o of G.mus) o[k] = v;
+  if (g === "ov") for (const o of G.ov) o[k] = v;
+}
+function renderMulti(){
+  const G = multiGroups(), n = G.items.length;
+  const cnt = [[G.clip, "clip"], [G.lett, "lettering"], [G.media, "media"], [G.cap, "caption"], [G.mus, "music"]].filter(([a]) => a.length).map(([a, l]) => `${a.length} ${l}${a.length > 1 && l !== "media" && l !== "music" ? "s" : ""}`).join(" · ");
+  const mr = (key, label, min, max, step, fmtv = "") => `<div class="f"><label>${label} <output data-mo="${key}" data-fmt="${fmtv}"></output></label><input type="range" data-m="${key}" data-t="num" min="${min}" max="${max}" step="${step}"></div>`;
+  const mb = (key, v, label) => `<button class="seg" data-mset="${key}" data-v="${v}">${label}</button>`;
+  let h = `<h3>${n} items selected</h3><p class="hint" style="margin:0">${cnt}. Changes below apply to all of them.</p>`;
+  if (G.ov.length) h += `<div class="sec"><b>Timing</b><div class="fields"><div class="f"><label>Duration (all)</label><input type="text" data-m="ov.dur" data-t="time"></div></div>
+    <div class="row"><button class="seg" id="mAlign">Start all at playhead</button></div></div>`;
+  if (G.clip.length){ const fitOn = G.clip.some(c => F(c).mode === "fit");
+    h += `<div class="sec"><b>Clips (${G.clip.length}) · Transform ${FORMATS[fmt].label}</b>
+      <div class="row">${mb("clip.mode", "fill", "Fill")}${mb("clip.mode", "fit", "Fit + background")}</div>
+      ${mr("clip.zoom", "Scale", 0.5, 4, 0.01, "x")}
+      ${fitOn ? `<div class="fitbg"><div class="row"><span class="small muted">Background</span>${mb("clip.bg", "blur", "Blur")}${mb("clip.bg", "solid", "Solid")}</div>${mr("clip.blur", "Blur", 0, 100, 1)}${mr("clip.dim", "Darken", 0, 1, 0.01, "%")}</div>` : ""}
+    </div>`; }
+  if (G.lett.length) h += `<div class="sec"><b>Letterings (${G.lett.length})</b>
+      <div class="brands">${BRANDS.map(b => `<button class="seg" data-mset="lett.brand" data-v="${b.id}"><span class="chip"><i style="background:${b.v.dotsC1}"></i><i style="background:${b.v.dotsC2}"></i></span>${b.name}</button>`).join("")}</div>
+      <div class="f"><label>Box</label><select data-m="lett.preset" data-t="text"><option value="">—</option>${PRESETS.map((p, i) => `<option value="${i}">${p.name}</option>`).join("")}</select></div>
+      <label class="check"><input type="checkbox" data-m="lett.dotsOn" data-t="check"> Brand circles</label>
+      <label class="check"><input type="checkbox" data-m="lett.exitOn" data-t="check"> Exit animation</label>
+      ${scopeRow(G.lett[0])}${mr("lett.rs", "Scale", 0.3, 2.5, 0.01, "%")}</div>`;
+  if (G.media.length) h += `<div class="sec"><b>Media (${G.media.length})</b>
+      <div class="row">${mb("media.fit", "cover", "Full screen")}${mb("media.fit", "free", "Free")}</div>
+      ${scopeRow(G.media[0])}${mr("media.rs", "Size", 0.04, 3, 0.01, "%")}${mr("media.opacity", "Opacity", 0, 1, 0.01, "%")}
+      <div class="fields"><div class="f"><label>Fade in (s)</label><input type="number" data-m="media.fadeIn" data-t="num" min="0" max="10" step="0.05"></div><div class="f"><label>Fade out (s)</label><input type="number" data-m="media.fadeOut" data-t="num" min="0" max="10" step="0.05"></div></div></div>`;
+  if (G.cap.length) h += `<div class="sec"><b>Captions (${G.cap.length})</b><p class="hint" style="margin:0">Caption style and animation are shared by all captions.</p>
+      <div class="row">${mb("cap.anim", "pop", "Pop")}${mb("cap.anim", "fade", "Fade up")}${mb("cap.anim", "words", "Word by word")}${mb("cap.anim", "none", "None")}</div>
+      <div class="row">${mb("cap.style", "box", "Box")}${mb("cap.style", "outline", "Outline")}${mb("cap.style", "shadow", "Shadow")}</div>${mr("cap.size", "Size (px)", 30, 130, 1)}</div>`;
+  if (G.mus.length) h += `<div class="sec"><b>Music</b>${mr("mus.vol", "Volume", 0, 1, 0.01, "%")}</div>`;
+  h += `<div class="row"><button class="seg" id="mDel">Delete selected</button><button class="seg" id="mNone">Deselect</button></div>`;
+  insp.innerHTML = h;
+  const fill = () => {
+    insp.querySelectorAll("[data-m]").forEach(el => { if (document.activeElement === el && el.type !== "range") return;
+      const v = getMulti(el.dataset.m); if (el.dataset.t === "check") el.checked = !!v; else if (el.dataset.t === "time") el.value = fmtTime(v ?? 0, 2); else if (el.tagName !== "SELECT") el.value = v ?? ""; });
+    insp.querySelectorAll("[data-mo]").forEach(o => { const v = getMulti(o.dataset.mo); o.textContent = v == null ? "" : fmtOut(+v, o.dataset.fmt); });
+    insp.querySelectorAll("[data-mset]").forEach(b => b.setAttribute("aria-pressed", String(String(getMulti(b.dataset.mset)) === b.dataset.v)));
+  };
+  insp.querySelectorAll("[data-m]").forEach(el => {
+    const apply = final => {
+      let v; const t = el.dataset.t;
+      if (t === "check") v = el.checked; else if (t === "time"){ v = toSeconds(el.value); if (!Number.isFinite(v)) return; } else if (t === "num"){ v = parseFloat(el.value); if (!Number.isFinite(v)) return; } else v = el.value;
+      setMulti(el.dataset.m, v); normalize(); renderTimeline(); player.invalidate(); fill();
+      if (final) commit();
+    };
+    el.addEventListener("input", () => apply(false)); el.addEventListener("change", () => apply(true));
+  });
+  insp.querySelectorAll("[data-mset]").forEach(b => b.addEventListener("click", () => { setMulti(b.dataset.mset, b.dataset.v); normalize(); commit(); renderTimeline(); player.invalidate(); renderMulti(); }));
+  insp.querySelectorAll("[data-scope]").forEach(b => b.addEventListener("click", () => { scope = b.dataset.scope; renderMulti(); }));
+  const on = (id, fn) => { const el = $(id); if (el) el.addEventListener("click", fn); };
+  on("mDel", () => deleteSelected(false));
+  on("mNone", () => select(null));
+  on("mAlign", () => { const T = player.T; for (const o of G.ov) o.start = r3(T); normalize(); commit(); renderTimeline(); player.invalidate(); });
+  fill();
+}
+
 function renderInspector(){
+  if (multi.length > 1) return renderMulti();
   const o = selObj();
   let html = "";
   const audioSec = (title = "Original audio") => `<div class="sec"><b>${title}</b>
@@ -1229,7 +1434,7 @@ function renderInspector(){
         ${check("exitOn", "Exit animation", "L")}
         ${scopeRow(o)}
         ${range("rs", "Scale", 0.3, 2.5, 0.01, "rel", "%")}
-        <div class="row"><button class="seg" id="resetPos">Reset position</button><a class="btn seg" href="https://rafaelrriva.github.io/GeradorLettering/" target="_blank" rel="noopener">Fine-tune in Gerador de Lettering ↗</a></div>
+        <div class="row"><button class="seg" id="resetPos">Reset position</button><button class="seg" id="openLetGen">Edit in Lettering generator</button></div>
         <p class="hint" style="margin:0">Typography, colors and timing come from what is saved in Gerador de Lettering on this browser. <button class="seg" id="reloadStyle">Reload saved style</button></p>
       </div>`;
   } else if (sel.type === "ov"){
@@ -1315,6 +1520,7 @@ function bindExtras(o){
     const rq = $("rqeNum"); rq.value = L.rqes?.[0]?.num || "";
     rq.addEventListener("input", () => { L.rqes = [{ esp: L.rqes?.[0]?.esp || "", num: rq.value.replace(/\D/g, "") }]; player.invalidate(); });
     rq.addEventListener("change", () => { rq.value = L.rqes[0].num; lChanged(); });
+    on("openLetGen", () => openLetteringGen(o.id));
     on("resetPos", () => { const t = relEdit(o); t.rx = 0; t.ry = 0; t.rs = 1; lChanged(); });
     on("reloadStyle", () => { Object.assign(L, savedLetteringStyle()); lChanged(); toast("Gerador de Lettering style applied.", "ok"); });
     const rs = $("recentL");

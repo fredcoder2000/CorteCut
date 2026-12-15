@@ -19,7 +19,7 @@ Transforma um vídeo longo num reels 9:16 a partir de uma lista de cortes, com e
 
 **2. Edit** (os termos da edição ficam em inglês, como no Premiere)
 - **Três formatos ao mesmo tempo:** Reels 9:16, Square 1:1 e Wide 16:9 compartilham a mesma timeline (cortes, tempos, legendas, mídias e trilha). As miniaturas acima do preview mostram os três ao vivo; clique numa delas para ver e ajustar aquele formato.
-  - Cada formato tem o próprio enquadramento por corte (zoom, posição, Fill/Fit). O enquadramento no rosto é aplicado nos três.
+  - Cada formato tem o próprio enquadramento por corte (zoom, posição, Fill/Fit). O Wide começa em "Fit + background" com o desfoque no máximo. O enquadramento no rosto é aplicado nos três.
   - As sobreposições guardam a posição relativa ao quadro e se ajustam sozinhas à largura de cada formato. Em "Position applies to" dá para ajustar só o formato atual (**1:1 only**, por exemplo) e depois voltar com "Match others".
   - As legendas quebram as linhas igual nos três formatos, têm altura própria em cada um e sobem sozinhas quando um lettering aparece embaixo delas.
 - **Cortes:** arraste as bordas para ajustar o início e o fim. Dá para estender além do tempo da lista, porque o original nunca é cortado. Arraste o meio de um corte para mudar a ordem e use **S** para dividir no cursor.
@@ -33,7 +33,9 @@ Transforma um vídeo longo num reels 9:16 a partir de uma lista de cortes, com e
 - **Snap:** botão "Snap" na barra ou tecla S.
 - **Atalhos do Premiere Pro:** Espaço · J/K/L (repita para acelerar) · V seleção · C navalha · S snap · Ctrl/Cmd+K dividir (com Shift: todas as faixas) · Q/W aparar até o cursor · ↑/↓ pontos de edição · ←/→ quadro (Shift = 5) · Home/End · = e - zoom · \ ajustar · Delete / Shift+Delete (fecha o espaço) · Ctrl/Cmd+C, X, V · Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z.
 
-- **Rodapé:** **+ Footer** (ou o ícone ▭ no dock) abre a aba "Rodapé" com o Gerador de Rodapé. Monte o rodapé e clique em **Adicionar ao vídeo**: o PNG entra na timeline durante o reels inteiro, na parte de baixo. Para mudar depois, selecione o rodapé e use **Edit footer in generator**. No GitHub Pages a aba usa o gerador publicado (`/GeradorRodapeTribe/`), então logos novos aparecem na hora. Fora dele (no artefato, por exemplo), usa a cópia em `rodape/`.
+- **Lettering:** **+ Lettering** abre a aba "Lettering", embaixo de "Edit", com o Gerador de Lettering completo. Monte o lettering e clique em **Adicionar ao vídeo**: ele entra no cursor com o mesmo texto, estilo e tempos. Para editar depois, selecione o lettering e use **Edit in Lettering generator**. O ícone Aa do dock continua adicionando um lettering rápido.
+- **Seleção múltipla:** use Shift, Ctrl ou Cmd + clique, ou arraste uma caixa no fundo da timeline (Ctrl/Cmd+A seleciona tudo). O painel mostra as propriedades em comum (duração, enquadramento e fundo dos cortes, estilo dos letterings, tamanho, opacidade e fades das mídias, estilo das legendas, volume) e aplica a todos. Arrastar um dos itens move os outros junto.
+- **Rodapé:** **+ Footer** (ou o ícone ▭ no dock) abre a aba "Rodapé", embaixo de "Edit", com o Gerador de Rodapé. Monte o rodapé e clique em **Adicionar ao vídeo**: o PNG entra na timeline durante o reels inteiro, na parte de baixo. Para mudar depois, selecione o rodapé e use **Edit footer in generator**. No GitHub Pages a aba usa o gerador publicado (`/GeradorRodapeTribe/`), então logos novos aparecem na hora. Fora dele (no artefato, por exemplo), usa a cópia em `rodape/`.
 
 **Projetos**
 - **Salvar projeto** (no topo) gera um pacote `.zip` com a edição inteira: cortes, letterings, legendas, mídias, trilha e as transcrições já feitas. O vídeo original é opcional, já que costuma ser grande.
@@ -62,6 +64,7 @@ Não tem build nem dependências para instalar.
 | `js/lettering-engine.js` | Motor de layout e animação copiado do Gerador de Lettering |
 | `js/reframe.js` | Detecção de rosto (MediaPipe) para o enquadramento automático |
 | `js/premiere.js` + `js/mov.js` | Exportação para o Premiere (FCP7 XML, letterings em QuickTime Animation com alfa, SRT) |
+| `lettering/` | Cópia do [Gerador de Lettering](https://github.com/rafaelrriva/GeradorLettering), usada quando o publicado não está acessível |
 | `rodape/` | Cópia do [Gerador de Rodapé](https://github.com/rafaelrriva/GeradorRodapeTribe), usada quando o gerador publicado não está acessível. Para atualizar, copie de novo os arquivos de lá |
 | `js/project.js` | Salvar e abrir projetos (pacote .zip sem compressão, lido direto do arquivo) |
 | `js/captions.js` + `js/transcribe-worker.js` | Legendas automáticas: transcrição com Whisper (Transformers.js) num Worker, cache e agrupamento das palavras |

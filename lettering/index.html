@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Gerador de lettering animado com exportação em MOV com alfa ou sequência PNG.">
+<title>Gerador de Lettering</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,300..900;1,300..900&display=swap">
+<!-- Estilos da interface (não afetam o vídeo exportado) -->
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="app">
+  <!-- Cabeçalho: nome da ferramenta e resumo do que ela faz. -->
+  <header class="top">
+    <h1>Gerador de Lettering</h1>
+  </header>
+  <!-- IDENTIDADE: fica acima de tudo porque é a primeira escolha de cada peça.
+         Cada botão troca as cores primárias (CRM e círculos) para a marca. Os botões são gerados pelo JS a partir de BRANDS. -->
+  <div class="brandbar" role="group" aria-label="Identidade visual"><span>KV:</span><span id="brands" class="row" style="margin:0;text-transform:none;letter-spacing:0;font-weight:600"></span></div>
+
+  <!-- PRÉ-VISUALIZAÇÃO: o canvas mostra o mesmo quadro que será exportado, reduzido para caber na tela.
+         O fundo do preview (xadrez, escuro, imagem…) serve só para conferir contraste e nunca entra no arquivo. -->
+  <section class="stagewrap" aria-label="Pré-visualização">
+    <div class="stage"><canvas id="view" width="960" height="540"></canvas></div>
+    <div class="timeline">
+      <button id="play" class="primary" aria-label="Reproduzir">▶ Play</button>
+      <input id="scrub" type="range" min="0" max="1000" value="1000" aria-label="Posição na linha do tempo">
+      <span class="tc" id="tc">00:00 · f 0/60</span>
+    </div>
+    <div class="timeline bgpick">
+      <span>Fundo do preview (não é exportado):</span>
+      <button class="seg" data-bg="checker" aria-pressed="false">Xadrez</button>
+      <button class="seg" data-bg="dark" aria-pressed="true">Escuro</button>
+      <button class="seg" data-bg="light" aria-pressed="false">Claro</button>
+      <button class="seg" data-bg="purple" aria-pressed="false">Roxo</button>
+      <label class="btn seg" for="bgimg" style="cursor:pointer">Imagem…</label>
+      <input id="bgimg" type="file" accept="image/*" hidden>
+    </div>
+    <!-- EXPORTAÇÃO: fica logo abaixo do Play (pedido do usuário) para não precisar rolar o painel.
+             MOV = QuickTime Animation com canal alfa (aceito por Premiere, After Effects, DaVinci e Final Cut).
+             ZIP = sequência de PNGs transparentes, para quem prefere importar quadro a quadro. -->
+    <div class="export panel">
+      <div class="fields" style="padding:0">
+        <div class="f"><label for="res">Resolução</label><select id="res">
+          <option value="1920x1080">1920 × 1080 (Full HD)</option>
+          <option value="3840x2160">3840 × 2160 (4K)</option>
+          <option value="1080x1920">1080 × 1920 (vertical)</option>
+          <option value="1080x1350">1080 × 1350 (feed 4:5)</option>
+          <option value="1080x1080">1080 × 1080 (quadrado)</option>
+        </select></div>
+        <div class="f"><label for="fps">FPS</label><select id="fps"><option>24</option><option>25</option><option selected>30</option><option>50</option><option>60</option></select></div>
+        <div class="f"><label for="fname">Nome do arquivo (vazio = nome da pessoa)</label><input id="fname" type="text" spellcheck="false"></div>
+      </div>
+      <div class="btns">
+        <button id="btnMov" class="primary">Exportar MOV (alfa)</button>
+        <button id="btnZip">Sequência PNG (.zip)</button>
+        <button id="btnPng">PNG do quadro atual</button>
+      </div>
+      <div class="bar"><i id="prog"></i></div>
+      <div id="status" role="status" aria-live="polite"></div>
+      <div class="row"><button id="reset" class="seg">Restaurar padrão</button></div>
+    </div>
+  </section>
+
+  <!-- PAINEL DE PARÂMETROS: acordeão. Só "Texto" começa aberto, porque é o que muda em toda peça;
+         o resto é ajuste fino e fica fechado para a tela ficar limpa. -->
+  <aside class="panel" aria-label="Parâmetros">
+    <details open>
+      <!-- TEXTO: nome, descrição e CRM. O CRM tem UF + número separados para garantir sempre o formato "CRM-UF: NÚMERO". -->
+      <summary>Texto</summary>
+      <div class="fields">
+        <div class="f full"><label for="title">Nome / título</label><textarea id="title" rows="1" style="min-height:40px">Dra. Natália Nunes</textarea></div>
+        <div class="f full"><label for="desc">Descrição (Enter quebra a linha)</label><textarea id="desc">Médica oncologista Américas oncologia
+e Hospital Universitário dos Servidores do
+Estado - Unirio.</textarea></div>
+        <div class="f full"><label for="crmNum">CRM</label>
+          <div class="row"><select id="crmUF" aria-label="Estado do CRM" style="width:84px"></select><input id="crmNum" type="text" inputmode="numeric" placeholder="Número" style="flex:1"><button id="crmToggle" class="seg" type="button" aria-pressed="false">Ocultar CRM</button></div>
+          <!-- RQEs: uma linha por RQE (especialidade + número). O JS monta as linhas em #rqeList. -->
+          <label style="margin-top:8px">RQE (opcional)</label>
+          <div id="rqeList" class="rqe-list"></div>
+          <button id="rqeAdd" class="seg" type="button" style="align-self:flex-start">+ Adicionar RQE</button>
+          <span class="hint" id="crmPreview"></span></div>
+        <div class="f check full"><input id="autoCase" type="checkbox"><label for="autoCase">Formatar automático</label></div>
+        <div class="f check full"><input id="descCase" type="checkbox"><label for="descCase">Formatar Descrição</label></div>
+        <p class="hint">Deixe um campo vazio para não exibi-lo. Linhas longas quebram sozinhas.</p>
+      </div>
+    </details>
+
+    <details>
+      <!-- TIPOGRAFIA: tamanhos, pesos, entrelinhas e distâncias. Valores em px de 1080p (escalam para 4K etc.). -->
+      <summary>Tipografia</summary>
+      <div class="fields">
+        <div class="f"><label for="tSize">Nome · tamanho (px)</label><input id="tSize" type="number" min="10" max="400" step="1"></div>
+        <div class="f"><label for="tWeight">Nome · peso</label><select id="tWeight"></select></div>
+        <div class="f"><label for="dSize">Descrição · tamanho</label><input id="dSize" type="number" min="8" max="300" step="1"></div>
+        <div class="f"><label for="dWeight">Descrição · peso</label><select id="dWeight"></select></div>
+        <div class="f"><label for="tLH">Nome · entrelinha</label><input id="tLH" type="number" min="0" max="600" step="1"></div>
+        <div class="f"><label for="dLH">Descrição · entrelinha</label><input id="dLH" type="number" min="0" max="600" step="1"></div>
+        <div class="f"><label for="tTrack">Nome · espaçamento</label><input id="tTrack" type="number" min="-20" max="60" step="0.1"></div>
+        <div class="f"><label for="dTrack">Descrição · espaçamento</label><input id="dTrack" type="number" min="-20" max="60" step="0.1"></div>
+        <div class="f"><label for="gap">Distância nome → descrição</label><input id="gap" type="number" min="0" max="600" step="1"></div>
+        <div class="f"><label for="cSize">CRM · tamanho</label><input id="cSize" type="number" min="8" max="300" step="1"></div>
+        <div class="f"><label for="cWeight">CRM · peso</label><select id="cWeight"></select></div>
+        <div class="f"><label for="crmPos">CRM · posição</label><select id="crmPos"><option value="above">Acima da descrição</option><option value="below">Abaixo da descrição</option><option value="side">Ao lado do nome</option></select></div>
+        <div class="f"><label for="cTrack">CRM · espaçamento</label><input id="cTrack" type="number" min="-20" max="60" step="0.1"></div>
+        <div class="f"><label for="cGap">CRM · distância do texto anterior</label><input id="cGap" type="number" min="0" max="600" step="1"></div>
+        <div class="f"><label for="cSide">CRM · distância do nome</label><input id="cSide" type="number" min="0" max="600" step="1"></div>
+        <div class="f"><label for="align">Alinhamento</label><select id="align"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></div>
+        <div class="f full"><label for="fontFile">Fonte</label>
+          <div class="row"><select id="fontSel" style="flex:1"><option value="Montserrat">Montserrat (padrão)</option></select>
+          <label class="btn seg" for="fontFile" style="cursor:pointer">Carregar .ttf/.otf</label><input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2" hidden></div>
+        </div>
+      </div>
+    </details>
+
+    <details>
+      <!-- CORES: paletas rápidas mudam só a caixa e os textos neutros; a cor da marca vem da barra Identidade. -->
+      <summary>Cores</summary>
+      <div class="fields">
+        <div class="presets" id="presets"></div>
+        <div class="f"><label for="boxColor">Caixa</label><input id="boxColor" type="color"></div>
+        <div class="f"><label for="boxAlpha">Opacidade da caixa (%)</label><input id="boxAlpha" type="number" min="0" max="100" step="1"></div>
+        <div class="f"><label for="tColor">Nome</label><input id="tColor" type="color"></div>
+        <div class="f"><label for="dColor">Descrição</label><input id="dColor" type="color"></div>
+        <div class="f"><label for="cColor">CRM</label><input id="cColor" type="color"></div>
+        <div class="f"><label for="radius">Arredondamento das quinas (px)</label><input id="radius" type="number" min="0" max="400" step="1"></div>
+        <div class="f"><label for="dotsC1">Círculos · cor inicial</label><input id="dotsC1" type="color" data-dots></div>
+        <div class="f"><label for="dotsC2">Círculos · cor final</label><input id="dotsC2" type="color" data-dots></div>
+      </div>
+    </details>
+
+    <details>
+      <!-- CAIXA E POSIÇÃO: largura automática ou fixa, respiros e onde a caixa fica na tela. -->
+      <summary>Caixa e posição</summary>
+      <div class="fields">
+        <div class="f check full"><input id="fitAuto" type="checkbox"><label for="fitAuto">Ajustar à resolução (vertical, feed e quadrado se reposicionam sozinhos)</label></div>
+        <div class="f check full"><input id="autoW" type="checkbox"><label for="autoW">Largura automática (ajusta ao texto)</label></div>
+        <div class="f"><label for="boxW">Largura (px)</label><input id="boxW" type="number" min="50" max="8000" step="1"></div>
+        <div class="f"><label for="maxW">Largura máx. do texto (auto)</label><input id="maxW" type="number" min="50" max="8000" step="1"></div>
+        <div class="f"><label for="padX">Respiro lateral</label><input id="padX" type="number" min="0" max="600" step="1"></div>
+        <div class="f"><label for="padTop">Respiro superior</label><input id="padTop" type="number" min="0" max="600" step="1"></div>
+        <div class="f"><label for="padBot">Respiro inferior</label><input id="padBot" type="number" min="0" max="600" step="1"></div>
+        <div class="f full"><label for="pos">Posição</label><select id="pos">
+          <option value="center">Centro da tela</option>
+          <option value="lowerLeft">Terço inferior · esquerda</option>
+          <option value="lowerCenter">Terço inferior · centro</option>
+          <option value="lowerRight">Terço inferior · direita</option>
+        </select></div>
+        <div class="f"><label for="offX">Ajuste X (px)</label><input id="offX" type="number" step="1"></div>
+        <div class="f"><label for="offY">Ajuste Y (px)</label><input id="offY" type="number" step="1"></div>
+        <div class="f"><label for="margin">Margem da borda (terço inferior)</label><input id="margin" type="number" min="0" max="1000" step="1"></div>
+        <!-- Slider de tamanho: multiplica tudo (texto, caixa, respiros e círculos) mantendo as proporções -->
+        <div class="f full"><label for="scale">Tamanho do lettering: <span id="scaleVal">100%</span></label><input id="scale" type="range" min="40" max="160" step="1" style="accent-color:var(--accent)"></div>
+      </div>
+    </details>
+
+    <details>
+      <!-- CÍRCULOS: arco de bolinhas da marca no canto inferior esquerdo. Todos os campos têm data-dots
+                 para serem desativados juntos quando "Mostrar arco" está desmarcado. -->
+      <summary>Círculos</summary>
+      <div class="fields">
+        <div class="f check full"><input id="dotsOn" type="checkbox"><label for="dotsOn">Mostrar arco de círculos</label></div>
+        <div class="f"><label for="dotsStyle">Estilo</label><select id="dotsStyle" data-dots><option value="dots">Arco de bolinhas</option><option value="ring">Círculo com contorno</option></select></div>
+        <div class="f"><label for="ringSize">Contorno · diâmetro (px)</label><input id="ringSize" type="number" min="10" max="2000" step="1" data-dots data-ring></div>
+        <div class="f"><label for="ringWidth">Contorno · espessura (px)</label><input id="ringWidth" type="number" min="1" max="200" step="1" data-dots data-ring></div>
+        <div class="f"><label for="ringDur">Contorno · tempo para desenhar (s)</label><input id="ringDur" type="number" min="0.05" step="0.05" data-dots data-ring></div>
+        <div class="f"><label for="dotsAnchor">Ancorar no canto inferior esquerdo</label><select id="dotsAnchor" data-dots><option value="box">da caixa</option><option value="screen">da tela</option></select></div>
+        <div class="f"><label for="dotsCount">Quantidade</label><input id="dotsCount" type="number" min="1" max="30" step="1" data-dots></div>
+        <div class="f"><label for="dotsMax">Maior círculo (px)</label><input id="dotsMax" type="number" min="1" max="400" step="1" data-dots></div>
+        <div class="f"><label for="dotsMin">Menor círculo (px)</label><input id="dotsMin" type="number" min="1" max="400" step="1" data-dots></div>
+        <div class="f"><label for="dotsR">Raio do arco (px)</label><input id="dotsR" type="number" min="0" max="2000" step="1" data-dots></div>
+        <div class="f"><label for="dotsA0">Ângulo inicial (°)</label><input id="dotsA0" type="number" min="-720" max="720" step="1" data-dots></div>
+        <div class="f"><label for="dotsA1">Ângulo final (°)</label><input id="dotsA1" type="number" min="-720" max="720" step="1" data-dots></div>
+        <div class="f"><label for="dotsOffX">Ajuste X (px)</label><input id="dotsOffX" type="number" step="1" data-dots></div>
+        <div class="f"><label for="dotsOffY">Ajuste Y (px)</label><input id="dotsOffY" type="number" step="1" data-dots></div>
+        <div class="f"><label for="dotsStart">Início (s)</label><input id="dotsStart" type="number" min="0" step="0.01" data-dots></div>
+        <div class="f"><label for="dotsStagger">Intervalo entre círculos (s)</label><input id="dotsStagger" type="number" min="0" step="0.01" data-dots></div>
+        <div class="f"><label for="dotsDur">Duração de cada círculo (s)</label><input id="dotsDur" type="number" min="0.02" step="0.01" data-dots></div>
+        <p class="hint">O arco acompanha a curva da quina. Ângulos em graus: 180° à esquerda, 90° embaixo, 0° à direita. O primeiro círculo é o maior.</p>
+      </div>
+    </details>
+
+    <details>
+      <!-- ANIMAÇÃO: tempos em segundos. A animação é uma função pura do tempo (renderFrame),
+                 então o preview e a exportação produzem exatamente os mesmos quadros. -->
+      <summary>Animação</summary>
+      <div class="fields">
+        <div class="f"><label for="dur">Duração total (s)</label><input id="dur" type="number" min="0.5" max="60" step="0.1"></div>
+        <div class="f"><label for="origin">Caixa abre a partir</label><select id="origin"><option value="center">do centro</option><option value="left">da esquerda</option><option value="right">da direita</option><option value="none">sem abertura (fade)</option></select></div>
+        <div class="f"><label for="boxStart">Caixa · início (s)</label><input id="boxStart" type="number" min="0" step="0.01"></div>
+        <div class="f"><label for="boxDur">Caixa · duração (s)</label><input id="boxDur" type="number" min="0.05" step="0.01"></div>
+        <div class="f"><label for="tStart">Nome · início (s)</label><input id="tStart" type="number" min="0" step="0.01"></div>
+        <div class="f"><label for="tSpread">Nome · tempo de digitação (s)</label><input id="tSpread" type="number" min="0" step="0.01"></div>
+        <div class="f"><label for="dStart">Descrição · início (s)</label><input id="dStart" type="number" min="0" step="0.01"></div>
+        <div class="f"><label for="dSpread">Descrição · tempo de digitação (s)</label><input id="dSpread" type="number" min="0" step="0.01"></div>
+        <div class="f"><label for="charDur">Duração de cada letra (s)</label><input id="charDur" type="number" min="0.02" step="0.01"></div>
+        <div class="f"><label for="tDx">Deslize do nome (px)</label><input id="tDx" type="number" step="1"></div>
+        <div class="f"><label for="dDx">Deslize da descrição (px)</label><input id="dDx" type="number" step="1"></div>
+        <div class="f"><label for="cStart">CRM · início (s)</label><input id="cStart" type="number" min="0" step="0.01"></div>
+        <div class="f"><label for="cSpread">CRM · tempo de digitação (s)</label><input id="cSpread" type="number" min="0" step="0.01"></div>
+        <div class="f"><label for="cDx">Deslize do CRM (px)</label><input id="cDx" type="number" step="1"></div>
+        <div class="f"><label for="ease">Curva (cubic-bezier)</label><input id="ease" type="text" spellcheck="false"></div>
+        <div class="f check full"><input id="exitOn" type="checkbox"><label for="exitOn">Animação de saída no fim</label></div>
+        <div class="f"><label for="exitDur">Saída · duração (s)</label><input id="exitDur" type="number" min="0.1" step="0.05"></div>
+        <p class="hint">"Tempo de digitação" é quanto leva da primeira à última letra começar a aparecer, então textos maiores digitam mais rápido no mesmo tempo.</p>
+      </div>
+    </details>
+
+    <!-- ÚLTIMOS LETTERINGS: os 5 últimos exportados, salvos neste navegador. Sempre visível no fim do painel. -->
+    <div class="history-wrap">
+      <h2 class="history-title">Últimos letterings</h2>
+      <div id="history"></div>
+    </div>
+  </aside>
+</div>
+
+<!-- Toda a lógica: estado, layout, animação, preview e exportação -->
+<script src="script.js"></script>
+
+</body>
+</html>

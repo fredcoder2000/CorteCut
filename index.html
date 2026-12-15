@@ -18,12 +18,19 @@
 <header class="top">
   <div class="brand"><span class="mark" aria-hidden="true"></span><h1>Gerador de Cortes</h1></div>
   <!-- ETAPAS: as abas 2 e 3 só liberam depois de montar a timeline -->
+  <div class="navcol">
   <nav class="steps" aria-label="Etapas">
     <button class="step" data-step="1" aria-current="step"><b>1</b> Vídeo e cortes</button>
     <button class="step" data-step="2" disabled><b>2</b> Edit</button>
     <button class="step" data-step="3" disabled><b>3</b> Exportar</button>
-    <button class="step" data-step="4" hidden><b>▭</b> Rodapé</button>
   </nav>
+  <!-- abas dentro da edição (abrem abaixo de "Edit"): Rodapé e Lettering trazem os geradores para dentro do app -->
+  <nav class="subnav" id="subnav" aria-label="Edit tabs" hidden>
+    <button class="sub" data-step="2">Timeline</button>
+    <button class="sub" data-step="4" hidden>▭ Rodapé <i data-close="4" title="Fechar aba" aria-label="Fechar aba do rodapé">×</i></button>
+    <button class="sub" data-step="5" hidden>Aa Lettering <i data-close="5" title="Fechar aba" aria-label="Fechar aba do lettering">×</i></button>
+  </nav>
+  </div>
   <!-- PROJETO: nome, abrir (.zip/.json) e salvar (pacote .zip com tudo) -->
   <div class="proj">
     <input id="projName" type="text" placeholder="Projeto sem nome" aria-label="Nome do projeto" spellcheck="false">
@@ -167,6 +174,21 @@
     <div class="row"><button id="footImport" class="primary">Importar PNG do rodapé</button><input id="fileFooter" type="file" accept="image/png" hidden></div>
   </div>
   <iframe id="footFrame" class="footframe" title="Gerador de rodapé"></iframe>
+</main>
+
+<!-- ============ ABA DO LETTERING: o Gerador de Lettering dentro do app ============ -->
+<main id="step5" class="view s4" hidden>
+  <div class="footbar">
+    <button id="letBack" class="ghost">← Voltar para a timeline</button>
+    <p class="hint">Monte o lettering no gerador (nome, CRM, descrição, estilo e tempos) e clique em <b id="letAddLabel">Adicionar ao vídeo</b>. Ele entra no cursor da timeline e se ajusta aos três formatos.</p>
+    <button id="letAdd" class="primary">Adicionar ao vídeo</button>
+  </div>
+  <div id="letNote" class="card" hidden>
+    <h2>Gerador de lettering</h2>
+    <p class="hint">Nesta visualização o gerador de lettering não abre aqui dentro. Use a versão publicada (<a href="https://rafaelrriva.github.io/GeradorCortes/" target="_blank" rel="noopener">rafaelrriva.github.io/GeradorCortes</a>) ou adicione um lettering simples e edite pelo painel da timeline.</p>
+    <div class="row"><button id="letBasic" class="primary">Adicionar lettering simples</button></div>
+  </div>
+  <iframe id="letFrame" class="footframe" title="Gerador de lettering"></iframe>
 </main>
 
 <!-- ============ ETAPA 3: exportação ============ -->

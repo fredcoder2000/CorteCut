@@ -17,10 +17,14 @@ export let W = 1080, H = 1920, FMT = "reels";
 export function useFormat(id){ const f = FORMATS[id] || FORMATS.reels; W = f.W; H = f.H; FMT = f.id; return f; }
 const SHORT = () => Math.min(W, H);
 
+/* padrão: Reels e Square preenchem a tela; Wide mostra o vídeo inteiro com o fundo desfocado no máximo */
+export function defaultFrame(fid){
+  return fid === "wide" ? { mode: "fit", x: 0.5, y: 0.5, zoom: 1, bg: "blur", blur: 100, dim: 0.28, bgColor: "#000000" } : { mode: "fill", x: 0.5, y: 0.5, zoom: 1 };
+}
 /* enquadramento de um corte no formato atual (cada formato tem o seu) */
 export function frameOf(clip, fid = FMT){
   if (!clip.frames) clip.frames = {};
-  if (!clip.frames[fid]) clip.frames[fid] = clip.frame && fid === "reels" ? clip.frame : { mode: "fill", x: 0.5, y: 0.5, zoom: 1 };
+  if (!clip.frames[fid]) clip.frames[fid] = clip.frame && fid === "reels" ? clip.frame : defaultFrame(fid);
   return clip.frames[fid];
 }
 /* posição de uma sobreposição, relativa ao quadro: rx/ry = centro (fração da largura/altura),
@@ -96,7 +100,7 @@ export function sourceRect(fr, sw, sh){
 }
 /* Fundo do modo "fit": bg = "blur" (o próprio vídeo desfocado) ou "solid" (cor sólida, preto por padrão).
    blur = intensidade 0–100 (0 = sem desfoque); dim = escurecimento 0–1 por cima do fundo. */
-export const FIT_DEFAULTS = { bg: "blur", blur: 35, dim: 0.28, bgColor: "#000000" };
+export const FIT_DEFAULTS = { bg: "blur", blur: 100, dim: 0.28, bgColor: "#000000" };
 function drawFitBackground(ctx, el, sw, sh, fr){
   const o = { ...FIT_DEFAULTS, ...fr };
   ctx.save();

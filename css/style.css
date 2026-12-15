@@ -244,3 +244,13 @@ input[type=range]{accent-color:var(--green);width:100%}
 .footframe{width:100%;height:calc(100vh - 170px);min-height:560px;border:1px solid var(--line);border-radius:var(--r);background:#fff}
 .prem{display:flex;flex-direction:column;gap:12px;padding-top:18px;margin-top:6px;border-top:1px solid var(--line)}
 .dk:has(.foot){background:#fff}.dk .ic.foot{color:#563f99;font-size:calc(12px * var(--s))}
+
+/* abas da edição (abaixo de "Edit") */
+.navcol{display:flex;flex-direction:column;align-items:flex-start}
+.subnav{display:flex;gap:4px;align-items:center;margin-top:-1px}
+.sub{border:1px solid var(--line);background:var(--s1);color:var(--muted);padding:6px 12px;font-size:12.5px;border-radius:0 0 12px 12px;border-top:0}
+.sub[aria-current="page"]{background:var(--fg);color:#0e100f;border-color:var(--fg)}
+.sub i{font-style:normal;margin-left:4px;opacity:.6;padding:0 2px;border-radius:4px}
+.sub i:hover{opacity:1;background:rgba(0,0,0,.15)}
+/* caixa de seleção na timeline */
+.marquee{position:absolute;z-index:7;border:1px solid var(--green);background:rgba(10,228,72,.1);pointer-events:none;border-radius:3px}
