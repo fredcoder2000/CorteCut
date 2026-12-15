@@ -178,6 +178,10 @@
           <b>Automático</b>
           <label class="check"><input id="autoFace" type="checkbox" checked> Enquadrar no rosto</label>
           <div class="row">
+            <label class="check"><input id="autoZoom" type="checkbox" checked> Zoom in leve em cada corte, entrando no rosto</label>
+            <select id="zoomAmt" aria-label="Intensidade do zoom" style="width:auto"><option value="1.05">Sutil (5%)</option><option value="1.08" selected>Leve (8%)</option><option value="1.12">Médio (12%)</option><option value="1.2">Forte (20%)</option></select>
+          </div>
+          <div class="row">
             <label class="check"><input id="autoCap" type="checkbox" checked> Legendas automáticas (animação Pop)</label>
             <select id="capModel" aria-label="Qualidade da transcrição" style="width:auto">
               <option value="onnx-community/whisper-small_timestamped">No navegador · precisa (baixa ~250 MB na 1ª vez)</option>

@@ -68,7 +68,9 @@ ${caps ? `4. Legendas: importe "legendas.srt" e arraste para a timeline (vira um
 ` : ""}
 O que vem pronto: cortes e ordem, escala e posição de cada corte em cada formato, fundo desfocado do modo Fit,
 mídias com posição, opacidade e fades, letterings (vídeos .mov com transparência, um por formato), trilha com volume e fades.
-O que ajustar no Premiere: animação das legendas (o SRT leva só o texto e o tempo), escurecimento do fundo do modo Fit.
+O que ajustar no Premiere: animação das legendas (o SRT leva só o texto e o tempo), escurecimento do fundo do modo Fit${p.clips.some(c => c.zoom) ? `,
+e o zoom in de cada corte (a camada Zoom não vai no XML: o Premiere não importa bem keyframes de posição; refaça com
+keyframes de Escala no Controle de efeitos, ancorando no rosto)` : ""}.
 Gerado pelo Gerador de Cortes.
 `;
   const all = [

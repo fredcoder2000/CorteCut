@@ -137,6 +137,27 @@ function drawMain(ctx, el, fr){
   ctx.drawImage(el, r.x, r.y, r.w, r.h);
 }
 
+/* ---------- camada de zoom: um zoom in lento em cada corte inteiro ----------
+   clip.zoom = { amount, follow, x, y, ease }:
+   amount = escala no fim do corte (1,08 = 8% mais perto) · follow = "face" (rosto do corte), "center" ou "custom" (x, y)
+   ease = "smooth" (acelera e desacelera) ou "linear". O ponto escolhido fica parado na tela enquanto o resto aproxima,
+   então o zoom "entra" no rosto. Vale igual para os três formatos e vai junto na exportação. */
+export const ZOOM_DEFAULTS = { amount: 1.08, follow: "face", x: 0.5, y: 0.42, ease: "smooth" };
+export function zoomTarget(clip){
+  const z = { ...ZOOM_DEFAULTS, ...clip.zoom };
+  if (z.follow === "face" && clip.face) return { x: clip.face.x, y: clip.face.y };
+  if (z.follow === "custom") return { x: z.x, y: z.y };
+  return { x: 0.5, y: 0.45 };
+}
+/* escala e ponto fixo (em px do quadro) do zoom no instante t (0..1 do corte) */
+export function zoomAt(clip, t, sw, sh){
+  const z = clip.zoom; if (!z || !(z.amount > 1.0001) || !sw) return null;
+  const k = Math.max(0, Math.min(1, t)), e = (z.ease || "smooth") === "linear" ? k : 0.5 - Math.cos(Math.PI * k) / 2;
+  const r = sourceRect(frameOf(clip), sw, sh), tg = zoomTarget(clip);
+  return { s: 1 + (z.amount - 1) * e,
+    fx: Math.max(0, Math.min(W, r.x + tg.x * r.w)), fy: Math.max(0, Math.min(H, r.y + tg.y * r.h)) };
+}
+
 /* ---------- sobreposições ---------- */
 function fadeMul(o, T){
   const t = T - o.start; let m = 1;
@@ -174,7 +195,14 @@ export function drawFrame(ctx, p, T, src, scale = 1, fid){
   ctx.globalAlpha = 1;
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
   const at = clipAt(p, T);
-  if (at){ const el = src.main(at.clip); if (el) drawMain(ctx, el, frameOf(at.clip)); }
+  if (at){
+    const el = src.main(at.clip);
+    if (el){
+      const c = at.clip, d = c.out - c.in, z = zoomAt(c, d > 0 ? (T - at.start) / d : 0, el.videoWidth || el.naturalWidth, el.videoHeight || el.naturalHeight);
+      if (z){ ctx.save(); ctx.translate(z.fx, z.fy); ctx.scale(z.s, z.s); ctx.translate(-z.fx, -z.fy); drawMain(ctx, el, frameOf(c)); ctx.restore(); }
+      else drawMain(ctx, el, frameOf(c));
+    }
+  }
   const list = p.overlays.filter(o => o.kind !== "caption" && isActive(o, T)).sort((a, b) => a.track - b.track);
   for (const o of list){
     if (o.kind === "lettering"){ drawLettering(ctx, o, T); continue; }

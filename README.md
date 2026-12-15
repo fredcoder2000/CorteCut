@@ -19,6 +19,7 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 - **Speakers:** busque no banco de letterings quem aparece no vídeo (por exemplo, Dr. Remo). O lettering de cada um entra sozinho no começo dos cortes em que ele fala. Com mais de um speaker, cada corte ganha um seletor para dizer quem fala nele.
 - **Legendas automáticas** (animação Pop): a fala de cada corte é transcrita logo depois da importação, no navegador (Whisper; na primeira vez baixa 80 a 250 MB) ou pela Groq (veja abaixo). As transcrições ficam guardadas, então remontar ou aparar não transcreve de novo.
 - **Enquadrar no rosto:** o app acha o rosto de quem fala em cada corte (detector de ~15 MB, baixado na primeira vez). No **Square** o vídeo centraliza e aproxima no rosto (até 1,8×, com o rosto ocupando uns 30% da altura e os olhos um pouco acima do meio); no **Reels** centraliza sem aproximar; o **Wide** continua mostrando o vídeo inteiro. Funciona com vídeos horizontais e verticais, e o botão **Reframe on face** refaz um corte.
+- **Zoom in leve em cada corte** (ligado por padrão): cria a camada **Zoom** com um zoom lento em cada corte inteiro, entrando no rosto. Escolha a intensidade na importação (5%, 8%, 12% ou 20%).
 - **Importar para a timeline** fecha a janela e monta tudo. Para mudar a lista depois, use o ícone de vídeo e cortes, à esquerda.
 
 **2. Edit** (os termos da edição ficam em inglês, como no Premiere)
@@ -27,6 +28,11 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
   - Mídias e rodapé guardam a posição relativa ao quadro e se ajustam sozinhos à largura de cada formato. Em "Position applies to" dá para ajustar só o formato atual (**1:1 only**, por exemplo) e depois voltar com "Match others".
   - **Lettering e legendas não sincronizam o tamanho:** cada formato tem o seu. A legenda começa com 62 px no Reels, 56 px no Square e 50 px no Wide (com linha mais larga), e o tamanho, a largura e a altura ajustados num formato não mudam os outros. A escala e a posição do lettering também são de cada formato. Texto, tempos, estilo e animação continuam os mesmos nos três.
   - As legendas sobem sozinhas quando um lettering aparece embaixo delas.
+- **Camada Zoom:** faixa laranja logo acima do vídeo, um item por corte, que acompanha o corte quando você apara, divide ou muda a ordem. Clique num item para ajustar:
+  - **Zoom amount:** quanto aproxima até o fim do corte (0 a 50%).
+  - **Zoom into:** **Face** (o rosto encontrado no corte), **Center** ou **Custom point**. O ponto escolhido fica parado na tela enquanto a imagem aproxima. No preview aparece um alvo laranja: arraste para mudar o ponto.
+  - **Smooth** (acelera e desacelera) ou **Linear**; **Apply to all clips**; **Remove zoom**. Um corte sem zoom ganha um pelo botão **+ Add zoom** no painel do corte.
+  - O zoom vale igual para os três formatos e sai no MP4. No pacote do Premiere ele não vai (o Premiere não importa bem keyframes de posição): o LEIA-ME avisa.
 - **Cortes:** arraste as bordas para ajustar o início e o fim. Dá para estender além do tempo da lista, porque o original nunca é cortado. Arraste o meio de um corte para mudar a ordem e use **S** para dividir no cursor.
 - **Enquadramento:** clique no vídeo do preview e arraste para reposicionar. No painel há zoom, "Preencher" ou "Inteiro + fundo desfocado", e "Aplicar a todos".
 - **Barra da esquerda, grupo de mídias** (abaixo do banco): **+** importa imagens, vídeos e áudio; **Aa** adiciona lettering; **CC** adiciona legenda; **▭** abre o rodapé; **♪** adiciona trilha. As mídias importadas aparecem logo abaixo, na mesma barra: arraste para a timeline ou dê dois cliques para colocar no cursor.
