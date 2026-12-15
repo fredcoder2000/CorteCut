@@ -131,5 +131,5 @@ export async function exportMp4(p, media, opts){
   muxer.finalize();
   for (const v of [main, ...ovVideos.values()]){ v.removeAttribute("src"); v.load(); }
   onProgress(1, "Pronto.");
-  return { blob: new Blob([muxer.target.buffer], { type: "video/mp4" }), warnings };
+  return { blob: new Blob([muxer.target.buffer], { type: "video/mp4" }), warnings, info: { video: vcfg.codec, hw: vcfg.hardwareAcceleration || "", audio: acfg?.cfg.codec || "nenhum", frames: N, size: `${w}x${h}` } };
 }

@@ -9,6 +9,7 @@ import { decodeFile, computePeaks, drawPeaks } from "./audio.js";
 import { Player } from "./player.js";
 import { exportMp4, exportSupported } from "./export.js";
 import { findFaces, panForFace } from "./reframe.js";
+import { log } from "./debug.js";
 
 /* ================= estado ================= */
 const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false };
@@ -52,14 +53,15 @@ function loadSource(file){
     const mb = (file.size / 1e6).toFixed(file.size > 1e8 ? 0 : 1);
     $("srcInfo").textContent = `${file.name} · ${fmtTime(P.source.duration)} · ${P.source.w}×${P.source.h} · ${mb} MB`;
     player.setSource(url);
+    log("ok", `vídeo aberto: ${file.name} · ${P.source.w}×${P.source.h} · ${P.source.duration.toFixed(2)}s · ${file.type || "tipo?"}`);
     setStatus($("s1Status"), "");
     refreshCuts();
     // áudio em segundo plano: forma de onda na timeline e mixagem na exportação
     mainPeaks = null;
-    mainBufPromise = decodeFile(file).then(buf => { if (buf){ mainPeaks = computePeaks(buf); renderTimeline(true); } return buf; })
+    mainBufPromise = decodeFile(file).then(buf => { log(buf ? "ok" : "aviso", buf ? `áudio lido: ${buf.numberOfChannels} canais · ${buf.duration.toFixed(1)}s` : "o vídeo não tem áudio legível"); if (buf){ mainPeaks = computePeaks(buf); renderTimeline(true); } return buf; })
       .catch(err => { console.warn(err); setStatus($("s1Status"), "Não consegui ler o áudio deste vídeo no navegador: a exportação sairá só com a trilha.", "warn"); return null; });
   };
-  srcVideo.onerror = () => setStatus($("s1Status"), "O navegador não conseguiu abrir este vídeo. Tente MP4 (H.264).", "err");
+  srcVideo.onerror = () => log("erro", "o <video> não abriu o arquivo", srcVideo.error?.message || srcVideo.error?.code) || setStatus($("s1Status"), "O navegador não conseguiu abrir este vídeo. Tente MP4 (H.264).", "err");
 }
 $("fileSource").addEventListener("change", e => loadSource(e.target.files[0]));
 for (const el of [$("drop"), $("srcBox")]){
@@ -112,6 +114,7 @@ async function build(whole){
   const cuts = whole ? [{ start: 0, end: S.duration, label: S.name }] : parsed.cuts.filter(c => c.ok);
   P.clips = cuts.map(c => ({ id: uid(), in: r3(c.start), out: r3(Math.min(c.end, S.duration)), label: c.label || "", frame: newFrame() })).filter(c => c.out - c.in >= MIN_CLIP);
   if (!P.clips.length) return;
+  log("info", `montando timeline com ${P.clips.length} corte(s)`);
   srcVideo.pause();
   const sourceIsWide = S.w / S.h > W / H + 0.01;
   if ($("autoFace").checked && sourceIsWide){
@@ -119,6 +122,7 @@ async function build(whole){
     setStatus($("s1Status"), "Procurando o rosto em cada corte… (na primeira vez baixa o detector, ~15 MB)");
     try {
       const xs = await findFaces(S.url, P.clips, (d, t) => setStatus($("s1Status"), `Procurando o rosto em cada corte… ${Math.round(d / t * 100)}%`));
+      log("info", "rostos (centro x por corte):", xs);
       let found = 0;
       xs.forEach((fx, i) => { if (fx != null){ P.clips[i].frame.x = r3(panForFace(fx, S.w, S.h, W, H)); found++; } });
       setStatus($("s1Status"), `Rosto encontrado em ${found} de ${P.clips.length} cortes. Os outros ficaram centralizados.`, "ok");
@@ -249,8 +253,9 @@ async function addMediaFile(file, forceAudio = false){
       m.bufPromise = decodeFile(file).then(buf => { m.buf = buf; if (buf){ m.peaks = computePeaks(buf); m.duration = buf.duration; renderTimeline(true); } return buf; })
         .catch(() => { toast("Não consegui ler o áudio desse arquivo para exportar.", "warn"); return null; });
     }
-  } catch (err){ console.warn(err); toast(`Não consegui abrir "${file.name}".`, "warn"); return null; }
+  } catch (err){ log("erro", `não abriu ${file.name}:`, err); toast(`Não consegui abrir "${file.name}".`, "warn"); return null; }
   media.set(m.id, m); renderBin();
+  log("ok", `mídia adicionada: ${m.kind} · ${m.name}${m.w ? ` · ${m.w}×${m.h}` : ""}${m.duration ? ` · ${m.duration.toFixed(1)}s` : ""}`);
   return m;
 }
 function renderBin(){
@@ -807,7 +812,7 @@ function renderInspector(){
         ${check("dotsOn", "Círculos da marca", "L")}
         ${check("exitOn", "Animação de saída no fim", "L")}
         ${range("s", "Tamanho", 0.3, 2.5, 0.01, "item", "%")}
-        <div class="row"><button class="seg" id="resetPos">Posição padrão</button><a class="btn seg" href="../GeradorLettering/" target="_blank" rel="noopener">Ajustes finos no Gerador de Lettering ↗</a></div>
+        <div class="row"><button class="seg" id="resetPos">Posição padrão</button><a class="btn seg" href="https://rafaelrriva.github.io/GeradorLettering/" target="_blank" rel="noopener">Ajustes finos no Gerador de Lettering ↗</a></div>
         <p class="hint" style="margin:0">Tipografia, cores e tempos vêm do que estiver salvo no Gerador de Lettering deste navegador. <button class="seg" id="reloadStyle">Recarregar estilo salvo</button></p>
       </div>`;
   } else if (sel.type === "ov"){
@@ -919,22 +924,38 @@ $("doExport").addEventListener("click", async () => {
     prog(0, "Lendo o áudio…");
     const mainBuf = mainBufPromise ? await mainBufPromise : null;
     const musicBuf = P.music ? await (media.get(P.music.mediaId)?.bufPromise ?? null) : null;
-    const { blob, warnings } = await exportMp4(P, media, {
+    log("info", `exportação: ${$("expRes").selectedOptions[0].text} · ${$("expFps").value} fps · ${$("expQ").selectedOptions[0].text} · áudio original ${mainBuf ? "sim" : "não"} · trilha ${musicBuf ? "sim" : "não"}`);
+    const tExp = performance.now();
+    const { blob, warnings, info } = await exportMp4(P, media, {
       fps: +$("expFps").value, scale: +$("expRes").value, bitrate: +$("expQ").value,
       mainBuf, musicBuf, onProgress: prog, signal: abortCtl.signal,
     });
+    log("ok", `exportado em ${((performance.now() - tExp) / 1000).toFixed(1)}s · ${(blob.size / 1e6).toFixed(1)} MB`, info);
+    lastExport = { blob };
     const url = URL.createObjectURL(blob);
     const name = ($("expName").value.trim() || baseName() + "_reels").replace(/[^\w.\- ]+/g, "_").replace(/\.mp4$/i, "") + ".mp4";
-    $("resultVideo").src = url; $("download").href = url; $("download").download = name;
+    $("resultVideo").src = url; $("download").href = url; $("download").download = name; lastExport.name = name;
     $("expResult").hidden = false;
     setStatus($("expStatus"), `Pronto: ${name} · ${(blob.size / 1e6).toFixed(1)} MB${warnings.length ? " · " + warnings.join(" ") : ""}`, warnings.length ? "warn" : "ok");
   } catch (err){
     if (err.name === "AbortError") setStatus($("expStatus"), "Exportação cancelada.", "warn");
-    else { console.error(err); setStatus($("expStatus"), "Erro na exportação: " + (err.message || err), "err"); }
+    else { log("erro", "exportação falhou:", err); setStatus($("expStatus"), "Erro na exportação: " + (err.message || err), "err"); }
     prog(0);
   } finally { $("doExport").disabled = false; $("cancelExport").hidden = true; abortCtl = null; }
 });
 $("cancelExport").addEventListener("click", () => abortCtl?.abort());
+/* Dentro de um artefato do Claude o navegador não deixa baixar direto: o arquivo passa pelo recurso "downloads". */
+let lastExport = null;
+$("download").addEventListener("click", async e => {
+  if (!(window.claude && typeof window.claude.use === "function") || !lastExport) return;
+  e.preventDefault();
+  try {
+    const dl = await window.claude.use("downloads");
+    if (!dl){ toast("Download indisponível nesta visualização.", "warn"); return; }
+    await dl.save({ filename: lastExport.name, data: lastExport.blob });
+    log("ok", "download confirmado");
+  } catch (err){ log("aviso", "download não concluído:", err?.code || err); if (err?.code !== "declined") toast("Não deu para baixar aqui: " + (err?.message || err?.code || err), "warn"); }
+});
 
 /* ================= avisos rápidos ================= */
 let toastT = null;
