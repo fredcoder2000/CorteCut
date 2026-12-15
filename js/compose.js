@@ -39,6 +39,8 @@ export function letteringFor(ov){
   return e;
 }
 export async function loadAllFonts(p){
+  const cs = p.capStyle || CAP_DEFAULTS;
+  try { await document.fonts.load(captionFont(cs), "Legenda ÁÇÕ"); } catch (e) {}
   await Promise.all(p.overlays.filter(o => o.kind === "lettering").map(o => letteringFor(o).eng.requestFonts()));
   for (const o of p.overlays) if (o.kind === "lettering"){ const e = letteringFor(o); e.L = e.eng.layout(W, H); }
 }
@@ -106,7 +108,7 @@ export function drawFrame(ctx, p, T, src, scale = 1){
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
   const at = clipAt(p, T);
   if (at){ const el = src.main(at.clip); if (el) drawMain(ctx, el, at.clip.frame); }
-  const list = p.overlays.filter(o => isActive(o, T)).sort((a, b) => a.track - b.track);
+  const list = p.overlays.filter(o => o.kind !== "caption" && isActive(o, T)).sort((a, b) => a.track - b.track);
   for (const o of list){
     if (o.kind === "lettering"){ drawLettering(ctx, o, T); continue; }
     const el = src.media(o); if (!el) continue;
@@ -116,6 +118,55 @@ export function drawFrame(ctx, p, T, src, scale = 1){
     const r = mediaRect(o, ew, eh);
     ctx.globalAlpha = a; ctx.drawImage(el, r.x, r.y, r.w, r.h); ctx.globalAlpha = 1;
   }
+  // legendas: camada própria, sempre por cima e em px do reels (não acompanham zoom nem enquadramento do vídeo)
+  for (const o of p.overlays) if (o.kind === "caption" && isActive(o, T)) drawCaption(ctx, o, p.capStyle || CAP_DEFAULTS);
+}
+
+/* ---------- legendas ---------- */
+export const CAP_DEFAULTS = { size: 62, weight: 700, color: "#ffffff", style: "box", boxColor: "#000000", boxAlpha: 0.62, y: 0.7, maxW: 0.84, upper: false, font: "Montserrat" };
+const capCtx = document.createElement("canvas").getContext("2d");
+export function captionFont(cs){ return `${cs.weight} ${cs.size}px "${cs.font}", "Montserrat", sans-serif`; }
+function capLines(o, cs){
+  capCtx.font = captionFont(cs);
+  const text = cs.upper ? String(o.text || "").toLocaleUpperCase("pt-BR") : String(o.text || "");
+  const maxW = cs.maxW * W, out = [];
+  for (const para of text.split("\n")){
+    let line = "";
+    for (const w of para.split(/\s+/).filter(Boolean)){
+      const t = line ? line + " " + w : w;
+      if (line && capCtx.measureText(t).width > maxW){ out.push(line); line = w; } else line = t;
+    }
+    if (line) out.push(line);
+  }
+  return out;
+}
+/* Caixa ocupada pela legenda (para clicar/arrastar no preview). */
+export function captionBox(o, cs = CAP_DEFAULTS){
+  const lines = capLines(o, cs); capCtx.font = captionFont(cs);
+  const lh = cs.size * 1.28, h = lines.length * lh, w = Math.max(40, ...lines.map(l => capCtx.measureText(l).width));
+  const pad = cs.size * 0.32, cy = cs.y * H;
+  return { x: (W - w) / 2 - pad, y: cy - h / 2 - pad * 0.6, w: w + pad * 2, h: h + pad * 1.2, lines, lh };
+}
+function drawCaption(ctx, o, cs){
+  const b = captionBox(o, cs); if (!b.lines.length) return;
+  ctx.save();
+  ctx.font = captionFont(cs); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+  const pad = cs.size * 0.32, top = cs.y * H - b.lines.length * b.lh / 2;
+  b.lines.forEach((l, i) => {
+    const cy = top + b.lh * (i + 0.5), w = ctx.measureText(l).width;
+    if (cs.style === "box"){
+      ctx.globalAlpha = cs.boxAlpha; ctx.fillStyle = cs.boxColor;
+      const x = W / 2 - w / 2 - pad, y = cy - b.lh / 2, bw = w + pad * 2, r = cs.size * 0.18;
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, bw, b.lh, r) : ctx.rect(x, y, bw, b.lh); ctx.fill();
+      ctx.globalAlpha = 1;
+    } else if (cs.style === "outline"){
+      ctx.strokeStyle = cs.boxColor; ctx.lineWidth = cs.size * 0.16; ctx.strokeText(l, W / 2, cy);
+    } else {
+      ctx.shadowColor = "rgba(0,0,0,.65)"; ctx.shadowBlur = cs.size * 0.25; ctx.shadowOffsetY = cs.size * 0.04;
+    }
+    ctx.fillStyle = cs.color; ctx.fillText(l, W / 2, cy);
+  });
+  ctx.restore();
 }
 
 /* Guias da área segura do Reels (só no preview): topo, rodapé com legenda/botões e coluna de ícones à direita. */

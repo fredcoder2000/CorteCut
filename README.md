@@ -22,7 +22,10 @@ Transforma um vídeo longo num reels 9:16 a partir de uma lista de cortes, com e
 - **Lettering:** use **+ Lettering**. É o mesmo motor do [Gerador de Lettering](https://github.com/rafaelrriva/GeradorLettering). No GitHub Pages os dois ficam no mesmo site, então o estilo salvo no Gerador de Lettering (tipografia, cores, tempos) e os últimos letterings exportados aparecem aqui.
 - **Mídias:** use **+ Mídia** ou arraste imagens e vídeos do computador direto para a timeline. As camadas de cima ficam na frente. No preview, arraste para mover e use o quadrado do canto para redimensionar.
 - **Trilha:** use **+ Trilha**. Na timeline, arraste as bordas para cortar e as bolinhas brancas para ajustar o fade in e o fade out. O volume fica no painel.
-- **Atalhos:** Espaço tocar · S dividir · Delete excluir · ← → quadro a quadro (Shift = 1 s) · Ctrl+Z / Ctrl+Shift+Z.
+- **Enquadramento com gizmo:** ao selecionar um corte, aparecem o contorno do vídeo com alças nos cantos (zoom), o vídeo fora do quadro em transparência e uma barra vertical de zoom.
+- **Legendas:** ficam numa faixa própria (Legendas), por cima de tudo, e não acompanham o zoom nem o enquadramento do vídeo. Use **+ Legenda** ou "Criar legendas a partir das falas", que pega o texto entre aspas da lista de cortes. O estilo (caixa, contorno ou sombra, tamanho e altura) vale para todas.
+- **Snap:** botão "Snap" na barra ou tecla S.
+- **Atalhos do Premiere Pro:** Espaço · J/K/L (repita para acelerar) · V seleção · C navalha · S snap · Ctrl/Cmd+K dividir (com Shift: todas as faixas) · Q/W aparar até o cursor · ↑/↓ pontos de edição · ←/→ quadro (Shift = 5) · Home/End · = e - zoom · \ ajustar · Delete / Shift+Delete (fecha o espaço) · Ctrl/Cmd+C, X, V · Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z.
 
 **3. Exportar**
 - Gera um MP4 (H.264) em 1080×1920 ou 720×1280, com o áudio dos cortes mixado com a trilha.

@@ -59,7 +59,14 @@
 <main id="step2" class="view s2" hidden>
   <div class="ed">
     <section class="previewcol">
-      <div class="stage" id="stage"><canvas id="view" width="540" height="960" aria-label="Preview do reels"></canvas></div>
+      <div class="stage" id="stage">
+        <canvas id="ghost" aria-hidden="true"></canvas>
+        <canvas id="view" width="540" height="960" aria-label="Preview do reels"></canvas>
+        <!-- gizmo de transformação: contorno + alças nos cantos (arrastar o meio é feito no próprio preview) -->
+        <div id="gizmo" class="gizmo" hidden><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div>
+        <!-- barra vertical de zoom do vídeo selecionado -->
+        <div id="zoomBar" class="zoombar" hidden><span>+</span><input id="zoomV" type="range" min="0.5" max="4" step="0.01" orient="vertical" aria-label="Zoom do vídeo"><span>−</span><output id="zoomOut">100%</output></div>
+      </div>
       <div class="transport">
         <button id="toStart" class="seg" aria-label="Voltar ao início">⏮</button>
         <button id="play" class="primary" aria-label="Reproduzir">▶</button>
@@ -76,12 +83,16 @@
       <button id="addLettering">+ Lettering</button>
       <button id="addMedia">+ Mídia</button>
       <button id="addMusic">+ Trilha</button>
+      <button id="addCaption">+ Legenda</button>
       <input id="fileMedia" type="file" accept="image/*,video/*" multiple hidden>
       <input id="fileMusic" type="file" accept="audio/*,video/*" hidden>
     </div>
     <div id="bin" class="bin" aria-label="Mídias (arraste para a timeline)"></div>
     <div class="row">
-      <button id="split" class="seg" title="Dividir no cursor (S)">✂ Dividir</button>
+      <button class="seg" data-tool="select" aria-pressed="true" title="Ferramenta de seleção (V)">↖ Seleção</button>
+      <button class="seg" data-tool="razor" aria-pressed="false" title="Ferramenta navalha: clique num item para cortar (C)">✂ Navalha</button>
+      <button id="snapBtn" class="seg" aria-pressed="true" title="Encaixe automático (S)">Snap</button>
+      <button id="split" class="seg" title="Dividir no cursor (Ctrl/Cmd+K)">Dividir</button>
       <button id="del" class="seg" title="Excluir (Delete)">Excluir</button>
       <button id="undo" class="seg" title="Desfazer (Ctrl+Z)">↶</button>
       <button id="redo" class="seg" title="Refazer (Ctrl+Shift+Z)">↷</button>
@@ -93,7 +104,16 @@
     <div class="tl-heads" id="tlHeads"></div>
     <div class="tl-scroll" id="tlScroll"><div class="tl-content" id="tlContent"></div></div>
   </div>
-  <p class="hint keys">Arraste as bordas para ajustar o tempo, o meio para mover. Atalhos: Espaço tocar · S dividir · Delete excluir · ← → quadro a quadro (Shift = 1 s) · Ctrl+Z desfazer.</p>
+  <details class="hint keys"><summary>Atalhos (mesmos do Premiere Pro)</summary>
+    <div class="keygrid">
+      <span><b class="kbd">Espaço</b> tocar / parar</span><span><b class="kbd">J</b> <b class="kbd">K</b> <b class="kbd">L</b> ré · parar · avançar (repita para acelerar)</span>
+      <span><b class="kbd">V</b> seleção · <b class="kbd">C</b> navalha</span><span><b class="kbd">S</b> liga/desliga o snap</span>
+      <span><b class="kbd">Ctrl/Cmd+K</b> dividir no cursor · <b class="kbd">+Shift</b> todas as faixas</span><span><b class="kbd">Q</b> / <b class="kbd">W</b> aparar início / fim do corte até o cursor</span>
+      <span><b class="kbd">↑</b> <b class="kbd">↓</b> ponto de edição anterior / próximo</span><span><b class="kbd">←</b> <b class="kbd">→</b> 1 quadro · <b class="kbd">Shift</b> 5 quadros</span>
+      <span><b class="kbd">Home</b> / <b class="kbd">End</b> início / fim</span><span><b class="kbd">=</b> <b class="kbd">-</b> zoom · <b class="kbd">\</b> ajustar à sequência</span>
+      <span><b class="kbd">Delete</b> excluir · <b class="kbd">Shift+Delete</b> excluir e fechar o espaço</span><span><b class="kbd">Ctrl/Cmd+C</b> <b class="kbd">X</b> <b class="kbd">V</b> copiar · recortar · colar no cursor</span>
+      <span><b class="kbd">Ctrl/Cmd+Z</b> desfazer · <b class="kbd">+Shift</b> refazer</span><span><b class="kbd">Esc</b> tirar a seleção</span>
+    </div></details>
 </main>
 
 <!-- ============ ETAPA 3: exportação ============ -->

@@ -3,7 +3,7 @@
    (cortes, sobreposições, trilha); o preview toca essas instruções e a exportação as renderiza. */
 
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
-import { W, H, MIN_CLIP, clipStarts, totalDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor } from "./compose.js";
+import { W, H, MIN_CLIP, clipStarts, totalDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
 import { decodeFile, computePeaks, drawPeaks } from "./audio.js";
 import { Player } from "./player.js";
@@ -12,12 +12,14 @@ import { findFaces, panForFace } from "./reframe.js";
 import { log } from "./debug.js";
 
 /* ================= estado ================= */
-const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false };
+const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capStyle: { ...CAP_DEFAULTS } };
 const media = new Map();          // id → { id, kind:"image"|"video"|"audio", name, file, url, el, w, h, duration, thumb, buf, peaks, bufPromise }
 let mainBufPromise = null, mainPeaks = null;
 let sel = null;                   // { type:"clip"|"ov"|"music", id }
 let pps = 60;                     // pixels por segundo na timeline
 let built = false;
+let tool = "select";              // "select" | "razor" (V / C, como no Premiere)
+let snapOn = true; try { snapOn = localStorage.getItem("gerador-cortes-snap") !== "0"; } catch (e) {}
 
 const $ = id => document.getElementById(id);
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -156,20 +158,76 @@ player.onTime((T, playing) => {
   $("play").setAttribute("aria-label", playing ? "Pausar" : "Reproduzir");
   updatePlayhead(playing);
 });
-$("play").addEventListener("click", () => player.toggle());
+$("play").addEventListener("click", () => { if (player.playing) player.pause(); else { player.setRate(1); player.play(); } });
 $("toStart").addEventListener("click", () => player.seek(0));
 $("safeZone").addEventListener("change", e => { player.safe = e.target.checked; player.invalidate(); });
 
-// moldura de seleção da sobreposição escolhida (só no preview)
-player.afterRender = (ctx, sc) => {
-  const o = selObj(); if (!o || sel.type !== "ov" || !isActive(o, player.T)) return;
-  const b = overlayBounds(o); if (!b) return;
-  ctx.setTransform(sc, 0, 0, sc, 0, 0);
-  ctx.save(); ctx.strokeStyle = "#b58fff"; ctx.lineWidth = 3 / sc * 0.5 + 2; ctx.setLineDash([12, 8]);
-  ctx.strokeRect(b.x, b.y, b.w, b.h); ctx.setLineDash([]);
-  if (!(o.kind !== "lettering" && o.fit === "cover")){ ctx.fillStyle = "#b58fff"; ctx.fillRect(b.x + b.w - 18, b.y + b.h - 18, 36, 36); }
-  ctx.restore();
-};
+/* ---------- gizmo de transformação (contorno + alças) e "fantasma" do vídeo fora do quadro ---------- */
+const ghost = $("ghost"), gctx = ghost.getContext("2d"), giz = $("gizmo"), zbar = $("zoomBar"), zV = $("zoomV");
+function stageMap(){
+  const sr = stage.getBoundingClientRect(), cr = canvas.getBoundingClientRect();
+  return { k: cr.width / W, ox: cr.left - sr.left, oy: cr.top - sr.top, sw: sr.width, sh: sr.height };
+}
+function selBounds(){
+  const o = selObj(); if (!o) return null;
+  if (sel.type === "clip"){
+    const at = clipAt(P, player.T); if (!at || at.clip !== o || !P.source) return null;
+    return { b: sourceRect(o.frame, P.source.w, P.source.h), handles: true, clip: true };
+  }
+  if (sel.type === "ov" && isActive(o, player.T)){
+    if (o.kind === "caption") return { b: captionBox(o, P.capStyle), handles: false };
+    const b = overlayBounds(o); if (!b) return null;
+    return { b, handles: !(o.kind !== "lettering" && o.fit === "cover") };
+  }
+  return null;
+}
+function updateGizmo(){
+  const m = stageMap(), s = selBounds();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const gw = Math.round(m.sw * dpr), gh = Math.round(m.sh * dpr);
+  if (ghost.width !== gw || ghost.height !== gh){ ghost.width = gw; ghost.height = gh; }
+  gctx.setTransform(dpr, 0, 0, dpr, 0, 0); gctx.clearRect(0, 0, m.sw, m.sh);
+  if (!s){ giz.hidden = true; zbar.hidden = true; return; }
+  const b = s.b;
+  // quando o vídeo é maior que a área do preview, o contorno é recortado na borda para as alças ficarem sempre à mão
+  const x0 = m.ox + b.x * m.k, y0 = m.oy + b.y * m.k, x1 = x0 + b.w * m.k, y1 = y0 + b.h * m.k;
+  const cx0 = Math.max(8, x0), cy0 = Math.max(8, y0), cx1 = Math.min(m.sw - 8, x1), cy1 = Math.min(m.sh - 8, y1);
+  Object.assign(giz.style, { left: cx0 + "px", top: cy0 + "px", width: Math.max(0, cx1 - cx0) + "px", height: Math.max(0, cy1 - cy0) + "px" });
+  giz.classList.toggle("clipped", cx0 !== x0 || cy0 !== y0 || cx1 !== x1 || cy1 !== y1);
+  giz.hidden = false; giz.classList.toggle("nohandles", !s.handles);
+  zbar.hidden = !s.clip;
+  if (s.clip){
+    const f = selObj().frame;
+    if (document.activeElement !== zV) zV.value = f.zoom;
+    $("zoomOut").textContent = Math.round(f.zoom * 100) + "%";
+    const v = player.vids[player.cur];
+    if (v.readyState >= 2){ gctx.globalAlpha = 0.3; gctx.drawImage(v, m.ox + b.x * m.k, m.oy + b.y * m.k, b.w * m.k, b.h * m.k); gctx.globalAlpha = 1; }
+  }
+}
+player.afterRender = () => updateGizmo();
+new ResizeObserver(() => player.invalidate()).observe($("stage"));
+// alças: escala a partir do centro (vídeo = zoom, lettering = tamanho, mídia livre = largura)
+let gdrag = null;
+giz.addEventListener("pointerdown", e => {
+  const h = e.target.closest("[data-h]"); if (!h) return;
+  e.preventDefault(); e.stopPropagation();
+  const s = selBounds(); if (!s) return;
+  const o = selObj(), pt = canvasPoint(e), cx = s.b.x + s.b.w / 2, cy = s.b.y + s.b.h / 2;
+  gdrag = { o, cx, cy, d0: Math.max(10, Math.hypot(pt.x - cx, pt.y - cy)), orig: JSON.parse(JSON.stringify(o)) };
+  h.setPointerCapture(e.pointerId);
+});
+giz.addEventListener("pointermove", e => {
+  if (!gdrag) return;
+  const pt = canvasPoint(e), k = Math.hypot(pt.x - gdrag.cx, pt.y - gdrag.cy) / gdrag.d0, o = gdrag.o, g = gdrag.orig;
+  if (sel.type === "clip") o.frame.zoom = r3(clamp(g.frame.zoom * k, 0.5, 4));
+  else if (o.kind === "lettering") o.s = r3(clamp((g.s || 1) * k, 0.3, 2.5));
+  else o.w = Math.round(clamp(g.w * k, 60, W * 4));
+  gdrag.moved = true; player.invalidate(); fillInspector();
+});
+const endG = () => { if (gdrag?.moved) commit(); gdrag = null; };
+giz.addEventListener("pointerup", endG); giz.addEventListener("pointercancel", endG);
+zV.addEventListener("input", () => { const o = selObj(); if (sel?.type !== "clip") return; o.frame.zoom = r3(+zV.value); player.invalidate(); fillInspector(); });
+zV.addEventListener("change", () => commit());
 function overlayBounds(o){
   if (o.kind === "lettering") return letteringBox(o);
   const m = media.get(o.mediaId); if (!m || !m.w) return null;
@@ -180,8 +238,17 @@ let pdrag = null;
 canvas.addEventListener("pointerdown", e => {
   if (!P.clips.length) return;
   const pt = canvasPoint(e), T = player.T;
+  // legendas ficam por cima de tudo: arrastar muda a altura (vale para todas)
+  for (const o of P.overlays){
+    if (o.kind !== "caption" || !isActive(o, T)) continue;
+    const b = captionBox(o, P.capStyle);
+    if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h){
+      select({ type: "ov", id: o.id });
+      pdrag = { mode: "capy", p0: pt, origY: P.capStyle.y }; canvas.setPointerCapture(e.pointerId); return;
+    }
+  }
   // de cima para baixo: a sobreposição mais alta ganha o clique
-  const act = P.overlays.filter(o => isActive(o, T)).sort((a, b) => b.track - a.track);
+  const act = P.overlays.filter(o => o.kind !== "caption" && isActive(o, T)).sort((a, b) => b.track - a.track);
   for (const o of act){
     const b = overlayBounds(o); if (!b) continue;
     const isCover = o.kind !== "lettering" && o.fit === "cover";
@@ -189,9 +256,7 @@ canvas.addEventListener("pointerdown", e => {
     if (pt.x >= b.x - 20 && pt.x <= b.x + b.w + 20 && pt.y >= b.y - 20 && pt.y <= b.y + b.h + 20){
       select({ type: "ov", id: o.id });
       if (isCover) return;
-      const corner = pt.x > b.x + b.w - 50 && pt.y > b.y + b.h - 50;
-      const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-      pdrag = { o, mode: corner ? "scale" : "move", p0: pt, orig: { ...o }, d0: Math.hypot(pt.x - cx, pt.y - cy), cx, cy };
+      pdrag = { o, mode: "move", p0: pt, orig: { ...o } };
       canvas.setPointerCapture(e.pointerId); return;
     }
   }
@@ -202,10 +267,11 @@ canvas.addEventListener("pointerdown", e => {
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener("pointermove", e => {
-  if (!pdrag) { const pt = canvasPoint(e); const o = selObj(); canvas.style.cursor = (o && sel.type === "ov" && isActive(o, player.T)) ? ((() => { const b = overlayBounds(o); return b && pt.x > b.x + b.w - 50 && pt.y > b.y + b.h - 50 && pt.x < b.x + b.w + 20 && pt.y < b.y + b.h + 20 ? "nwse-resize" : "move"; })()) : "grab"; return; }
+  if (!pdrag){ const o = selObj(); canvas.style.cursor = o && sel.type === "ov" && isActive(o, player.T) ? (o.kind === "caption" ? "ns-resize" : "move") : "grab"; return; }
   const pt = canvasPoint(e), dx = pt.x - pdrag.p0.x, dy = pt.y - pdrag.p0.y;
   pdrag.moved = true;
-  if (pdrag.mode === "pan"){
+  if (pdrag.mode === "capy"){ P.capStyle.y = r3(clamp(pdrag.origY + dy / H, 0.08, 0.95)); }
+  else if (pdrag.mode === "pan"){
     const f = pdrag.clip.frame, r = pdrag.r;
     if (Math.abs(W - r.w) > 1) f.x = r3(clamp(pdrag.orig.x + dx / (W - r.w), 0, 1));
     if (Math.abs(H - r.h) > 1) f.y = r3(clamp(pdrag.orig.y + dy / (H - r.h), 0, 1));
@@ -213,10 +279,6 @@ canvas.addEventListener("pointermove", e => {
     const o = pdrag.o;
     if (o.kind === "lettering"){ o.dx = Math.round(pdrag.orig.dx + dx); o.dy = Math.round(pdrag.orig.dy + dy); }
     else { o.cx = Math.round(pdrag.orig.cx + dx); o.cy = Math.round(pdrag.orig.cy + dy); }
-  } else {
-    const o = pdrag.o, k = Math.hypot(pt.x - pdrag.cx, pt.y - pdrag.cy) / Math.max(10, pdrag.d0);
-    if (o.kind === "lettering") o.s = r3(clamp(pdrag.orig.s * k, 0.3, 2.5));
-    else o.w = Math.round(clamp(pdrag.orig.w * k, 60, W * 4));
   }
   player.invalidate(); fillInspector();
 });
@@ -280,7 +342,7 @@ $("bin").addEventListener("dblclick", e => {
 
 function freeTrack(start, dur, ignoreId){
   for (let t = 0; t < 50; t++){
-    if (!P.overlays.some(o => o.id !== ignoreId && o.track === t && o.start < start + dur && start < o.start + o.dur)) return t;
+    if (!P.overlays.some(o => o.id !== ignoreId && o.kind !== "caption" && o.track === t && o.start < start + dur && start < o.start + o.dur)) return t;
   }
   return 0;
 }
@@ -302,7 +364,7 @@ function liftLetterings(o){
   for (const l of P.overlays){
     if (l.kind !== "lettering" || l.track > o.track || !(l.start < o.start + o.dur && o.start < l.start + l.dur)) continue;
     let t = o.track + 1;
-    while (P.overlays.some(x => x !== l && x.track === t && x.start < l.start + l.dur && l.start < x.start + x.dur)) t++;
+    while (P.overlays.some(x => x !== l && x.kind !== "caption" && x.track === t && x.start < l.start + l.dur && l.start < x.start + x.dur)) t++;
     l.track = t;
   }
 }
@@ -328,13 +390,48 @@ function addLettering(T, track){
   const total = totalDuration(P);
   T = clamp(T, 0, Math.max(0, total - MIN_CLIP));
   const dur = Math.max(MIN_CLIP, Math.min(5, total - T));
-  const under = P.overlays.filter(x => x.start < T + dur && T < x.start + x.dur);
+  const under = P.overlays.filter(x => x.kind !== "caption" && x.start < T + dur && T < x.start + x.dur);
   const o = { id: uid(), kind: "lettering", start: r3(T), dur: r3(dur), track: track ?? (under.length ? Math.max(...under.map(x => x.track)) + 1 : 0), dx: 0, dy: 0, s: 1, L: newLetteringState() };
   if (track != null && P.overlays.some(x => x.track === track && x.start < o.start + o.dur && o.start < x.start + x.dur)) o.track = freeTrack(o.start, o.dur);
   P.overlays.push(o); commit();
   select({ type: "ov", id: o.id }); renderTimeline(); player.seek(Math.min(total - 0.01, o.start + 1.5));
 }
 $("addLettering").addEventListener("click", () => addLettering(player.T));
+
+/* ---------- legendas (camada própria, em px do reels) ---------- */
+function addCaption(T, text = "Digite a legenda"){
+  const total = totalDuration(P);
+  T = clamp(T, 0, Math.max(0, total - MIN_CLIP));
+  const o = { id: uid(), kind: "caption", start: r3(T), dur: r3(Math.max(MIN_CLIP, Math.min(3, total - T))), text, track: 0 };
+  P.overlays.push(o); commit(); select({ type: "ov", id: o.id }); renderTimeline(); player.seek(o.start + 0.01);
+  setTimeout(() => { const ta = insp.querySelector('textarea[data-k="text"]'); if (ta){ ta.focus(); ta.select(); } }, 30);
+}
+// quebra uma fala em blocos curtos de legenda (até ~38 caracteres, preferindo pontuação)
+function chunkText(text){
+  const words = text.split(/\s+/).filter(Boolean), out = []; let cur = "";
+  for (const w of words){
+    const t = cur ? cur + " " + w : w;
+    if (cur && t.length > 38){ out.push(cur); cur = w; }
+    else { cur = t; if (/[.!?…,;:]$/.test(w) && cur.length >= 18){ out.push(cur); cur = ""; } }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+/* Legendas a partir das descrições: usa o texto entre aspas de cada corte (a fala) e distribui os blocos
+   ao longo do corte, proporcional ao tamanho de cada bloco. Refazer substitui só as legendas automáticas. */
+function captionsFromLabels(){
+  const starts = clipStarts(P); let n = 0;
+  P.overlays = P.overlays.filter(o => !(o.kind === "caption" && o.auto));
+  P.clips.forEach((c, i) => {
+    const m = (c.label || "").match(/["“”]([^"“”]{3,})["“”]?/); if (!m) return;
+    const chunks = chunkText(m[1].trim()); if (!chunks.length) return;
+    const total = chunks.reduce((a, x) => a + x.length, 0), d = c.out - c.in; let t = starts[i];
+    for (const ch of chunks){ const dd = d * ch.length / total; P.overlays.push({ id: uid(), kind: "caption", start: r3(t), dur: r3(Math.max(MIN_CLIP, dd)), text: ch, track: 0, auto: true }); t += dd; n++; }
+  });
+  commit(); renderTimeline(); renderInspector(); player.invalidate();
+  toast(n ? `${n} legendas criadas a partir das falas entre aspas. Confira o tempo de cada uma.` : "Nenhuma descrição tem fala entre aspas.", n ? "ok" : "warn");
+}
+$("addCaption").addEventListener("click", () => addCaption(player.T));
 $("addMedia").addEventListener("click", () => $("fileMedia").click());
 $("addMusic").addEventListener("click", () => $("fileMusic").click());
 $("fileMedia").addEventListener("change", async e => {
@@ -346,7 +443,7 @@ $("fileMusic").addEventListener("change", async e => { const f = e.target.files[
 
 /* ================= timeline ================= */
 const tl = $("tl"), heads = $("tlHeads"), scroll = $("tlScroll"), content = $("tlContent");
-const RULER = 26, ROW_H = { ov: 42, newrow: 30, video: 66, music: 52 };
+const RULER = 26, ROW_H = { cap: 36, ov: 42, newrow: 30, video: 66, music: 52 };
 const ruler = document.createElement("div"); ruler.className = "ruler";
 const rowsLayer = document.createElement("div");
 const itemsLayer = document.createElement("div"); itemsLayer.style.cssText = "position:absolute;left:0;right:0;top:0;bottom:0;pointer-events:none";
@@ -358,9 +455,9 @@ const itemEls = new Map();
 let rowsKey = "", rulerKey = "", rowGeom = [];
 
 function rowsDesc(){
-  const maxT = P.overlays.reduce((a, o) => Math.max(a, o.track), -1);
+  const maxT = P.overlays.reduce((a, o) => o.kind === "caption" ? a : Math.max(a, o.track), -1);
   const n = Math.max(1, maxT + 1);
-  const rows = [{ key: "ov:" + n, cls: "ov newrow", track: n, label: "" }];
+  const rows = [{ key: "cap", cls: "cap", label: "Legendas" }, { key: "ov:" + n, cls: "ov newrow", track: n, label: "" }];
   for (let t = n - 1; t >= 0; t--) rows.push({ key: "ov:" + t, cls: "ov", track: t, label: `Camada ${t + 1}` });
   rows.push({ key: "video", cls: "video", label: "Vídeo" }, { key: "music", cls: "music", label: "Trilha" });
   let y = RULER;
@@ -409,8 +506,8 @@ function renderTimeline(forceWaves){
   for (const o of P.overlays){
     seen.add(o.id);
     const el = itemEl(o.id, "ov", o.kind);
-    place(el, o.start, o.dur, "ov:" + o.track);
-    const name = o.kind === "lettering" ? "Aa · " + (o.L.title || "Lettering").split("\n")[0] : (media.get(o.mediaId)?.name || "Mídia");
+    place(el, o.start, o.dur, o.kind === "caption" ? "cap" : "ov:" + o.track);
+    const name = o.kind === "caption" ? (o.text || "Legenda").replace(/\s+/g, " ") : o.kind === "lettering" ? "Aa · " + (o.L.title || "Lettering").split("\n")[0] : (media.get(o.mediaId)?.name || "Mídia");
     el.querySelector(".lbl").textContent = name;
     el.querySelector(".sub").textContent = o.dur.toFixed(1) + "s";
   }
@@ -485,7 +582,7 @@ function snapPoints(exclude){
   if (P.music && exclude !== "music") pts.push(P.music.start, P.music.start + P.music.dur);
   return pts;
 }
-function snapT(t, pts){ const th = 8 / pps; let best = null; for (const p of pts) if (Math.abs(p - t) < th && (best == null || Math.abs(p - t) < Math.abs(best - t))) best = p; return best; }
+function snapT(t, pts){ if (!snapOn) return null; const th = 8 / pps; let best = null; for (const p of pts) if (Math.abs(p - t) < th && (best == null || Math.abs(p - t) < Math.abs(best - t))) best = p; return best; }
 function showSnap(t){ if (t == null){ snapLine.hidden = true; return; } snapLine.hidden = false; snapLine.style.left = (t * pps) + "px"; }
 
 /* ---- arrastar itens ---- */
@@ -494,7 +591,13 @@ itemsLayer.addEventListener("pointerdown", e => {
   const it = e.target.closest(".item"); if (!it || e.button !== 0) return;
   e.preventDefault(); e.stopPropagation();
   const type = it.dataset.type, id = it.dataset.id;
+  if (tool === "razor"){
+    const T = timeAtX(e.clientX);
+    if (type === "clip") splitClipAt(T); else if (type === "ov") splitOverlayAt(P.overlays.find(o => o.id === id), T); else toast("A trilha não é dividida: corte pelas bordas.");
+    return;
+  }
   select({ type, id: type === "music" ? P.music.mediaId : id });
+  if (type === "clip"){ const i = P.clips.findIndex(c => c.id === id), st = clipStarts(P)[i], d = P.clips[i].out - P.clips[i].in; if (player.T < st || player.T >= st + d) player.seek(st + 0.001); }
   const cl = e.target.classList;
   const part = cl.contains("h-l") ? "l" : cl.contains("h-r") ? "r" : cl.contains("fi") ? "fi" : cl.contains("fo") ? "fo" : "move";
   const obj = type === "clip" ? P.clips.find(c => c.id === id) : type === "ov" ? P.overlays.find(o => o.id === id) : P.music;
@@ -536,7 +639,7 @@ itemsLayer.addEventListener("pointermove", e => {
       if (a != null && (b == null || Math.abs(a - s) <= Math.abs(b - s - o.dur))){ s = a; snapped = a; } else if (b != null){ s = b - o.dur; snapped = b; }
       o.start = r3(Math.max(0, s));
       const row = rowAtY(yInContent(e.clientY));
-      if (row && row.track != null) o.track = row.track;
+      if (row && row.track != null && o.kind !== "caption") o.track = row.track;
       previewT = null;
     } else if (drag.part === "l"){
       const minStart = o.kind === "video" ? g.start - (g.in || 0) : 0;
@@ -642,6 +745,7 @@ function normalize(){
     o.start = clamp(o.start, 0, Math.max(0, total - MIN_CLIP));
     o.dur = Math.max(MIN_CLIP, o.dur);
     if (o.kind === "video"){ const m = media.get(o.mediaId); if (m){ o.in = clamp(o.in || 0, 0, Math.max(0, m.duration - MIN_CLIP)); o.dur = Math.min(o.dur, m.duration - o.in); } }
+    if (o.kind === "caption"){ o.fadeIn = o.fadeOut = 0; continue; }
     o.fadeIn = clamp(o.fadeIn ?? 0, 0, o.dur / 2); o.fadeOut = clamp(o.fadeOut ?? 0, 0, o.dur / 2);
   }
   const m = P.music;
@@ -655,7 +759,7 @@ function normalize(){
 }
 
 let hist = [], fut = [];
-const snapshot = () => JSON.stringify({ clips: P.clips, overlays: P.overlays, music: P.music, origVol: P.origVol, origMute: P.origMute });
+const snapshot = () => JSON.stringify({ clips: P.clips, overlays: P.overlays, music: P.music, origVol: P.origVol, origMute: P.origMute, capStyle: P.capStyle });
 function commit(){ const s = snapshot(); if (hist.at(-1) === s) return; hist.push(s); if (hist.length > 150) hist.shift(); fut = []; syncUndo(); }
 function restore(s){
   Object.assign(P, JSON.parse(s));
@@ -668,43 +772,127 @@ function redo(){ if (!fut.length) return; const s = fut.pop(); hist.push(s); res
 function syncUndo(){ $("undo").disabled = hist.length < 2; $("redo").disabled = !fut.length; }
 $("undo").addEventListener("click", undo); $("redo").addEventListener("click", redo);
 
-function splitAtPlayhead(){
-  const T = player.T, o = selObj();
-  if (sel?.type === "ov" && o && T > o.start + MIN_CLIP && T < o.start + o.dur - MIN_CLIP){
-    const b = JSON.parse(JSON.stringify(o)); b.id = uid();
-    const cut = T - o.start; b.start = r3(T); b.dur = r3(o.dur - cut); if (b.kind === "video") b.in = r3((o.in || 0) + cut);
-    o.dur = r3(cut); P.overlays.push(b);
-  } else {
-    const at = clipAt(P, T); if (!at) return;
-    const c = at.clip; if (at.src - c.in < MIN_CLIP || c.out - at.src < MIN_CLIP){ toast("Muito perto da borda do corte para dividir."); return; }
-    const b = { ...JSON.parse(JSON.stringify(c)), id: uid(), in: r3(at.src) };
-    c.out = r3(at.src); P.clips.splice(at.idx + 1, 0, b);
-  }
-  commit(); renderTimeline(); renderInspector(); player.seek(T);
+function splitClipAt(T){
+  const at = clipAt(P, T); if (!at) return false;
+  const c = at.clip; if (at.src - c.in < MIN_CLIP || c.out - at.src < MIN_CLIP){ toast("Muito perto da borda do corte para dividir."); return false; }
+  const b = { ...JSON.parse(JSON.stringify(c)), id: uid(), in: r3(at.src) };
+  c.out = r3(at.src); P.clips.splice(at.idx + 1, 0, b);
+  commit(); renderTimeline(); renderInspector(); player.seek(player.T); return true;
 }
-function deleteSelected(){
+function splitOverlayAt(o, T){
+  if (!o || T <= o.start + MIN_CLIP || T >= o.start + o.dur - MIN_CLIP) return false;
+  const b = JSON.parse(JSON.stringify(o)); b.id = uid();
+  const cut = T - o.start; b.start = r3(T); b.dur = r3(o.dur - cut); if (b.kind === "video") b.in = r3((o.in || 0) + cut);
+  o.dur = r3(cut); P.overlays.push(b);
+  commit(); renderTimeline(); renderInspector(); player.invalidate(); return true;
+}
+/* Ctrl/Cmd+K: divide o item selecionado (ou o corte de vídeo) no cursor. Com Shift: todas as faixas. */
+function splitAtPlayhead(all){
+  const T = player.T, o = selObj();
+  if (all){ for (const x of P.overlays.filter(x => isActive(x, T))) splitOverlayAt(x, T); splitClipAt(T); return; }
+  if (sel?.type === "ov" && o && splitOverlayAt(o, T)) return;
+  splitClipAt(T);
+}
+function deleteSelected(ripple){
   if (!sel) return;
+  if (ripple && sel.type === "ov"){
+    const o = selObj(), row = o.kind === "caption" ? "cap" : o.track;
+    for (const x of P.overlays) if (x !== o && (x.kind === "caption" ? "cap" : x.track) === row && x.start >= o.start + o.dur - 1e-6) x.start = r3(x.start - o.dur);
+  }
   if (sel.type === "clip"){ if (P.clips.length < 2){ toast("O reels precisa de pelo menos um corte."); return; } P.clips = P.clips.filter(c => c.id !== sel.id); }
   else if (sel.type === "ov") P.overlays = P.overlays.filter(o => o.id !== sel.id);
   else if (sel.type === "music"){ P.music = null; player.setMusic(null); }
   sel = null; normalize(); commit(); renderTimeline(); renderInspector(); player.seek(player.T);
 }
-$("split").addEventListener("click", splitAtPlayhead);
-$("del").addEventListener("click", deleteSelected);
+$("split").addEventListener("click", () => splitAtPlayhead(false));
+$("del").addEventListener("click", () => deleteSelected(false));
+
+/* ---------- ferramentas, snap e atalhos (padrão do Premiere Pro) ---------- */
+function setTool(t){
+  tool = t; content.classList.toggle("razor", t === "razor");
+  document.querySelectorAll("[data-tool]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tool === t)));
+}
+document.querySelectorAll("[data-tool]").forEach(b => b.addEventListener("click", () => setTool(b.dataset.tool)));
+function setSnap(v){
+  snapOn = v; $("snapBtn").setAttribute("aria-pressed", String(v)); $("snapBtn").textContent = v ? "Snap ligado" : "Snap desligado";
+  try { localStorage.setItem("gerador-cortes-snap", v ? "1" : "0"); } catch (e) {}
+}
+$("snapBtn").addEventListener("click", () => setSnap(!snapOn));
+setSnap(snapOn);
+
+function editPoints(){
+  const pts = new Set([0, totalDuration(P)]); let t = 0;
+  for (const c of P.clips){ t += c.out - c.in; pts.add(r3(t)); }
+  for (const o of P.overlays){ pts.add(r3(o.start)); pts.add(r3(o.start + o.dur)); }
+  if (P.music){ pts.add(r3(P.music.start)); pts.add(r3(P.music.start + P.music.dur)); }
+  return [...pts].sort((a, b) => a - b);
+}
+// Q: apara o início do corte sob o cursor até o cursor · W: apara o fim
+function rippleTrim(which){
+  const T = player.T, at = clipAt(P, T); if (!at) return;
+  const c = at.clip;
+  if (which === "q"){ if (at.src - c.in < 1 / 30) return; if (c.out - at.src < MIN_CLIP) return toast("Sobraria um corte curto demais."); c.in = r3(at.src); commit(); renderTimeline(); player.seek(at.start + 0.001); }
+  else { if (c.out - at.src < 1 / 30) return; if (at.src - c.in < MIN_CLIP) return toast("Sobraria um corte curto demais."); c.out = r3(at.src); commit(); renderTimeline(); player.seek(at.start + (c.out - c.in) - 0.001); }
+  normalize(); renderInspector();
+}
+let clipboard = null;
+function copySel(){
+  const o = selObj(); if (!o || sel.type === "music") return false;
+  clipboard = { type: sel.type, data: JSON.parse(JSON.stringify(o)) };
+  toast("Copiado.", "ok"); return true;
+}
+function paste(){
+  if (!clipboard) return;
+  const d = JSON.parse(JSON.stringify(clipboard.data)); d.id = uid();
+  if (clipboard.type === "ov"){
+    d.start = r3(player.T);
+    if (d.kind !== "caption") d.track = freeTrack(d.start, d.dur);
+    P.overlays.push(d); normalize(); commit(); select({ type: "ov", id: d.id });
+  } else {
+    // corte colado entra logo depois do corte sob o cursor (não sobrescreve nada)
+    const at = clipAt(P, player.T); P.clips.splice(at ? at.idx + 1 : P.clips.length, 0, d);
+    normalize(); commit(); select({ type: "clip", id: d.id });
+  }
+  renderTimeline(); player.seek(player.T);
+}
+function zoomTimeline(f){ const x = player.T * pps - scroll.scrollLeft; pps = clamp(pps * f, 8, 300); $("zoom").value = Math.round(pps); renderTimeline(true); scroll.scrollLeft = player.T * pps - x; }
 
 document.addEventListener("keydown", e => {
   if ($("step2").hidden) return;
   if (e.target.closest("input,textarea,select,[contenteditable]")) return;
-  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
-  if (mod && k === "z"){ e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
-  if (mod && k === "y"){ e.preventDefault(); redo(); return; }
-  if (mod) return;
-  if (k === " "){ e.preventDefault(); player.toggle(); }
-  else if (k === "s"){ e.preventDefault(); splitAtPlayhead(); }
-  else if (k === "delete" || k === "backspace"){ e.preventDefault(); deleteSelected(); }
-  else if (k === "arrowleft" || k === "arrowright"){ e.preventDefault(); player.pause(); player.seek(player.T + (k === "arrowleft" ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)); }
-  else if (k === "home"){ player.seek(0); }
-  else if (k === "escape"){ select(null); }
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey, fr = 1 / 30;
+  if (mod){
+    if (k === "z"){ e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if (k === "y"){ e.preventDefault(); redo(); }
+    else if (k === "k"){ e.preventDefault(); splitAtPlayhead(e.shiftKey); }
+    else if (k === "c"){ if (copySel()) e.preventDefault(); }
+    else if (k === "x"){ if (copySel()){ e.preventDefault(); deleteSelected(false); } }
+    else if (k === "v"){ if (clipboard){ e.preventDefault(); paste(); } }
+    return;
+  }
+  if (e.altKey) return;
+  switch (k){
+    case " ": e.preventDefault(); if (player.playing) player.pause(); else { player.setRate(1); player.play(); } break;
+    case "l": e.preventDefault(); if (!player.playing || player.rate < 0){ player.setRate(1); player.play(); } else player.setRate(Math.min(8, player.rate * 2)); break;
+    case "j": e.preventDefault(); if (!player.playing || player.rate > 0){ player.setRate(-1); player.play(); } else player.setRate(Math.max(-8, player.rate * 2)); break;
+    case "k": e.preventDefault(); player.pause(); player.setRate(1); break;
+    case "v": setTool("select"); break;
+    case "c": setTool("razor"); break;
+    case "s": e.preventDefault(); setSnap(!snapOn); toast(snapOn ? "Snap ligado" : "Snap desligado"); break;
+    case "q": case "w": e.preventDefault(); rippleTrim(k); break;
+    case "arrowup": case "arrowdown": {
+      e.preventDefault(); player.pause(); const pts = editPoints(), T = player.T;
+      const t = k === "arrowup" ? [...pts].reverse().find(p => p < T - 1e-3) : pts.find(p => p > T + 1e-3);
+      if (t != null) player.seek(t); break; }
+    case "arrowleft": case "arrowright": e.preventDefault(); player.pause(); player.seek(player.T + (k === "arrowleft" ? -1 : 1) * fr * (e.shiftKey ? 5 : 1)); break;
+    case "home": e.preventDefault(); player.seek(0); break;
+    case "end": e.preventDefault(); player.seek(totalDuration(P)); break;
+    case "=": case "+": e.preventDefault(); zoomTimeline(1.25); break;
+    case "-": case "_": e.preventDefault(); zoomTimeline(0.8); break;
+    case "\\": e.preventDefault(); fitZoom(); break;
+    case "delete": case "backspace": e.preventDefault(); deleteSelected(e.shiftKey); break;
+    case "escape": select(null); setTool("select"); break;
+  }
 });
 
 /* ================= painel de propriedades ================= */
@@ -716,7 +904,7 @@ const check = (k, label, obj = "item") => `<label class="check"><input type="che
 
 function objFor(name){
   const o = selObj();
-  return { item: o, frame: o?.frame, L: o?.L, proj: P }[name];
+  return { item: o, frame: o?.frame, L: o?.L, proj: P, cap: P.capStyle }[name];
 }
 function fmtOut(v, fmt){ return fmt === "%" ? Math.round(v * 100) + "%" : fmt === "x" ? v.toFixed(2) + "×" : fmt === "s" ? v.toFixed(1) + "s" : String(v); }
 function fillInspector(){
@@ -732,6 +920,7 @@ function fillInspector(){
     const [obj, k] = out.dataset.out.split("."); const o = objFor(obj); if (o) out.textContent = fmtOut(+o[k], out.dataset.fmt);
   });
   insp.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(objFor("frame")?.mode === b.dataset.mode)));
+  insp.querySelectorAll("[data-capstyle]").forEach(b => b.setAttribute("aria-pressed", String(P.capStyle.style === b.dataset.capstyle)));
   insp.querySelectorAll("[data-fit]").forEach(b => b.setAttribute("aria-pressed", String(selObj()?.fit === b.dataset.fit)));
   insp.querySelectorAll("[data-brand]").forEach(b => b.setAttribute("aria-pressed", String(selObj()?.L?.brand === b.dataset.brand)));
   const d = insp.querySelector("[data-dur]"); if (d && sel?.type === "clip"){ const c = selObj(); d.textContent = (c.out - c.in).toFixed(2) + " s"; }
@@ -772,6 +961,10 @@ function renderInspector(){
         ${range("origVol", "Volume", 0, 1, 0.01, "proj", "%")}
         ${check("origMute", "Sem o áudio original", "proj")}
       </div>
+      <div class="sec"><b>Legendas</b>
+        <div class="row"><button class="seg" id="capFromLabels">Criar legendas a partir das falas</button></div>
+        <p class="hint" style="margin:0">Usa o texto entre aspas da lista de cortes. Ou use <b>+ Legenda</b> para escrever à mão.</p>
+      </div>
       <div class="sec"><b>Como editar</b>
         <p class="hint" style="margin:0">Clique num item da timeline para editar. Arraste as bordas de um corte para ajustar onde começa e termina (dá para estender além do tempo da lista: nada foi apagado do original). Arraste o meio de um corte para mudar a ordem.<br><br>Para sobrepor, use <b>+ Lettering</b> ou <b>+ Mídia</b>, ou arraste imagens/vídeos do computador direto para a timeline. No preview, arraste para posicionar e use o quadrado do canto para redimensionar.</p>
       </div>`;
@@ -795,6 +988,27 @@ function renderInspector(){
       <div class="sec"><b>Áudio do vídeo original (todos os cortes)</b>
         ${range("origVol", "Volume", 0, 1, 0.01, "proj", "%")}
         ${check("origMute", "Sem o áudio original", "proj")}
+      </div>`;
+  } else if (sel.type === "ov" && o.kind === "caption"){
+    const cs = P.capStyle;
+    html = `<h3><i style="background:#e8d36a"></i>Legenda</h3>
+      <div class="f"><label>Texto (Enter quebra a linha)</label><textarea data-obj="item" data-k="text" data-t="text" rows="3"></textarea></div>
+      <div class="fields">${timeIn("start", "Entra em")}${timeIn("dur", "Duração")}</div>
+      <div class="row"><button class="seg" id="capNext">+ Próxima legenda</button></div>
+      <div class="sec"><b>Estilo (vale para todas as legendas)</b>
+        <div class="row"><button class="seg" data-capstyle="box">Caixa</button><button class="seg" data-capstyle="outline">Contorno</button><button class="seg" data-capstyle="shadow">Sombra</button></div>
+        ${range("size", "Tamanho (px)", 30, 130, 1, "cap")}
+        ${range("y", "Altura na tela", 0.08, 0.95, 0.001, "cap", "%")}
+        ${range("maxW", "Largura máxima", 0.4, 0.96, 0.01, "cap", "%")}
+        <div class="fields">
+          <div class="f"><label>Texto</label><input type="color" data-obj="cap" data-k="color" data-t="text"></div>
+          <div class="f"><label>${cs.style === "outline" ? "Contorno" : "Caixa"}</label><input type="color" data-obj="cap" data-k="boxColor" data-t="text"></div>
+        </div>
+        ${cs.style === "box" ? range("boxAlpha", "Opacidade da caixa", 0, 1, 0.01, "cap", "%") : ""}
+        <div class="f"><label>Peso</label><select data-obj="cap" data-k="weight" data-t="num"><option value="500">Medium</option><option value="600">SemiBold</option><option value="700">Bold</option><option value="800">ExtraBold</option><option value="900">Black</option></select></div>
+        ${check("upper", "Tudo em maiúsculas", "cap")}
+        <p class="hint" style="margin:0">A legenda é uma camada própria: não acompanha o zoom nem o enquadramento do vídeo. No preview, arraste para subir ou descer.</p>
+        <div class="row"><button class="seg" id="capFromLabels">Recriar legendas a partir das falas</button></div>
       </div>`;
   } else if (sel.type === "ov" && o.kind === "lettering"){
     const L = o.L, recent = recentLetterings();
@@ -872,6 +1086,10 @@ function bindExtras(o){
   on("centerOv", () => { const x = selObj(); x.cx = W / 2; x.cy = H / 2; commit(); player.invalidate(); });
   on("musicFit", () => { const m = P.music, len = media.get(m.mediaId)?.duration || 3600; m.dur = r3(Math.min(totalDuration(P) - m.start, len - m.in)); normalize(); commit(); renderTimeline(); fillInspector(); });
   on("musicSwap", () => $("fileMusic").click());
+  on("capFromLabels", captionsFromLabels);
+  on("capNext", () => { const c = selObj(); addCaption(c.start + c.dur); });
+  insp.querySelectorAll("[data-capstyle]").forEach(b => b.addEventListener("click", () => { P.capStyle.style = b.dataset.capstyle; commit(); renderInspector(); player.invalidate(); }));
+  if (o?.kind === "caption") document.fonts.load(captionFont(P.capStyle), "Legenda").then(() => player.invalidate()).catch(() => {});
   if (o?.kind === "lettering"){
     const L = o.L;
     insp.querySelectorAll("[data-brand]").forEach(b => b.addEventListener("click", () => { const br = BRANDS.find(x => x.id === b.dataset.brand); Object.assign(L, br.v); L.brand = br.id; lChanged(); }));
@@ -910,7 +1128,7 @@ function renderSummary(){
   const s = clipStarts(P);
   $("summary").innerHTML = P.clips.map((c, i) => `<div class="li"><b>${fmtTime(s[i], 1)} · ${(c.out - c.in).toFixed(1)}s</b><span>${esc(c.label || `Corte ${i + 1}`)}</span></div>`).join("")
     + `<div class="li"><b>Total</b><span>${fmtTime(totalDuration(P), 1)}</span></div>`
-    + `<div class="li"><b>Sobreposições</b><span>${P.overlays.filter(o => o.kind === "lettering").length} lettering(s), ${P.overlays.filter(o => o.kind !== "lettering").length} mídia(s)</span></div>`
+    + `<div class="li"><b>Sobreposições</b><span>${P.overlays.filter(o => o.kind === "lettering").length} lettering(s), ${P.overlays.filter(o => o.kind === "image" || o.kind === "video").length} mídia(s), ${P.overlays.filter(o => o.kind === "caption").length} legenda(s)</span></div>`
     + `<div class="li"><b>Trilha</b><span>${P.music ? esc(media.get(P.music.mediaId)?.name || "") : "nenhuma"}</span></div>`;
   if (!exportSupported()) setStatus($("expStatus"), "Este navegador não exporta vídeo. Use o Chrome ou o Edge atualizados no computador.", "err");
 }
@@ -969,4 +1187,4 @@ function toast(msg, cls = ""){
 
 /* ================= início ================= */
 renderBin(); refreshCuts(); syncUndo();
-window.__gc = { P, media, player, build, addMediaFile, placeMedia, setMusic, addLettering, select, renderTimeline, goStep, exportMp4, loadSource };
+window.__gc = { captionsFromLabels, addCaption, setSnap, setTool, P, media, player, build, addMediaFile, placeMedia, setMusic, addLettering, select, renderTimeline, goStep, exportMp4, loadSource };

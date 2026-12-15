@@ -10,7 +10,7 @@ export class Player {
   constructor(canvas, getProject, getMedia){
     this.canvas = canvas; this.ctx = canvas.getContext("2d", { alpha: false });
     this.getProject = getProject; this.getMedia = getMedia;
-    this.T = 0; this.playing = false; this.safe = false;
+    this.T = 0; this.playing = false; this.safe = false; this.rate = 1;
     this.listeners = new Set();
     this.vids = [this.mkVideo(), this.mkVideo()]; this.cur = 0;
     this.ovVideos = new Map();      // id da sobreposição → <video>
@@ -41,9 +41,15 @@ export class Player {
     else this.parkAll();
     this.dirty = true; this.emit();
   }
+  /* Velocidade (J/K/L como no Premiere): 1, 2, 4, 8 para frente; -1, -2… para trás. */
+  setRate(r){
+    this.rate = r;
+    if (this.playing){ this.wall0 = performance.now(); this.T0 = this.T; if (r < 0){ for (const v of this.vids) v.pause(); this.music.pause(); for (const v of this.ovVideos.values()) v.pause(); } else this.syncMain(true); }
+  }
   play(){
     const p = this.getProject(); if (!p.clips.length) return;
-    if (this.T >= this.duration - 0.05) this.T = 0;
+    if (this.rate > 0 && this.T >= this.duration - 0.05) this.T = 0;
+    if (this.rate < 0 && this.T <= 0.01) this.T = this.duration - 0.01;
     this.playing = true; this.wall0 = performance.now(); this.T0 = this.T;
     this.syncMain(true); this.emit();
   }
@@ -84,6 +90,8 @@ export class Player {
       force = true;
     } else if (force || Math.abs(v.currentTime - at.src) > 0.3){ if (!v.seeking) v.currentTime = at.src; }
     v.volume = p.origMute ? 0 : Math.min(1, p.origVol); v.muted = !!p.origMute;
+    if (this.rate < 0) return;
+    if (v.playbackRate !== this.rate) v.playbackRate = this.rate;
     if (v.paused) v.play().catch(() => {});
     // pré-carrega o próximo corte no outro <video>
     const next = p.clips[at.idx + 1], o = this.vids[1 - this.cur];
@@ -92,12 +100,14 @@ export class Player {
 
   syncExtras(){
     const p = this.getProject();
+    if (this.rate < 0) return;
     for (const o of p.overlays){
       if (o.kind !== "video") continue;
       const v = this.ovVideo(o); if (!v) continue;
       if (this.playing && isActive(o, this.T)){
         const target = (o.in || 0) + this.T - o.start;
-        if (Math.abs(v.currentTime - target) > 0.25) v.currentTime = target;
+        if (Math.abs(v.currentTime - target) > 0.25 * this.rate) v.currentTime = target;
+        v.playbackRate = this.rate;
         if (v.paused) v.play().catch(() => {});
       } else if (!v.paused) v.pause();
     }
@@ -107,7 +117,8 @@ export class Player {
       const inside = this.T >= m.start && this.T < m.start + m.dur;
       if (this.playing && inside){
         const target = m.in + this.T - m.start;
-        if (Math.abs(a.currentTime - target) > 0.2) a.currentTime = target;
+        if (Math.abs(a.currentTime - target) > 0.2 * this.rate) a.currentTime = target;
+        a.playbackRate = this.rate;
         a.volume = Math.min(1, musicGain(m, this.T));
         if (a.paused) a.play().catch(() => {});
       } else if (!a.paused) a.pause();
@@ -117,17 +128,23 @@ export class Player {
   loop(now){
     requestAnimationFrame(this.loop);
     const p = this.getProject();
-    if (this.playing){
+    if (this.playing && this.rate < 0){
+      // ré: não existe vídeo tocando de trás para frente, então o quadro é buscado a cada passo
+      this.T = this.T0 + (now - this.wall0) / 1000 * this.rate;
+      if (this.T <= 0){ this.T = 0; this.pause(); }
+      else if (!this.vids[this.cur].seeking) this.parkAll();
+      this.dirty = true; this.emit();
+    } else if (this.playing){
       const d = this.duration;
       const at = clipAt(p, this.T), v = this.vids[this.cur];
       // relógio: segue o vídeo quando ele está tocando normalmente (áudio e imagem juntos); senão, o relógio do sistema
       if (at && v.clipId === at.clip.id && !v.paused && !v.seeking && v.readyState >= 3){
         const tv = at.start + (v.currentTime - at.clip.in);
-        if (Math.abs(tv - this.T) < 0.5){ this.T = tv; this.T0 = tv; this.wall0 = now; }
-        else this.T = this.T0 + (now - this.wall0) / 1000;
+        if (Math.abs(tv - this.T) < 0.5 * this.rate){ this.T = tv; this.T0 = tv; this.wall0 = now; }
+        else this.T = this.T0 + (now - this.wall0) / 1000 * this.rate;
         // chegou ao fim do corte: passa para o próximo
         if (v.currentTime >= at.clip.out - 0.02 && at.idx < p.clips.length - 1){ this.T = at.start + (at.clip.out - at.clip.in) + 0.001; this.T0 = this.T; this.wall0 = now; }
-      } else this.T = this.T0 + (now - this.wall0) / 1000;
+      } else this.T = this.T0 + (now - this.wall0) / 1000 * this.rate;
       if (this.T >= d){ this.T = Math.max(0, d - 1e-3); this.pause(); }
       else { this.syncMain(false); this.syncExtras(); }
       this.dirty = true; this.emit();

@@ -67,7 +67,18 @@ input[type=range]{accent-color:var(--accent);width:100%}
 .ed{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px;align-items:start}
 @media (max-width:900px){.ed{grid-template-columns:1fr}}
 .previewcol{display:flex;flex-direction:column;gap:8px;min-width:0}
-.stage{background:var(--stage);border:2px solid transparent;border-radius:10px;padding:10px;display:flex;justify-content:center}
+.stage{position:relative;overflow:hidden;background:var(--stage);border:2px solid transparent;border-radius:10px;padding:10px;display:flex;justify-content:center}
+#ghost{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+#view{position:relative;z-index:1}
+.gizmo{position:absolute;z-index:2;border:1.5px solid #b58fff;pointer-events:none;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+.gizmo i{position:absolute;width:14px;height:14px;background:#fff;border:2px solid #563f99;border-radius:3px;pointer-events:auto;touch-action:none}
+.gizmo i[data-h=nw]{left:-8px;top:-8px;cursor:nwse-resize}.gizmo i[data-h=ne]{right:-8px;top:-8px;cursor:nesw-resize}
+.gizmo i[data-h=sw]{left:-8px;bottom:-8px;cursor:nesw-resize}.gizmo i[data-h=se]{right:-8px;bottom:-8px;cursor:nwse-resize}
+.gizmo.nohandles i{display:none}
+.gizmo.clipped{border-style:dashed}
+.zoombar{position:absolute;z-index:3;right:12px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;background:rgba(23,21,28,.85);border:1px solid var(--line);border-radius:10px;padding:8px 6px;font-weight:700;color:var(--muted)}
+.zoombar input{writing-mode:vertical-lr;direction:rtl;width:22px;height:180px;margin:0}
+.zoombar output{font-family:var(--mono);font-size:11px;color:var(--fg)}
 #view{height:clamp(360px,calc(100vh - 470px),640px);aspect-ratio:9/16;width:auto;max-width:100%;border-radius:6px;background:#000;touch-action:none;cursor:default}
 .transport{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
 .transport #play{min-width:52px;justify-content:center}
@@ -107,6 +118,7 @@ input[type=range]{accent-color:var(--accent);width:100%}
 .ruler .tick{position:absolute;top:0;bottom:0;border-left:1px solid #4a4555;font-family:var(--mono);font-size:10px;color:var(--muted);padding:3px 0 0 4px;pointer-events:none}
 .ruler .tick.minor{top:18px;color:transparent}
 .trow{position:relative;border-bottom:1px solid var(--line)}
+.trow.cap{height:36px;background:#1d1a24}
 .trow.ov{height:42px;background:repeating-linear-gradient(90deg,transparent 0 39px,rgba(255,255,255,.015) 39px 40px)}
 .trow.ov.newrow{height:30px}
 .trow.ov.newrow::after{content:"solte aqui para criar outra camada";position:absolute;left:8px;top:8px;font-size:11px;color:#5d586a;pointer-events:none}
@@ -126,6 +138,8 @@ input[type=range]{accent-color:var(--accent);width:100%}
 .item.lettering .lbl{text-shadow:none}
 .item.image,.item.video{background:var(--med)}
 .item.music{background:var(--mus)}
+.item.caption{background:#e8d36a;color:#2a2410}.item.caption .lbl{text-shadow:none}
+.tl-content.razor .item,.tl-content.razor .item .h{cursor:crosshair}
 .item.sel{box-shadow:inset 0 0 0 2px #fff;z-index:2}
 .item.dragging{opacity:.75;z-index:4;cursor:grabbing}
 .item .fade{position:absolute;top:0;width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid var(--mus);cursor:ew-resize;z-index:3;margin-top:-1px}
@@ -134,7 +148,8 @@ input[type=range]{accent-color:var(--accent);width:100%}
 .playhead::before{content:"";position:absolute;top:0;left:-6px;border:7px solid transparent;border-top:9px solid var(--play)}
 .ins{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:#fff;border-radius:2px;z-index:6;pointer-events:none}
 .snapline{position:absolute;top:0;bottom:0;width:1px;background:#ffe066;z-index:6;pointer-events:none}
-.keys{margin-top:8px}
+.keys{margin-top:8px}.keys summary{cursor:pointer;font-weight:600}
+.keygrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:6px 18px;margin-top:8px}
 
 /* ---------- etapa 3 ---------- */
 .s3{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}
