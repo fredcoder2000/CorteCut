@@ -11,7 +11,7 @@ import { Player } from "./player.js";
 import { exportMp4, exportSupported } from "./export.js";
 import { findFaces, panForFace } from "./reframe.js";
 import { log } from "./debug.js";
-import { transcribeRanges, groupWords, getTranscripts, putTranscripts } from "./captions.js";
+import { transcribeRanges, groupWords, getTranscripts, putTranscripts, isGroq, getGroqKey, setGroqKey, testGroqKey } from "./captions.js";
 import { FORMAT, VERSION, buildZip, readZip, safeName } from "./project.js";
 import { exportPremiere } from "./premiere.js";
 
@@ -209,7 +209,23 @@ try {
 } catch (e) {}
 for (const id of ["autoCap", "autoFace", "capModel"]) $(id).addEventListener("change", () => {
   try { localStorage.setItem("gerador-cortes-opcoes", JSON.stringify({ autoCap: $("autoCap").checked, autoFace: $("autoFace").checked, capModel: $("capModel").value })); } catch (e) {}
+  syncGroq();
 });
+/* Groq: campo da chave aparece só quando um modelo da Groq está escolhido */
+function syncGroq(){
+  const on = isGroq($("capModel").value) && $("autoCap").checked && !IN_ARTIFACT;
+  $("groqRow").hidden = !on;
+  if (on && !$("groqKey").value) $("groqKey").value = getGroqKey();
+}
+$("groqKey").addEventListener("change", () => { setGroqKey($("groqKey").value.trim()); $("groqMsg").textContent = ""; });
+$("groqTest").addEventListener("click", async () => {
+  const k = $("groqKey").value.trim(), m = $("groqMsg");
+  if (!k){ m.textContent = "Cole a chave primeiro."; return; }
+  setGroqKey(k); m.textContent = "Testando…";
+  try { await testGroqKey(k); m.textContent = "✓ Chave válida. As legendas serão transcritas pela Groq."; }
+  catch (e){ m.textContent = "✗ " + (e.message || e); }
+});
+syncGroq();
 
 /* forma de onda: decodifica só o áudio em volta de cada corte (vídeos de horas não pesam) */
 let peaksDone = [], peaksTimer = 0, peaksBusy = false;
@@ -668,6 +684,7 @@ async function runAutoCaptions(){
     const buf = mainBufPromise ? await mainBufPromise : null;
     if (!buf){ capStatus("No readable audio in this video: auto captions skipped."); return; }
     const clips = P.clips.map(c => ({ id: c.id, in: c.in, out: c.out }));
+    if (isGroq(model) && !getGroqKey()){ capStatus("Add your Groq API key in step 1 to use Groq captions."); return; }
     log("info", `legendas automáticas: ${clips.length} corte(s), modelo ${model.split("/").pop()}`);
     const t0 = performance.now();
     const perClip = await transcribeRanges(P.source.file, buf, clips, model, msg => capStatus(msg, true));
@@ -1720,7 +1737,7 @@ async function openProject(file){
     json.overlays = (json.overlays || []).filter(o => !o.mediaId || idMap[o.mediaId]).map(o => o.mediaId ? { ...o, mediaId: idMap[o.mediaId] } : o);
     if (json.music) json.music = idMap[json.music.mediaId] ? { ...json.music, mediaId: idMap[json.music.mediaId] } : null;
     if (missing.length) toast(`Mídias que não vieram no pacote: ${missing.join(", ")}`, "warn");
-    if (json.settings?.capModel) $("capModel").value = json.settings.capModel;
+    if (json.settings?.capModel){ $("capModel").value = json.settings.capModel; syncGroq(); }
     $("projName").value = json.name || "";
     $("cutText").value = json.cutText || ""; refreshCuts();
     pendingProject = json;

@@ -82,7 +82,15 @@
       <select id="capModel" aria-label="Qualidade da transcrição" style="width:auto">
         <option value="onnx-community/whisper-small_timestamped">Transcrição precisa (baixa ~250 MB na 1ª vez)</option>
         <option value="onnx-community/whisper-base_timestamped">Transcrição rápida (~80 MB)</option>
+        <option value="groq:whisper-large-v3">Groq · Whisper Large v3 (nuvem, grátis, mais precisa)</option>
+        <option value="groq:whisper-large-v3-turbo">Groq · Whisper Large v3 Turbo (nuvem, grátis, mais rápida)</option>
       </select>
+    </div>
+    <div class="row groqkey" id="groqRow" hidden>
+      <input id="groqKey" type="password" autocomplete="off" spellcheck="false" placeholder="Chave da API Groq (gsk_…)" aria-label="Chave da API Groq" style="flex:1;min-width:240px">
+      <button id="groqTest" type="button">Testar chave</button>
+      <p class="hint" style="margin:0;flex-basis:100%">Crie uma chave grátis em <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> (não pede cartão). A chave fica só neste navegador. Com a Groq, o áudio dos cortes é enviado para os servidores dela para transcrever; o vídeo não sai do computador.</p>
+      <p id="groqMsg" class="hint" style="margin:0;flex-basis:100%" role="status"></p>
     </div>
     <div class="row">
       <button id="build" class="primary" disabled>Montar timeline →</button>

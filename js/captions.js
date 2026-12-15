@@ -38,6 +38,69 @@ async function slice16k(audio, from, to){
   return new Float32Array(out.getChannelData(0));
 }
 
+/* ---------- Groq (Whisper Large v3 na nuvem, API compatível com a da OpenAI) ---------- */
+export const GROQ_KEY = "gerador-cortes-groq-key";
+export const isGroq = m => typeof m === "string" && m.startsWith("groq:");
+const GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
+export const getGroqKey = () => { try { return localStorage.getItem(GROQ_KEY) || ""; } catch (e) { return ""; } };
+export const setGroqKey = k => { try { k ? localStorage.setItem(GROQ_KEY, k) : localStorage.removeItem(GROQ_KEY); } catch (e) {} };
+
+/* WAV mono 16 bits a 16 kHz: ~32 KB por segundo (10 min ≈ 19 MB, abaixo do limite de 25 MB do plano grátis) */
+function wav16(f32){
+  const n = f32.length, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVEfmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 16000, true); v.setUint32(28, 32000, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++){ const x = Math.max(-1, Math.min(1, f32[i])); v.setInt16(44 + i * 2, x < 0 ? x * 32768 : x * 32767, true); }
+  return new Blob([b], { type: "audio/wav" });
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function groqCall(model, f32, key, onWait){
+  for (let attempt = 0; ; attempt++){
+    const fd = new FormData();
+    fd.append("file", wav16(f32), "audio.wav");
+    fd.append("model", model);
+    fd.append("language", "pt");
+    fd.append("response_format", "verbose_json");
+    fd.append("timestamp_granularities[]", "word");
+    fd.append("temperature", "0");
+    let r;
+    try { r = await fetch(GROQ_URL, { method: "POST", headers: { Authorization: "Bearer " + key }, body: fd }); }
+    catch (e){ throw new Error("could not reach Groq (check your connection)"); }
+    if (r.ok) return r.json();
+    let msg = ""; try { msg = (await r.json())?.error?.message || ""; } catch (e) {}
+    if (r.status === 401) throw new Error("invalid Groq API key");
+    if ((r.status === 429 || r.status >= 500) && attempt < 4){
+      const ra = parseFloat(r.headers.get("retry-after")) || (5 * (attempt + 1));
+      const m = /try again in (?:(\d+)m)?([\d.]+)s/i.exec(msg);
+      const wait = m ? (+(m[1] || 0) * 60 + +m[2]) : ra;
+      if (wait > 120) throw new Error("Groq free limit reached: " + msg);
+      onWait?.(Math.ceil(wait)); await sleep(wait * 1000 + 300); continue;
+    }
+    throw new Error(`Groq error ${r.status}${msg ? ": " + msg : ""}`);
+  }
+}
+/* transcreve um trecho 16 kHz com a Groq; trechos longos vão em pedaços de 10 min */
+async function groqTranscribe(model, f32, key, onWait){
+  const CH = 600 * 16000, words = [];
+  for (let o = 0; o < f32.length; o += CH){
+    const part = f32.subarray(o, Math.min(f32.length, o + CH));
+    if (part.length < 1600) break;
+    const j = await groqCall(model, part, key, onWait);
+    const off = o / 16000;
+    for (const w of (j.words || [])){ const t = String(w.word || "").trim(); if (t) words.push({ w: t, s: w.start + off, e: w.end + off }); }
+  }
+  return words;
+}
+/* confere a chave (lista de modelos: não gasta cota de áudio) */
+export async function testGroqKey(key){
+  const r = await fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + key } });
+  if (r.status === 401) throw new Error("chave inválida");
+  if (!r.ok) throw new Error("a Groq respondeu " + r.status);
+  return true;
+}
+
 function loadCache(){ try { return JSON.parse(localStorage.getItem(CACHE_KEY) || "{}"); } catch (e) { return {}; } }
 function saveCache(c){
   const keys = Object.keys(c);
@@ -63,6 +126,8 @@ export async function transcribeRanges(file, buf, ranges, model, onStatus = () =
   const cache = loadCache(), fk = fileKey(file);
   const segs = cache[fk] || (cache[fk] = []);
   const out = [];
+  const groq = isGroq(model), key = groq ? getGroqKey() : "";
+  if (groq && !key) throw new Error("add your Groq API key in step 1 (Vídeo e cortes)");
   const dl = {};
   progressFn = d => {
     if (d.stage === "download" && d.total){ dl[d.file] = [d.loaded, d.total];
@@ -79,7 +144,9 @@ export async function transcribeRanges(file, buf, ranges, model, onStatus = () =
       onStatus(`Transcribing clip ${i + 1} of ${ranges.length}…`);
       const from = Math.max(0, r.in - 0.3), to = Math.min(buf.duration, r.out + 0.3);
       const audio = await slice16k(buf, from, to);
-      const res = await run(model, audio);
+      const res = groq
+        ? { words: await groqTranscribe(model.slice(5), audio, key, s => onStatus(`Groq rate limit: waiting ${s}s… (clip ${i + 1} of ${ranges.length})`)) }
+        : await run(model, audio);
       words = res.words.filter(x => !HALLUCINATION.test(x.w)).map(x => ({ w: x.w, s: +(x.s + from).toFixed(3), e: +(x.e + from).toFixed(3) }));
       segs.push({ model, in: from, out: to, words, when: Date.now() });
       saveCache(cache);

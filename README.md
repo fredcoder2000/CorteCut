@@ -75,3 +75,7 @@ Não tem build nem dependências para instalar.
 - O projeto não é salvo. Se a página for fechada, só a lista de cortes fica guardada no navegador.
 - O som de vídeos sobrepostos (b-roll) não entra na mixagem.
 - **Vídeos longos (testado com 3 horas):** em MP4 e MOV o áudio é lido só nos trechos dos cortes, direto do arquivo, sem carregar o vídeo inteiro (AAC pelo WebCodecs, PCM convertido direto). Abrir um arquivo de 3 horas leva menos de 1 segundo e usa poucos MB de memória. Outros formatos (WebM, MKV) ainda decodificam o áudio inteiro e ficam limitados a arquivos de até ~1,6 GB.
+
+### Transcrição pela Groq (opcional)
+
+Na etapa 1, o seletor de legendas tem duas opções da **Groq** (Whisper Large v3 e Large v3 Turbo), que transcrevem na nuvem, com mais precisão e mais rápido que no navegador. O plano grátis da Groq não pede cartão: crie a chave em [console.groq.com/keys](https://console.groq.com/keys), cole no campo que aparece e clique em **Testar chave**. A chave fica guardada só neste navegador. Com essa opção, só o áudio dos cortes (não o vídeo) é enviado à Groq. Se o limite por minuto do plano grátis for atingido, o app espera e continua sozinho.
