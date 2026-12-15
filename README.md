@@ -1,0 +1,53 @@
+# Gerador de Cortes
+
+Transforma um vídeo longo num reels 9:16 a partir de uma lista de cortes, com edição não destrutiva, lettering, mídias sobrepostas e trilha. Tudo roda no navegador: o vídeo não sai do computador.
+
+## Como usar
+
+**1. Vídeo e cortes**
+- Solte o vídeo original e cole a lista de cortes **em qualquer formato**. Cada linha com dois tempos vira um corte, e o resto da linha vira a descrição:
+  ```
+  1. 00:12–00:32 — Remo apresenta: cardiologista…
+  2. 01:14 - 01:42 "Fui aluno da primeira turma…"
+  de 3:48 até 4:06
+  00:00:12,500 --> 00:00:32,000   (SRT)
+  1m14s a 1m42s
+  ```
+- Confira a tabela (▶ assiste o trecho no original) e clique em **Montar timeline**.
+- Com "Enquadrar no rosto automaticamente" ligado, cada corte é reenquadrado em 9:16 centralizando o rosto. O detector roda no navegador e é baixado na primeira vez, com uns 15 MB.
+
+**2. Edição**
+- **Cortes:** arraste as bordas para ajustar o início e o fim. Dá para estender além do tempo da lista, porque o original nunca é cortado. Arraste o meio de um corte para mudar a ordem e use **S** para dividir no cursor.
+- **Enquadramento:** clique no vídeo do preview e arraste para reposicionar. No painel há zoom, "Preencher" ou "Inteiro + fundo desfocado", e "Aplicar a todos".
+- **Lettering:** use **+ Lettering**. É o mesmo motor do [Gerador de Lettering](https://github.com/rafaelrriva/GeradorLettering). No GitHub Pages os dois ficam no mesmo site, então o estilo salvo no Gerador de Lettering (tipografia, cores, tempos) e os últimos letterings exportados aparecem aqui.
+- **Mídias:** use **+ Mídia** ou arraste imagens e vídeos do computador direto para a timeline. As camadas de cima ficam na frente. No preview, arraste para mover e use o quadrado do canto para redimensionar.
+- **Trilha:** use **+ Trilha**. Na timeline, arraste as bordas para cortar e as bolinhas brancas para ajustar o fade in e o fade out. O volume fica no painel.
+- **Atalhos:** Espaço tocar · S dividir · Delete excluir · ← → quadro a quadro (Shift = 1 s) · Ctrl+Z / Ctrl+Shift+Z.
+
+**3. Exportar**
+- Gera um MP4 (H.264) em 1080×1920 ou 720×1280, com o áudio dos cortes mixado com a trilha.
+- Use o **Chrome ou o Edge no computador**. No Windows e no Mac o áudio sai em AAC. Em navegadores sem AAC, sai em Opus.
+
+## Publicar no GitHub Pages
+
+Settings → Pages → Deploy from a branch → `main` / root. Fica em `https://rafaelrriva.github.io/GeradorCortes/`.
+
+Não tem build nem dependências para instalar.
+
+## Estrutura
+
+| Arquivo | O que faz |
+|---|---|
+| `js/parser.js` | Lê a lista de cortes em texto livre |
+| `js/compose.js` | Monta cada quadro (usado no preview e na exportação, então o resultado é idêntico) |
+| `js/player.js` | Preview em tempo real (dois `<video>` alternados para emendas sem engasgo) |
+| `js/export.js` | Exportação quadro a quadro com WebCodecs + `lib/mp4-muxer.mjs` |
+| `js/audio.js` | Forma de onda e mixagem (cortes + trilha com fades) |
+| `js/lettering-engine.js` | Motor de layout e animação copiado do Gerador de Lettering |
+| `js/reframe.js` | Detecção de rosto (MediaPipe) para o enquadramento automático |
+
+## Limites
+
+- O projeto não é salvo. Se a página for fechada, só a lista de cortes fica guardada no navegador.
+- O som de vídeos sobrepostos (b-roll) não entra na mixagem.
+- Vídeos originais muito grandes (acima de ~1,6 GB) abrem, mas o áudio não é lido para a exportação.

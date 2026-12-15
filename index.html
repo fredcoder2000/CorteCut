@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Corta vídeos a partir de uma lista de tempos, monta um reels 9:16 e permite editar, adicionar lettering, mídias e trilha.">
+<title>Gerador de Cortes</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23563f99'/%3E%3Cpath d='M12 9v14l11-7z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,300..900;1,300..900&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="top">
+  <h1>Gerador de Cortes</h1>
+  <!-- ETAPAS: as abas 2 e 3 só liberam depois de montar a timeline -->
+  <nav class="steps" aria-label="Etapas">
+    <button class="step" data-step="1" aria-current="step"><b>1</b> Vídeo e cortes</button>
+    <button class="step" data-step="2" disabled><b>2</b> Edição</button>
+    <button class="step" data-step="3" disabled><b>3</b> Exportar</button>
+  </nav>
+</header>
+
+<!-- ============ ETAPA 1: vídeo + lista de cortes ============ -->
+<main id="step1" class="view s1">
+  <section class="card">
+    <h2>Vídeo original</h2>
+    <label id="drop" class="drop" for="fileSource" tabindex="0">
+      <strong>Solte o vídeo aqui</strong>
+      <span>ou clique para escolher (MP4, MOV, WebM)</span>
+    </label>
+    <input id="fileSource" type="file" accept="video/*" hidden>
+    <div id="srcBox" class="srcbox" hidden>
+      <video id="srcVideo" controls playsinline preload="auto"></video>
+      <div class="row between"><span id="srcInfo" class="muted small"></span><label class="btn seg" for="fileSource">Trocar vídeo</label></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Lista de cortes</h2>
+    <p class="hint">Cole os cortes em qualquer formato. Cada linha com dois tempos vira um corte, e o texto vira a descrição. Ex.: <code>1. 00:12–00:32 — Apresentação</code>, <code>01:14 - 01:42</code>, <code>de 3:48 até 4:06</code>, SRT.</p>
+    <textarea id="cutText" rows="8" spellcheck="false" placeholder="1. 00:12–00:32 — Remo apresenta…&#10;2. 01:14–01:42 — &quot;Fui aluno da primeira turma…&quot;&#10;3. 03:48–04:06 — &quot;Nas aulas a gente tinha aula com quem faz os trials…&quot;"></textarea>
+    <div id="cutTable" class="cuttable" aria-live="polite"></div>
+    <div class="row">
+      <label class="check"><input id="autoFace" type="checkbox" checked> Enquadrar no rosto automaticamente</label>
+    </div>
+    <div class="row">
+      <button id="build" class="primary" disabled>Montar timeline →</button>
+      <button id="buildWhole" disabled>Usar o vídeo inteiro</button>
+    </div>
+    <div id="s1Status" class="status" role="status" aria-live="polite"></div>
+  </section>
+</main>
+
+<!-- ============ ETAPA 2: editor ============ -->
+<main id="step2" class="view s2" hidden>
+  <div class="ed">
+    <section class="previewcol">
+      <div class="stage" id="stage"><canvas id="view" width="540" height="960" aria-label="Preview do reels"></canvas></div>
+      <div class="transport">
+        <button id="toStart" class="seg" aria-label="Voltar ao início">⏮</button>
+        <button id="play" class="primary" aria-label="Reproduzir">▶</button>
+        <span class="tc"><span id="tcNow">00:00.0</span> / <span id="tcTotal">00:00.0</span></span>
+        <label class="check small"><input id="safeZone" type="checkbox"> Zona segura</label>
+      </div>
+    </section>
+    <aside class="panel insp" id="insp" aria-label="Propriedades"></aside>
+  </div>
+
+  <!-- barra de ferramentas da timeline + biblioteca de mídias (arraste para a timeline) -->
+  <div class="toolbar">
+    <div class="row">
+      <button id="addLettering">+ Lettering</button>
+      <button id="addMedia">+ Mídia</button>
+      <button id="addMusic">+ Trilha</button>
+      <input id="fileMedia" type="file" accept="image/*,video/*" multiple hidden>
+      <input id="fileMusic" type="file" accept="audio/*,video/*" hidden>
+    </div>
+    <div id="bin" class="bin" aria-label="Mídias (arraste para a timeline)"></div>
+    <div class="row">
+      <button id="split" class="seg" title="Dividir no cursor (S)">✂ Dividir</button>
+      <button id="del" class="seg" title="Excluir (Delete)">Excluir</button>
+      <button id="undo" class="seg" title="Desfazer (Ctrl+Z)">↶</button>
+      <button id="redo" class="seg" title="Refazer (Ctrl+Shift+Z)">↷</button>
+      <label class="zoom small muted">Zoom <input id="zoom" type="range" min="8" max="300" step="1" value="60"></label>
+      <button id="fit" class="seg">Ajustar</button>
+    </div>
+  </div>
+  <div class="tl" id="tl">
+    <div class="tl-heads" id="tlHeads"></div>
+    <div class="tl-scroll" id="tlScroll"><div class="tl-content" id="tlContent"></div></div>
+  </div>
+  <p class="hint keys">Arraste as bordas para ajustar o tempo, o meio para mover. Atalhos: Espaço tocar · S dividir · Delete excluir · ← → quadro a quadro (Shift = 1 s) · Ctrl+Z desfazer.</p>
+</main>
+
+<!-- ============ ETAPA 3: exportação ============ -->
+<main id="step3" class="view s3" hidden>
+  <section class="card exp">
+    <h2>Exportar MP4</h2>
+    <div class="fields">
+      <div class="f"><label for="expRes">Resolução</label><select id="expRes"><option value="1">1080 × 1920 (Full HD)</option><option value="0.6667">720 × 1280 (mais leve)</option></select></div>
+      <div class="f"><label for="expFps">FPS</label><select id="expFps"><option>24</option><option>25</option><option selected>30</option><option>60</option></select></div>
+      <div class="f"><label for="expQ">Qualidade</label><select id="expQ"><option value="14000000">Alta</option><option value="8000000" selected>Padrão</option><option value="4000000">Leve</option></select></div>
+      <div class="f full"><label for="expName">Nome do arquivo</label><input id="expName" type="text" spellcheck="false"></div>
+    </div>
+    <div class="row"><button id="doExport" class="primary">Exportar MP4</button><button id="cancelExport" hidden>Cancelar</button></div>
+    <div class="bar"><i id="expProg"></i></div>
+    <div id="expStatus" class="status" role="status" aria-live="polite"></div>
+    <div id="expResult" class="result" hidden>
+      <video id="resultVideo" controls playsinline></video>
+      <a id="download" class="btn primary" download>Baixar MP4</a>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Resumo</h2>
+    <div id="summary" class="summary"></div>
+  </section>
+</main>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,150 @@
+/* Preview: toca a edição em tempo real sem gerar nenhum arquivo.
+   O vídeo original nunca é cortado; dois <video> se revezam (um tocando o corte atual, o outro já parado
+   no início do próximo corte) para as emendas ficarem sem engasgo. Letterings, mídias e trilha são
+   desenhados/sincronizados por cima a cada quadro. */
+
+import { W, H, drawFrame, drawSafeZones, clipAt, totalDuration, isActive } from "./compose.js";
+import { musicGain } from "./audio.js";
+
+export class Player {
+  constructor(canvas, getProject, getMedia){
+    this.canvas = canvas; this.ctx = canvas.getContext("2d", { alpha: false });
+    this.getProject = getProject; this.getMedia = getMedia;
+    this.T = 0; this.playing = false; this.safe = false;
+    this.listeners = new Set();
+    this.vids = [this.mkVideo(), this.mkVideo()]; this.cur = 0;
+    this.ovVideos = new Map();      // id da sobreposição → <video>
+    this.music = document.createElement("audio"); this.music.preload = "auto";
+    this.dirty = true;
+    this.loop = this.loop.bind(this);
+    requestAnimationFrame(this.loop);
+  }
+  mkVideo(){
+    const v = document.createElement("video");
+    v.playsInline = true; v.preload = "auto"; v.crossOrigin = "anonymous";
+    v.addEventListener("seeked", () => { this.dirty = true; });
+    v.addEventListener("loadeddata", () => { this.dirty = true; });
+    v.clipId = null;
+    return v;
+  }
+  setSource(url){ for (const v of this.vids){ v.src = url; v.clipId = null; } this.dirty = true; }
+  setMusic(url){ if (url){ if (this.music.dataset.url !== url){ this.music.src = url; this.music.dataset.url = url; } } else { this.music.pause(); this.music.removeAttribute("src"); this.music.dataset.url = ""; } }
+  onTime(fn){ this.listeners.add(fn); }
+  emit(){ for (const fn of this.listeners) fn(this.T, this.playing); }
+  invalidate(){ this.dirty = true; }
+  get duration(){ return totalDuration(this.getProject()); }
+
+  seek(T){
+    const d = this.duration;
+    this.T = Math.max(0, Math.min(d > 0 ? d - 1e-3 : 0, T));
+    if (this.playing){ this.wall0 = performance.now(); this.T0 = this.T; this.syncMain(true); }
+    else this.parkAll();
+    this.dirty = true; this.emit();
+  }
+  play(){
+    const p = this.getProject(); if (!p.clips.length) return;
+    if (this.T >= this.duration - 0.05) this.T = 0;
+    this.playing = true; this.wall0 = performance.now(); this.T0 = this.T;
+    this.syncMain(true); this.emit();
+  }
+  pause(){
+    this.playing = false;
+    for (const v of this.vids) v.pause();
+    for (const v of this.ovVideos.values()) v.pause();
+    this.music.pause();
+    this.parkAll(); this.emit();
+  }
+  toggle(){ this.playing ? this.pause() : this.play(); }
+
+  /* Parado: deixa cada elemento exatamente no quadro do instante T. */
+  parkAll(){
+    const p = this.getProject(), at = clipAt(p, this.T);
+    if (at){ const v = this.vids[this.cur]; v.clipId = at.clip.id; if (Math.abs(v.currentTime - at.src) > 0.001) v.currentTime = at.src; }
+    for (const o of p.overlays){
+      if (o.kind !== "video" || !isActive(o, this.T)) continue;
+      const v = this.ovVideo(o); if (v) v.currentTime = (o.in || 0) + this.T - o.start;
+    }
+  }
+  ovVideo(o){
+    let v = this.ovVideos.get(o.id);
+    const m = this.getMedia(o.mediaId); if (!m) return null;
+    if (!v){ v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = m.url;
+      v.addEventListener("seeked", () => { this.dirty = true; }); this.ovVideos.set(o.id, v); }
+    return v;
+  }
+
+  /* Tocando: garante que o <video> atual está no corte certo e prepara o próximo. */
+  syncMain(force){
+    const p = this.getProject(), at = clipAt(p, this.T); if (!at) return;
+    let v = this.vids[this.cur];
+    if (v.clipId !== at.clip.id){
+      const other = this.vids[1 - this.cur];
+      if (other.clipId === at.clip.id && Math.abs(other.currentTime - at.src) < 0.15){ v.pause(); this.cur = 1 - this.cur; v = other; }
+      else { v.clipId = at.clip.id; v.currentTime = at.src; }
+      force = true;
+    } else if (force || Math.abs(v.currentTime - at.src) > 0.3){ if (!v.seeking) v.currentTime = at.src; }
+    v.volume = p.origMute ? 0 : Math.min(1, p.origVol); v.muted = !!p.origMute;
+    if (v.paused) v.play().catch(() => {});
+    // pré-carrega o próximo corte no outro <video>
+    const next = p.clips[at.idx + 1], o = this.vids[1 - this.cur];
+    if (next && o.clipId !== next.id){ o.clipId = next.id; o.currentTime = next.in; o.pause(); }
+  }
+
+  syncExtras(){
+    const p = this.getProject();
+    for (const o of p.overlays){
+      if (o.kind !== "video") continue;
+      const v = this.ovVideo(o); if (!v) continue;
+      if (this.playing && isActive(o, this.T)){
+        const target = (o.in || 0) + this.T - o.start;
+        if (Math.abs(v.currentTime - target) > 0.25) v.currentTime = target;
+        if (v.paused) v.play().catch(() => {});
+      } else if (!v.paused) v.pause();
+    }
+    for (const [id, v] of this.ovVideos) if (!p.overlays.some(o => o.id === id)){ v.pause(); v.removeAttribute("src"); this.ovVideos.delete(id); }
+    const m = p.music, a = this.music;
+    if (m && a.src){
+      const inside = this.T >= m.start && this.T < m.start + m.dur;
+      if (this.playing && inside){
+        const target = m.in + this.T - m.start;
+        if (Math.abs(a.currentTime - target) > 0.2) a.currentTime = target;
+        a.volume = Math.min(1, musicGain(m, this.T));
+        if (a.paused) a.play().catch(() => {});
+      } else if (!a.paused) a.pause();
+    }
+  }
+
+  loop(now){
+    requestAnimationFrame(this.loop);
+    const p = this.getProject();
+    if (this.playing){
+      const d = this.duration;
+      const at = clipAt(p, this.T), v = this.vids[this.cur];
+      // relógio: segue o vídeo quando ele está tocando normalmente (áudio e imagem juntos); senão, o relógio do sistema
+      if (at && v.clipId === at.clip.id && !v.paused && !v.seeking && v.readyState >= 3){
+        const tv = at.start + (v.currentTime - at.clip.in);
+        if (Math.abs(tv - this.T) < 0.5){ this.T = tv; this.T0 = tv; this.wall0 = now; }
+        else this.T = this.T0 + (now - this.wall0) / 1000;
+        // chegou ao fim do corte: passa para o próximo
+        if (v.currentTime >= at.clip.out - 0.02 && at.idx < p.clips.length - 1){ this.T = at.start + (at.clip.out - at.clip.in) + 0.001; this.T0 = this.T; this.wall0 = now; }
+      } else this.T = this.T0 + (now - this.wall0) / 1000;
+      if (this.T >= d){ this.T = Math.max(0, d - 1e-3); this.pause(); }
+      else { this.syncMain(false); this.syncExtras(); }
+      this.dirty = true; this.emit();
+    }
+    if (!this.dirty) return;
+    this.dirty = false;
+    this.render();
+  }
+  render(){
+    const p = this.getProject(), sc = this.canvas.width / W;
+    const src = {
+      main: () => { const v = this.vids[this.cur]; return v.readyState >= 2 ? v : null; },
+      media: o => o.kind === "video" ? this.ovVideo(o) : this.getMedia(o.mediaId)?.el,
+    };
+    if (!p.clips.length){ this.ctx.setTransform(1,0,0,1,0,0); this.ctx.fillStyle = "#000"; this.ctx.fillRect(0,0,this.canvas.width,this.canvas.height); return; }
+    drawFrame(this.ctx, p, this.T, src, sc);
+    if (this.safe) drawSafeZones(this.ctx, sc);
+    if (this.afterRender) this.afterRender(this.ctx, sc);
+  }
+}

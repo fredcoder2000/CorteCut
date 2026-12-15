@@ -1,0 +1,951 @@
+/* Gerador de Cortes — interface.
+   Edição NÃO destrutiva: o vídeo original nunca é alterado. O projeto (P) é só uma lista de instruções
+   (cortes, sobreposições, trilha); o preview toca essas instruções e a exportação as renderiza. */
+
+import { parseCuts, fmtTime, toSeconds } from "./parser.js";
+import { W, H, MIN_CLIP, clipStarts, totalDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor } from "./compose.js";
+import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
+import { decodeFile, computePeaks, drawPeaks } from "./audio.js";
+import { Player } from "./player.js";
+import { exportMp4, exportSupported } from "./export.js";
+import { findFaces, panForFace } from "./reframe.js";
+
+/* ================= estado ================= */
+const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false };
+const media = new Map();          // id → { id, kind:"image"|"video"|"audio", name, file, url, el, w, h, duration, thumb, buf, peaks, bufPromise }
+let mainBufPromise = null, mainPeaks = null;
+let sel = null;                   // { type:"clip"|"ov"|"music", id }
+let pps = 60;                     // pixels por segundo na timeline
+let built = false;
+
+const $ = id => document.getElementById(id);
+const uid = () => Math.random().toString(36).slice(2, 10);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const r3 = v => Math.round(v * 1000) / 1000;
+function setStatus(el, msg, cls = ""){ el.textContent = msg; el.className = "status " + cls; }
+
+/* ================= etapas ================= */
+function goStep(n){
+  document.querySelectorAll(".step").forEach(b => { if (+b.dataset.step === n) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current"); });
+  [1, 2, 3].forEach(i => $("step" + i).hidden = i !== n);
+  if (n !== 2) player.pause();
+  if (n === 2){ requestAnimationFrame(() => { renderTimeline(); player.invalidate(); }); }
+  if (n === 3) renderSummary();
+}
+document.querySelectorAll(".step").forEach(b => b.addEventListener("click", () => !b.disabled && goStep(+b.dataset.step)));
+
+/* ================= etapa 1: vídeo + cortes ================= */
+const srcVideo = $("srcVideo");
+const CUT_KEY = "gerador-cortes-lista";
+try { $("cutText").value = localStorage.getItem(CUT_KEY) || ""; } catch (e) {}
+
+function loadSource(file){
+  if (!file || !(file.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name))){ setStatus($("s1Status"), "Esse arquivo não parece ser um vídeo.", "warn"); return; }
+  if (P.source?.url) URL.revokeObjectURL(P.source.url);
+  const url = URL.createObjectURL(file);
+  srcVideo.src = url;
+  setStatus($("s1Status"), "Abrindo o vídeo…");
+  srcVideo.onloadedmetadata = () => {
+    P.source = { file, url, name: file.name, duration: srcVideo.duration, w: srcVideo.videoWidth, h: srcVideo.videoHeight };
+    $("drop").hidden = true; $("srcBox").hidden = false;
+    const mb = (file.size / 1e6).toFixed(file.size > 1e8 ? 0 : 1);
+    $("srcInfo").textContent = `${file.name} · ${fmtTime(P.source.duration)} · ${P.source.w}×${P.source.h} · ${mb} MB`;
+    player.setSource(url);
+    setStatus($("s1Status"), "");
+    refreshCuts();
+    // áudio em segundo plano: forma de onda na timeline e mixagem na exportação
+    mainPeaks = null;
+    mainBufPromise = decodeFile(file).then(buf => { if (buf){ mainPeaks = computePeaks(buf); renderTimeline(true); } return buf; })
+      .catch(err => { console.warn(err); setStatus($("s1Status"), "Não consegui ler o áudio deste vídeo no navegador: a exportação sairá só com a trilha.", "warn"); return null; });
+  };
+  srcVideo.onerror = () => setStatus($("s1Status"), "O navegador não conseguiu abrir este vídeo. Tente MP4 (H.264).", "err");
+}
+$("fileSource").addEventListener("change", e => loadSource(e.target.files[0]));
+for (const el of [$("drop"), $("srcBox")]){
+  el.addEventListener("dragover", e => { e.preventDefault(); $("drop").classList.add("over"); });
+  el.addEventListener("dragleave", () => $("drop").classList.remove("over"));
+  el.addEventListener("drop", e => { e.preventDefault(); $("drop").classList.remove("over"); loadSource(e.dataTransfer.files[0]); });
+}
+$("drop").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); $("fileSource").click(); } });
+
+let parsed = { cuts: [], problems: [] };
+function refreshCuts(){
+  const text = $("cutText").value;
+  try { localStorage.setItem(CUT_KEY, text); } catch (e) {}
+  parsed = parseCuts(text, { duration: P.source?.duration ?? Infinity });
+  const box = $("cutTable");
+  if (!parsed.cuts.length && !parsed.problems.length){
+    box.innerHTML = text.trim() ? `<div class="empty">Não encontrei tempos no texto. Use algo como 00:12–00:32.</div>` : "";
+  } else {
+    box.innerHTML = parsed.cuts.map((c, i) => `
+      <div class="cut ${c.ok ? "" : "bad"}">
+        <span class="n">${i + 1}</span>
+        <span class="t">${fmtTime(c.start, 1)} → ${fmtTime(c.end, 1)}</span>
+        <span class="d">${c.end > c.start ? (c.end - c.start).toFixed(1) + "s" : "—"}</span>
+        <span class="l" title="${esc(c.label)}">${esc(c.label) || '<span class="muted">sem descrição</span>'}</span>
+        <button class="seg" data-prev="${i}" ${c.ok && P.source ? "" : "disabled"} aria-label="Assistir corte ${i + 1}">▶</button>
+        ${c.issues.length ? `<span class="iss">Linha ${c.line}: ${esc(c.issues.join(", "))}</span>` : ""}
+      </div>`).join("") + parsed.problems.map(p => `<div class="empty">Linha ${p.line}: ${esc(p.msg)}</div>`).join("");
+  }
+  const okCount = parsed.cuts.filter(c => c.ok).length;
+  $("build").disabled = !P.source || !okCount;
+  $("buildWhole").disabled = !P.source;
+  $("build").textContent = built ? `Atualizar cortes na timeline (${okCount}) →` : `Montar timeline${okCount ? ` com ${okCount} corte${okCount > 1 ? "s" : ""}` : ""} →`;
+  if (P.source && okCount){
+    const total = parsed.cuts.filter(c => c.ok).reduce((a, c) => a + Math.min(c.end, P.source.duration) - c.start, 0);
+    setStatus($("s1Status"), `Duração do reels: ${fmtTime(total, 1)}${total > 90 ? " (o Reels aceita até 3 min, mas vídeos curtos performam melhor)" : ""}`);
+  }
+}
+$("cutText").addEventListener("input", refreshCuts);
+let stopAt = null;
+$("cutTable").addEventListener("click", e => {
+  const b = e.target.closest("[data-prev]"); if (!b) return;
+  const c = parsed.cuts[+b.dataset.prev]; srcVideo.currentTime = c.start; stopAt = c.end; srcVideo.play();
+});
+srcVideo.addEventListener("timeupdate", () => { if (stopAt != null && srcVideo.currentTime >= stopAt){ srcVideo.pause(); stopAt = null; } });
+srcVideo.addEventListener("seeking", () => { if (srcVideo.paused) stopAt = null; });
+
+const newFrame = () => ({ mode: "fill", x: 0.5, y: 0.5, zoom: 1 });
+async function build(whole){
+  const S = P.source; if (!S) return;
+  const cuts = whole ? [{ start: 0, end: S.duration, label: S.name }] : parsed.cuts.filter(c => c.ok);
+  P.clips = cuts.map(c => ({ id: uid(), in: r3(c.start), out: r3(Math.min(c.end, S.duration)), label: c.label || "", frame: newFrame() })).filter(c => c.out - c.in >= MIN_CLIP);
+  if (!P.clips.length) return;
+  srcVideo.pause();
+  const sourceIsWide = S.w / S.h > W / H + 0.01;
+  if ($("autoFace").checked && sourceIsWide){
+    $("build").disabled = true;
+    setStatus($("s1Status"), "Procurando o rosto em cada corte… (na primeira vez baixa o detector, ~15 MB)");
+    try {
+      const xs = await findFaces(S.url, P.clips, (d, t) => setStatus($("s1Status"), `Procurando o rosto em cada corte… ${Math.round(d / t * 100)}%`));
+      let found = 0;
+      xs.forEach((fx, i) => { if (fx != null){ P.clips[i].frame.x = r3(panForFace(fx, S.w, S.h, W, H)); found++; } });
+      setStatus($("s1Status"), `Rosto encontrado em ${found} de ${P.clips.length} cortes. Os outros ficaram centralizados.`, "ok");
+    } catch (err){
+      console.warn(err);
+      setStatus($("s1Status"), "Não consegui usar o detector de rosto agora; os cortes ficaram centralizados. Ajuste arrastando o vídeo no preview.", "warn");
+    }
+    $("build").disabled = false;
+  }
+  // sobreposições e trilha que passarem do novo fim são encurtadas
+  const total = totalDuration(P);
+  P.overlays = P.overlays.filter(o => o.start < total - MIN_CLIP);
+  normalize();
+  built = true; sel = null;
+  document.querySelectorAll(".step").forEach(b => b.disabled = false);
+  hist = []; fut = []; commit();
+  refreshCuts();
+  goStep(2);
+  requestAnimationFrame(() => { fitZoom(); player.seek(0); renderInspector(); });
+}
+$("build").addEventListener("click", () => build(false));
+$("buildWhole").addEventListener("click", () => build(true));
+
+/* ================= preview ================= */
+const canvas = $("view");
+const player = new Player(canvas, () => P, id => media.get(id));
+setFontsCallback(() => player.invalidate());
+player.onTime((T, playing) => {
+  $("tcNow").textContent = fmtTime(T, 1);
+  $("play").textContent = playing ? "❚❚" : "▶";
+  $("play").setAttribute("aria-label", playing ? "Pausar" : "Reproduzir");
+  updatePlayhead(playing);
+});
+$("play").addEventListener("click", () => player.toggle());
+$("toStart").addEventListener("click", () => player.seek(0));
+$("safeZone").addEventListener("change", e => { player.safe = e.target.checked; player.invalidate(); });
+
+// moldura de seleção da sobreposição escolhida (só no preview)
+player.afterRender = (ctx, sc) => {
+  const o = selObj(); if (!o || sel.type !== "ov" || !isActive(o, player.T)) return;
+  const b = overlayBounds(o); if (!b) return;
+  ctx.setTransform(sc, 0, 0, sc, 0, 0);
+  ctx.save(); ctx.strokeStyle = "#b58fff"; ctx.lineWidth = 3 / sc * 0.5 + 2; ctx.setLineDash([12, 8]);
+  ctx.strokeRect(b.x, b.y, b.w, b.h); ctx.setLineDash([]);
+  if (!(o.kind !== "lettering" && o.fit === "cover")){ ctx.fillStyle = "#b58fff"; ctx.fillRect(b.x + b.w - 18, b.y + b.h - 18, 36, 36); }
+  ctx.restore();
+};
+function overlayBounds(o){
+  if (o.kind === "lettering") return letteringBox(o);
+  const m = media.get(o.mediaId); if (!m || !m.w) return null;
+  return mediaRect(o, m.w, m.h);
+}
+function canvasPoint(e){ const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
+let pdrag = null;
+canvas.addEventListener("pointerdown", e => {
+  if (!P.clips.length) return;
+  const pt = canvasPoint(e), T = player.T;
+  // de cima para baixo: a sobreposição mais alta ganha o clique
+  const act = P.overlays.filter(o => isActive(o, T)).sort((a, b) => b.track - a.track);
+  for (const o of act){
+    const b = overlayBounds(o); if (!b) continue;
+    const isCover = o.kind !== "lettering" && o.fit === "cover";
+    if (isCover && !(sel?.id === o.id)) continue;      // tela cheia: só arrasta se já estiver selecionada
+    if (pt.x >= b.x - 20 && pt.x <= b.x + b.w + 20 && pt.y >= b.y - 20 && pt.y <= b.y + b.h + 20){
+      select({ type: "ov", id: o.id });
+      if (isCover) return;
+      const corner = pt.x > b.x + b.w - 50 && pt.y > b.y + b.h - 50;
+      const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+      pdrag = { o, mode: corner ? "scale" : "move", p0: pt, orig: { ...o }, d0: Math.hypot(pt.x - cx, pt.y - cy), cx, cy };
+      canvas.setPointerCapture(e.pointerId); return;
+    }
+  }
+  const at = clipAt(P, T); if (!at) return;
+  select({ type: "clip", id: at.clip.id });
+  const r = sourceRect(at.clip.frame, P.source.w, P.source.h);
+  pdrag = { clip: at.clip, mode: "pan", p0: pt, orig: { ...at.clip.frame }, r };
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointermove", e => {
+  if (!pdrag) { const pt = canvasPoint(e); const o = selObj(); canvas.style.cursor = (o && sel.type === "ov" && isActive(o, player.T)) ? ((() => { const b = overlayBounds(o); return b && pt.x > b.x + b.w - 50 && pt.y > b.y + b.h - 50 && pt.x < b.x + b.w + 20 && pt.y < b.y + b.h + 20 ? "nwse-resize" : "move"; })()) : "grab"; return; }
+  const pt = canvasPoint(e), dx = pt.x - pdrag.p0.x, dy = pt.y - pdrag.p0.y;
+  pdrag.moved = true;
+  if (pdrag.mode === "pan"){
+    const f = pdrag.clip.frame, r = pdrag.r;
+    if (Math.abs(W - r.w) > 1) f.x = r3(clamp(pdrag.orig.x + dx / (W - r.w), 0, 1));
+    if (Math.abs(H - r.h) > 1) f.y = r3(clamp(pdrag.orig.y + dy / (H - r.h), 0, 1));
+  } else if (pdrag.mode === "move"){
+    const o = pdrag.o;
+    if (o.kind === "lettering"){ o.dx = Math.round(pdrag.orig.dx + dx); o.dy = Math.round(pdrag.orig.dy + dy); }
+    else { o.cx = Math.round(pdrag.orig.cx + dx); o.cy = Math.round(pdrag.orig.cy + dy); }
+  } else {
+    const o = pdrag.o, k = Math.hypot(pt.x - pdrag.cx, pt.y - pdrag.cy) / Math.max(10, pdrag.d0);
+    if (o.kind === "lettering") o.s = r3(clamp(pdrag.orig.s * k, 0.3, 2.5));
+    else o.w = Math.round(clamp(pdrag.orig.w * k, 60, W * 4));
+  }
+  player.invalidate(); fillInspector();
+});
+canvas.addEventListener("pointerup", () => { if (pdrag?.moved) commit(); pdrag = null; });
+canvas.addEventListener("pointercancel", () => { pdrag = null; });
+
+/* ================= mídias ================= */
+function guessKind(file, forceAudio){
+  if (forceAudio) return "audio";
+  if (file.type.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg)$/i.test(file.name)) return "image";
+  if (file.type.startsWith("audio/") || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name)) return "audio";
+  if (file.type.startsWith("video/") || /\.(mp4|mov|m4v|webm)$/i.test(file.name)) return "video";
+  return null;
+}
+function once(el, ev){ return new Promise((res, rej) => { el.addEventListener(ev, res, { once: true }); el.addEventListener("error", () => rej(new Error("arquivo"), { once: true })); }); }
+async function addMediaFile(file, forceAudio = false){
+  const kind = guessKind(file, forceAudio);
+  if (!kind){ toast(`"${file.name}" não é imagem, vídeo nem áudio.`); return null; }
+  const m = { id: uid(), kind, name: file.name, file, url: URL.createObjectURL(file) };
+  try {
+    if (kind === "image"){
+      const img = new Image(); img.src = m.url; await img.decode();
+      Object.assign(m, { el: img, w: img.naturalWidth, h: img.naturalHeight, thumb: m.url });
+    } else if (kind === "video"){
+      const v = document.createElement("video"); v.muted = true; v.preload = "auto"; v.playsInline = true; v.src = m.url;
+      await once(v, "loadeddata");
+      Object.assign(m, { el: v, w: v.videoWidth, h: v.videoHeight, duration: v.duration });
+      v.currentTime = Math.min(0.5, v.duration / 3); await once(v, "seeked");
+      const c = document.createElement("canvas"); c.width = 80; c.height = Math.round(80 * v.videoHeight / v.videoWidth);
+      c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); m.thumb = c.toDataURL("image/jpeg", 0.7);
+    } else {
+      const a = document.createElement("audio"); a.preload = "metadata"; a.src = m.url;
+      await once(a, "loadedmetadata"); m.duration = a.duration;
+      m.bufPromise = decodeFile(file).then(buf => { m.buf = buf; if (buf){ m.peaks = computePeaks(buf); m.duration = buf.duration; renderTimeline(true); } return buf; })
+        .catch(() => { toast("Não consegui ler o áudio desse arquivo para exportar.", "warn"); return null; });
+    }
+  } catch (err){ console.warn(err); toast(`Não consegui abrir "${file.name}".`, "warn"); return null; }
+  media.set(m.id, m); renderBin();
+  return m;
+}
+function renderBin(){
+  const bin = $("bin");
+  const chips = [`<div class="mchip" draggable="true" data-lettering="1" title="Arraste para a timeline"><span class="ico" style="background:var(--let);color:#1c1530;font-weight:800">Aa</span><span>Lettering</span></div>`];
+  for (const m of media.values()){
+    const ico = m.thumb ? `<img src="${m.thumb}" alt="">` : `<span class="ico">♪</span>`;
+    chips.push(`<div class="mchip" draggable="true" data-media="${m.id}" title="${esc(m.name)} — arraste para a timeline">${ico}<span>${esc(m.name)}</span></div>`);
+  }
+  bin.innerHTML = chips.join("");
+}
+$("bin").addEventListener("dragstart", e => {
+  const c = e.target.closest(".mchip"); if (!c) return;
+  e.dataTransfer.setData(c.dataset.media ? "text/x-media" : "text/x-lettering", c.dataset.media || "1");
+  e.dataTransfer.effectAllowed = "copy";
+});
+// clique simples num item da biblioteca: coloca no cursor
+$("bin").addEventListener("dblclick", e => {
+  const c = e.target.closest(".mchip"); if (!c) return;
+  if (c.dataset.lettering) addLettering(player.T); else placeMedia(media.get(c.dataset.media), player.T);
+});
+
+function freeTrack(start, dur, ignoreId){
+  for (let t = 0; t < 50; t++){
+    if (!P.overlays.some(o => o.id !== ignoreId && o.track === t && o.start < start + dur && start < o.start + o.dur)) return t;
+  }
+  return 0;
+}
+function placeMedia(m, T, track){
+  if (!m) return;
+  const total = totalDuration(P);
+  T = clamp(T, 0, Math.max(0, total - MIN_CLIP));
+  if (m.kind === "audio"){ setMusic(m, P.music ? P.music.start : 0); return; }
+  const dur = m.kind === "video" ? Math.max(MIN_CLIP, Math.min(m.duration, Math.max(1, total - T))) : Math.min(4, Math.max(1, total - T));
+  const o = { id: uid(), kind: m.kind, mediaId: m.id, start: r3(T), dur: r3(dur), in: 0,
+    track: track ?? freeTrack(T, dur), fit: m.kind === "video" ? "cover" : "free", cx: W / 2, cy: H / 2, w: Math.round(W * 0.8),
+    opacity: 1, fadeIn: 0.25, fadeOut: 0.25 };
+  if (track != null && P.overlays.some(x => x.track === track && x.start < o.start + o.dur && o.start < x.start + x.dur)) o.track = freeTrack(o.start, o.dur);
+  P.overlays.push(o); liftLetterings(o); normalize(); commit();
+  select({ type: "ov", id: o.id }); renderTimeline(); player.seek(o.start + 0.01);
+}
+/* Lettering fica por cima: se uma mídia nova cobrir um lettering, o lettering sobe de camada. */
+function liftLetterings(o){
+  for (const l of P.overlays){
+    if (l.kind !== "lettering" || l.track > o.track || !(l.start < o.start + o.dur && o.start < l.start + l.dur)) continue;
+    let t = o.track + 1;
+    while (P.overlays.some(x => x !== l && x.track === t && x.start < l.start + l.dur && l.start < x.start + x.dur)) t++;
+    l.track = t;
+  }
+}
+function setMusic(m, start = 0){
+  const total = totalDuration(P);
+  P.music = { mediaId: m.id, start: r3(start), in: 0, dur: r3(Math.max(MIN_CLIP, Math.min(m.duration || total, total - start))), vol: 0.35, fadeIn: 0.5, fadeOut: 2 };
+  player.setMusic(m.url); normalize(); commit();
+  select({ type: "music", id: m.id }); renderTimeline();
+}
+
+/* ---------- lettering ---------- */
+const LSTYLE_SKIP = new Set(["title", "desc", "crmShow", "crmUF", "crmNum", "rqes", "rqeNum", "res", "fps", "fname", "fitAuto", "pos", "offX", "offY", "dur"]);
+// estilo salvo no Gerador de Lettering (mesmo site no GitHub Pages = mesmo localStorage): tipografia, cores, tempos
+function savedLetteringStyle(){
+  try { const s = JSON.parse(localStorage.getItem("gerador-lettering-v4") || "null"); if (!s) return {};
+    const o = {}; for (const k in s) if (!LSTYLE_SKIP.has(k)) o[k] = s[k]; return o; } catch (e) { return {}; }
+}
+function recentLetterings(){ try { return JSON.parse(localStorage.getItem("gerador-lettering-historico") || "[]"); } catch (e) { return []; } }
+function newLetteringState(){
+  return { ...L_DEFAULTS, ...savedLetteringStyle(), title: "Dr. Nome Sobrenome", desc: "Especialidade · Instituição", crmShow: false, crmUF: "SP", crmNum: "", rqes: [{ esp: "", num: "" }], exitOn: true };
+}
+function addLettering(T, track){
+  const total = totalDuration(P);
+  T = clamp(T, 0, Math.max(0, total - MIN_CLIP));
+  const dur = Math.max(MIN_CLIP, Math.min(5, total - T));
+  const under = P.overlays.filter(x => x.start < T + dur && T < x.start + x.dur);
+  const o = { id: uid(), kind: "lettering", start: r3(T), dur: r3(dur), track: track ?? (under.length ? Math.max(...under.map(x => x.track)) + 1 : 0), dx: 0, dy: 0, s: 1, L: newLetteringState() };
+  if (track != null && P.overlays.some(x => x.track === track && x.start < o.start + o.dur && o.start < x.start + x.dur)) o.track = freeTrack(o.start, o.dur);
+  P.overlays.push(o); commit();
+  select({ type: "ov", id: o.id }); renderTimeline(); player.seek(Math.min(total - 0.01, o.start + 1.5));
+}
+$("addLettering").addEventListener("click", () => addLettering(player.T));
+$("addMedia").addEventListener("click", () => $("fileMedia").click());
+$("addMusic").addEventListener("click", () => $("fileMusic").click());
+$("fileMedia").addEventListener("change", async e => {
+  let T = player.T;
+  for (const f of e.target.files){ const m = await addMediaFile(f); if (m){ placeMedia(m, T); } }
+  e.target.value = "";
+});
+$("fileMusic").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; const m = await addMediaFile(f, true); if (m) setMusic(m, 0); });
+
+/* ================= timeline ================= */
+const tl = $("tl"), heads = $("tlHeads"), scroll = $("tlScroll"), content = $("tlContent");
+const RULER = 26, ROW_H = { ov: 42, newrow: 30, video: 66, music: 52 };
+const ruler = document.createElement("div"); ruler.className = "ruler";
+const rowsLayer = document.createElement("div");
+const itemsLayer = document.createElement("div"); itemsLayer.style.cssText = "position:absolute;left:0;right:0;top:0;bottom:0;pointer-events:none";
+const playhead = document.createElement("div"); playhead.className = "playhead";
+const insMark = document.createElement("div"); insMark.className = "ins"; insMark.hidden = true;
+const snapLine = document.createElement("div"); snapLine.className = "snapline"; snapLine.hidden = true;
+content.append(ruler, rowsLayer, itemsLayer, playhead, insMark, snapLine);
+const itemEls = new Map();
+let rowsKey = "", rulerKey = "", rowGeom = [];
+
+function rowsDesc(){
+  const maxT = P.overlays.reduce((a, o) => Math.max(a, o.track), -1);
+  const n = Math.max(1, maxT + 1);
+  const rows = [{ key: "ov:" + n, cls: "ov newrow", track: n, label: "" }];
+  for (let t = n - 1; t >= 0; t--) rows.push({ key: "ov:" + t, cls: "ov", track: t, label: `Camada ${t + 1}` });
+  rows.push({ key: "video", cls: "video", label: "Vídeo" }, { key: "music", cls: "music", label: "Trilha" });
+  let y = RULER;
+  for (const r of rows){ r.h = ROW_H[r.cls.includes("newrow") ? "newrow" : r.cls]; r.y = y; y += r.h; }
+  return rows;
+}
+function rowFor(key){ return rowGeom.find(r => r.key === key); }
+function rowAtY(y){ return rowGeom.find(r => y >= r.y && y < r.y + r.h) || null; }
+
+function tickStep(){ for (const s of [0.5, 1, 2, 5, 10, 15, 30, 60, 120]) if (s * pps >= 64) return s; return 300; }
+function renderTimeline(forceWaves){
+  const total = totalDuration(P);
+  const cw = Math.max(scroll.clientWidth, Math.ceil((total + 6) * pps));
+  content.style.width = cw + "px";
+  // linhas (refeitas só quando a estrutura muda; os itens ficam numa camada própria e não são recriados)
+  rowGeom = rowsDesc();
+  const rk = rowGeom.map(r => r.key).join(",");
+  if (rk !== rowsKey){
+    rowsKey = rk;
+    rowsLayer.innerHTML = rowGeom.map(r => `<div class="trow ${r.cls}" data-row="${r.key}" style="height:${r.h}px"></div>`).join("");
+    heads.innerHTML = `<div class="rhead" style="height:${RULER}px">Tempo</div>` + rowGeom.map(r => `<div class="head" style="height:${r.h}px">${r.label}</div>`).join("");
+  }
+  content.style.height = (rowGeom.at(-1).y + rowGeom.at(-1).h) + "px";
+  // régua
+  const step = tickStep(), rkey = step + "|" + cw + "|" + pps;
+  if (rkey !== rulerKey){
+    rulerKey = rkey;
+    const html = []; const minor = step / 5;
+    for (let t = 0; t * pps < cw; t += minor){
+      const major = Math.abs(t / step - Math.round(t / step)) < 1e-6;
+      html.push(`<span class="tick${major ? "" : " minor"}" style="left:${(t * pps).toFixed(1)}px">${major ? fmtTime(t, step < 1 ? 1 : 0) : ""}</span>`);
+    }
+    ruler.innerHTML = html.join("");
+  }
+  // itens
+  const seen = new Set();
+  const starts = clipStarts(P);
+  P.clips.forEach((c, i) => {
+    seen.add(c.id);
+    const el = itemEl(c.id, "clip", "clip");
+    place(el, starts[i], c.out - c.in, "video");
+    el.querySelector(".lbl").textContent = `${i + 1}. ${c.label || "Corte"}`;
+    el.querySelector(".sub").textContent = `${fmtTime(c.in, 1)}–${fmtTime(c.out, 1)}`;
+    wave(el, mainPeaks, c.in, c.out, "#e7dcff", forceWaves);
+  });
+  for (const o of P.overlays){
+    seen.add(o.id);
+    const el = itemEl(o.id, "ov", o.kind);
+    place(el, o.start, o.dur, "ov:" + o.track);
+    const name = o.kind === "lettering" ? "Aa · " + (o.L.title || "Lettering").split("\n")[0] : (media.get(o.mediaId)?.name || "Mídia");
+    el.querySelector(".lbl").textContent = name;
+    el.querySelector(".sub").textContent = o.dur.toFixed(1) + "s";
+  }
+  if (P.music){
+    const m = media.get(P.music.mediaId), id = "music";
+    seen.add(id);
+    const el = itemEl(id, "music", "music");
+    const mu = P.music; place(el, mu.start, mu.dur, "music");
+    el.querySelector(".lbl").textContent = "♪ " + (m?.name || "Trilha");
+    el.querySelector(".sub").textContent = `vol ${Math.round(mu.vol * 100)}%`;
+    wave(el, m?.peaks, mu.in, mu.in + mu.dur, "#c9f0d6", forceWaves);
+    const w = mu.dur * pps, fi = Math.min(w, mu.fadeIn * pps), fo = Math.min(w, mu.fadeOut * pps), hgt = ROW_H.music - 8;
+    el.querySelector("svg.fades").innerHTML = `<path d="M0 ${hgt} L${fi} 1 L${w - fo} 1 L${w} ${hgt}" fill="none" stroke="#fff" stroke-width="1.5" opacity=".85"/>`;
+    el.querySelector(".fi").style.left = (fi - 6) + "px";
+    el.querySelector(".fo").style.left = (w - fo - 6) + "px";
+  }
+  for (const [id, el] of itemEls) if (!seen.has(id)){ el.remove(); itemEls.delete(id); }
+  for (const [id, el] of itemEls) el.classList.toggle("sel", !!sel && (sel.id === id || (sel.type === "music" && id === "music")));
+  updatePlayhead(false);
+  $("tcTotal").textContent = fmtTime(total, 1);
+}
+function itemEl(id, type, kind){
+  let el = itemEls.get(id);
+  if (!el || el.dataset.kind !== kind){
+    el?.remove();
+    el = document.createElement("div");
+    el.className = "item " + kind; el.dataset.id = id; el.dataset.type = type; el.dataset.kind = kind;
+    el.style.pointerEvents = "auto";
+    el.innerHTML = `${type !== "ov" ? '<canvas class="wave"></canvas>' : ""}${type === "music" ? '<svg class="fades"></svg><span class="fade fi" title="Fade in"></span><span class="fade fo" title="Fade out"></span>' : ""}<span class="lbl"></span><span class="sub"></span><span class="h h-l" title="Ajustar início"></span><span class="h h-r" title="Ajustar fim"></span>`;
+    itemsLayer.appendChild(el); itemEls.set(id, el);
+  }
+  return el;
+}
+function place(el, start, dur, rowKey){
+  const r = rowFor(rowKey) || rowGeom[0];
+  el.style.left = (start * pps) + "px"; el.style.width = Math.max(4, dur * pps) + "px";
+  el.style.top = (r.y + 4) + "px"; el.style.height = (r.h - 8) + "px"; el.style.bottom = "auto";
+}
+function wave(el, peaks, from, to, color, force){
+  const c = el.querySelector("canvas.wave"); if (!c) return;
+  const key = [Math.round(el.offsetWidth), from.toFixed(3), to.toFixed(3), peaks ? peaks.length : 0].join("|");
+  if (!force && c.dataset.key === key) return;
+  c.dataset.key = key; drawPeaks(c, peaks, from, to, color);
+}
+function updatePlayhead(follow){
+  const x = player.T * pps; playhead.style.left = x + "px";
+  if (follow){ const v = scroll.scrollLeft, w = scroll.clientWidth; if (x < v || x > v + w - 40) scroll.scrollLeft = Math.max(0, x - w * 0.2); }
+}
+function fitZoom(){
+  const total = totalDuration(P); if (!total) return;
+  pps = clamp((scroll.clientWidth - 30) / (total + 1), 8, 300); $("zoom").value = Math.round(pps); renderTimeline(true);
+}
+$("zoom").addEventListener("input", e => { const x = player.T * pps - scroll.scrollLeft; pps = +e.target.value; renderTimeline(true); scroll.scrollLeft = player.T * pps - x; });
+$("fit").addEventListener("click", fitZoom);
+scroll.addEventListener("wheel", e => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault();
+  const r = scroll.getBoundingClientRect(), px = e.clientX - r.left, t = (px + scroll.scrollLeft) / pps;
+  pps = clamp(pps * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 8, 300); $("zoom").value = Math.round(pps);
+  renderTimeline(true); scroll.scrollLeft = t * pps - px;
+}, { passive: false });
+new ResizeObserver(() => built && renderTimeline(true)).observe(scroll);
+
+function timeAtX(clientX){ return Math.max(0, (clientX - content.getBoundingClientRect().left) / pps); }
+function yInContent(clientY){ return clientY - content.getBoundingClientRect().top; }
+
+/* ---- encaixe magnético (início/fim dos itens, cursor e cortes) ---- */
+function snapPoints(exclude){
+  const pts = [0, totalDuration(P), player.T];
+  let t = 0; for (const c of P.clips){ t += c.out - c.in; pts.push(t); }
+  for (const o of P.overlays) if (o.id !== exclude) pts.push(o.start, o.start + o.dur);
+  if (P.music && exclude !== "music") pts.push(P.music.start, P.music.start + P.music.dur);
+  return pts;
+}
+function snapT(t, pts){ const th = 8 / pps; let best = null; for (const p of pts) if (Math.abs(p - t) < th && (best == null || Math.abs(p - t) < Math.abs(best - t))) best = p; return best; }
+function showSnap(t){ if (t == null){ snapLine.hidden = true; return; } snapLine.hidden = false; snapLine.style.left = (t * pps) + "px"; }
+
+/* ---- arrastar itens ---- */
+let drag = null;
+itemsLayer.addEventListener("pointerdown", e => {
+  const it = e.target.closest(".item"); if (!it || e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  const type = it.dataset.type, id = it.dataset.id;
+  select({ type, id: type === "music" ? P.music.mediaId : id });
+  const cl = e.target.classList;
+  const part = cl.contains("h-l") ? "l" : cl.contains("h-r") ? "r" : cl.contains("fi") ? "fi" : cl.contains("fo") ? "fo" : "move";
+  const obj = type === "clip" ? P.clips.find(c => c.id === id) : type === "ov" ? P.overlays.find(o => o.id === id) : P.music;
+  drag = { type, id, part, obj, x0: e.clientX, y0: e.clientY, orig: JSON.parse(JSON.stringify(obj)), moved: false, el: it, pts: snapPoints(type === "music" ? "music" : id) };
+  it.setPointerCapture(e.pointerId);
+});
+itemsLayer.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const dxPx = e.clientX - drag.x0;
+  if (!drag.moved && Math.abs(dxPx) < 3 && Math.abs(e.clientY - drag.y0) < 3) return;
+  drag.moved = true;
+  const dt = dxPx / pps, { obj: o, orig: g } = drag;
+  let snapped = null, previewT = null;
+  if (drag.type === "clip"){
+    const src = P.source.duration, starts = clipStarts(P), idx = P.clips.indexOf(o);
+    if (drag.part === "l"){ o.in = r3(clamp(g.in + dt, 0, o.out - MIN_CLIP)); previewT = starts[idx] + 0.001; }
+    else if (drag.part === "r"){
+      let out = clamp(g.out + dt, o.in + MIN_CLIP, src);
+      const s = snapT(starts[idx] + out - o.in, [player.T]); if (s != null && s - starts[idx] >= MIN_CLIP){ out = o.in + s - starts[idx]; snapped = s; }
+      o.out = r3(out); previewT = starts[idx] + (o.out - o.in) - 0.02;
+    } else {
+      // reordenar: mostra onde o corte vai entrar
+      drag.el.classList.add("dragging"); drag.el.style.transform = `translateX(${dxPx}px)`;
+      const t = timeAtX(e.clientX); let ins = 0, acc = 0;
+      P.clips.forEach((c, i) => { const d = c.out - c.in; if (c !== o && t > acc + d / 2) ins = i + 1; acc += d; });
+      drag.insert = ins;
+      const others = P.clips.filter(c => c !== o); let x = 0; const at = ins > idx ? ins - 1 : ins;
+      for (let i = 0; i < at && i < others.length; i++) x += others[i].out - others[i].in;
+      // posição do marcador na timeline atual
+      let mx = 0; for (let i = 0; i < ins && i < P.clips.length; i++) mx += P.clips[i].out - P.clips[i].in;
+      insMark.hidden = false; insMark.style.left = (mx * pps) + "px"; insMark.style.top = rowFor("video").y + "px"; insMark.style.height = ROW_H.video + "px";
+      return;
+    }
+  } else if (drag.type === "ov"){
+    const m = media.get(o.mediaId), maxLen = o.kind === "video" && m ? m.duration : 3600;
+    if (drag.part === "move"){
+      let s = Math.max(0, g.start + dt);
+      const a = snapT(s, drag.pts), b = snapT(s + o.dur, drag.pts);
+      if (a != null && (b == null || Math.abs(a - s) <= Math.abs(b - s - o.dur))){ s = a; snapped = a; } else if (b != null){ s = b - o.dur; snapped = b; }
+      o.start = r3(Math.max(0, s));
+      const row = rowAtY(yInContent(e.clientY));
+      if (row && row.track != null) o.track = row.track;
+      previewT = null;
+    } else if (drag.part === "l"){
+      const minStart = o.kind === "video" ? g.start - (g.in || 0) : 0;
+      let s = clamp(g.start + dt, Math.max(0, minStart), g.start + g.dur - MIN_CLIP);
+      const sn = snapT(s, drag.pts); if (sn != null && sn >= Math.max(0, minStart) && sn <= g.start + g.dur - MIN_CLIP){ s = sn; snapped = sn; }
+      o.start = r3(s); o.dur = r3(g.start + g.dur - s); if (o.kind === "video") o.in = r3((g.in || 0) + (s - g.start));
+      previewT = o.start + 0.01;
+    } else if (drag.part === "r"){
+      let end = clamp(g.start + g.dur + dt, g.start + MIN_CLIP, g.start + maxLen - (o.in || 0));
+      const sn = snapT(end, drag.pts); if (sn != null && sn > g.start + MIN_CLIP){ end = sn; snapped = sn; }
+      o.dur = r3(end - o.start); previewT = end - 0.02;
+    }
+  } else if (drag.type === "music"){
+    const m = media.get(o.mediaId), len = m?.duration || 3600;
+    if (drag.part === "move"){
+      let s = Math.max(0, g.start + dt);
+      const a = snapT(s, drag.pts); if (a != null){ s = a; snapped = a; }
+      o.start = r3(s);
+    } else if (drag.part === "l"){
+      let s = clamp(g.start + dt, Math.max(0, g.start - g.in), g.start + g.dur - MIN_CLIP);
+      o.start = r3(s); o.dur = r3(g.start + g.dur - s); o.in = r3(g.in + (s - g.start));
+    } else if (drag.part === "r"){
+      let end = clamp(g.start + g.dur + dt, g.start + MIN_CLIP, g.start + len - g.in);
+      const sn = snapT(end, drag.pts); if (sn != null){ end = sn; snapped = sn; }
+      o.dur = r3(end - o.start);
+    } else if (drag.part === "fi") o.fadeIn = r3(clamp(g.fadeIn + dt, 0, o.dur - o.fadeOut));
+    else if (drag.part === "fo") o.fadeOut = r3(clamp(g.fadeOut - dt, 0, o.dur - o.fadeIn));
+  }
+  showSnap(snapped);
+  normalize(); renderTimeline(); fillInspector();
+  if (previewT != null) player.seek(previewT); else player.seek(player.T);
+});
+function endDrag(){
+  if (!drag) return;
+  const d = drag; drag = null;
+  insMark.hidden = true; showSnap(null);
+  d.el.classList.remove("dragging"); d.el.style.transform = "";
+  if (d.type === "clip" && d.part === "move" && d.moved && d.insert != null){
+    const from = P.clips.indexOf(d.obj); let to = d.insert; if (to > from) to--;
+    if (to !== from){ P.clips.splice(from, 1); P.clips.splice(to, 0, d.obj); }
+  }
+  if (d.moved){ normalize(); commit(); renderTimeline(); player.seek(player.T); renderInspector(); }
+}
+itemsLayer.addEventListener("pointerup", endDrag);
+itemsLayer.addEventListener("pointercancel", endDrag);
+
+/* ---- clicar na régua / fundo: mover o cursor ---- */
+let scrubbing = false;
+content.addEventListener("pointerdown", e => {
+  if (e.target.closest(".item") || e.button !== 0) return;
+  scrubbing = true; content.setPointerCapture(e.pointerId);
+  if (!e.target.closest(".ruler")) select(null);
+  player.pause(); player.seek(timeAtX(e.clientX));
+});
+content.addEventListener("pointermove", e => { if (scrubbing) player.seek(timeAtX(e.clientX)); });
+content.addEventListener("pointerup", () => { scrubbing = false; });
+
+/* ---- soltar mídia (da biblioteca ou do computador) na timeline ou no preview ---- */
+function dropTarget(e){
+  const row = rowAtY(yInContent(e.clientY));
+  return { T: timeAtX(e.clientX), track: row?.track ?? (row?.key === "video" ? 0 : null), row };
+}
+async function handleDrop(e, T, track){
+  const dt = e.dataTransfer;
+  if (dt.getData("text/x-lettering")) return addLettering(T, track);
+  const mid = dt.getData("text/x-media");
+  if (mid) return placeMedia(media.get(mid), T, track);
+  for (const f of dt.files){
+    const m = await addMediaFile(f, false);
+    if (m){ placeMedia(m, T, track); if (m.kind !== "audio") T += 0; }
+  }
+}
+tl.addEventListener("dragover", e => { if (!built) return; e.preventDefault(); tl.classList.add("over"); });
+tl.addEventListener("dragleave", e => { if (!tl.contains(e.relatedTarget)) tl.classList.remove("over"); });
+tl.addEventListener("drop", e => { e.preventDefault(); tl.classList.remove("over"); const d = dropTarget(e); handleDrop(e, d.T, d.track); });
+const stage = $("stage");
+stage.addEventListener("dragover", e => { if (!built) return; e.preventDefault(); stage.classList.add("over"); });
+stage.addEventListener("dragleave", () => stage.classList.remove("over"));
+stage.addEventListener("drop", e => { e.preventDefault(); stage.classList.remove("over"); handleDrop(e, player.T, null); });
+
+/* ================= seleção, edição, desfazer ================= */
+function selObj(){
+  if (!sel) return null;
+  if (sel.type === "clip") return P.clips.find(c => c.id === sel.id) || null;
+  if (sel.type === "ov") return P.overlays.find(o => o.id === sel.id) || null;
+  if (sel.type === "music") return P.music;
+  return null;
+}
+function select(s){
+  const same = s && sel && s.type === sel.type && s.id === sel.id;
+  sel = s;
+  if (!same) renderInspector();
+  for (const [id, el] of itemEls) el.classList.toggle("sel", !!sel && (sel.id === id || (sel.type === "music" && id === "music")));
+  player.invalidate();
+}
+
+/* Mantém tudo dentro dos limites depois de qualquer edição. */
+function normalize(){
+  const sd = P.source?.duration ?? 0;
+  for (const c of P.clips){ c.in = clamp(c.in, 0, Math.max(0, sd - MIN_CLIP)); c.out = clamp(c.out, c.in + MIN_CLIP, sd); }
+  const total = totalDuration(P);
+  for (const o of P.overlays){
+    o.start = clamp(o.start, 0, Math.max(0, total - MIN_CLIP));
+    o.dur = Math.max(MIN_CLIP, o.dur);
+    if (o.kind === "video"){ const m = media.get(o.mediaId); if (m){ o.in = clamp(o.in || 0, 0, Math.max(0, m.duration - MIN_CLIP)); o.dur = Math.min(o.dur, m.duration - o.in); } }
+    o.fadeIn = clamp(o.fadeIn ?? 0, 0, o.dur / 2); o.fadeOut = clamp(o.fadeOut ?? 0, 0, o.dur / 2);
+  }
+  const m = P.music;
+  if (m){
+    const len = media.get(m.mediaId)?.duration || 3600;
+    m.in = clamp(m.in, 0, Math.max(0, len - MIN_CLIP)); m.start = Math.max(0, m.start);
+    m.dur = clamp(m.dur, MIN_CLIP, len - m.in);
+    m.fadeIn = clamp(m.fadeIn, 0, m.dur); m.fadeOut = clamp(m.fadeOut, 0, m.dur - m.fadeIn);
+    m.vol = clamp(m.vol, 0, 1);
+  }
+}
+
+let hist = [], fut = [];
+const snapshot = () => JSON.stringify({ clips: P.clips, overlays: P.overlays, music: P.music, origVol: P.origVol, origMute: P.origMute });
+function commit(){ const s = snapshot(); if (hist.at(-1) === s) return; hist.push(s); if (hist.length > 150) hist.shift(); fut = []; syncUndo(); }
+function restore(s){
+  Object.assign(P, JSON.parse(s));
+  if (sel && !selObj()) sel = null;
+  player.setMusic(P.music ? media.get(P.music.mediaId)?.url : null);
+  renderTimeline(); renderInspector(); player.seek(player.T); syncUndo();
+}
+function undo(){ if (hist.length < 2) return; fut.push(hist.pop()); restore(hist.at(-1)); }
+function redo(){ if (!fut.length) return; const s = fut.pop(); hist.push(s); restore(s); }
+function syncUndo(){ $("undo").disabled = hist.length < 2; $("redo").disabled = !fut.length; }
+$("undo").addEventListener("click", undo); $("redo").addEventListener("click", redo);
+
+function splitAtPlayhead(){
+  const T = player.T, o = selObj();
+  if (sel?.type === "ov" && o && T > o.start + MIN_CLIP && T < o.start + o.dur - MIN_CLIP){
+    const b = JSON.parse(JSON.stringify(o)); b.id = uid();
+    const cut = T - o.start; b.start = r3(T); b.dur = r3(o.dur - cut); if (b.kind === "video") b.in = r3((o.in || 0) + cut);
+    o.dur = r3(cut); P.overlays.push(b);
+  } else {
+    const at = clipAt(P, T); if (!at) return;
+    const c = at.clip; if (at.src - c.in < MIN_CLIP || c.out - at.src < MIN_CLIP){ toast("Muito perto da borda do corte para dividir."); return; }
+    const b = { ...JSON.parse(JSON.stringify(c)), id: uid(), in: r3(at.src) };
+    c.out = r3(at.src); P.clips.splice(at.idx + 1, 0, b);
+  }
+  commit(); renderTimeline(); renderInspector(); player.seek(T);
+}
+function deleteSelected(){
+  if (!sel) return;
+  if (sel.type === "clip"){ if (P.clips.length < 2){ toast("O reels precisa de pelo menos um corte."); return; } P.clips = P.clips.filter(c => c.id !== sel.id); }
+  else if (sel.type === "ov") P.overlays = P.overlays.filter(o => o.id !== sel.id);
+  else if (sel.type === "music"){ P.music = null; player.setMusic(null); }
+  sel = null; normalize(); commit(); renderTimeline(); renderInspector(); player.seek(player.T);
+}
+$("split").addEventListener("click", splitAtPlayhead);
+$("del").addEventListener("click", deleteSelected);
+
+document.addEventListener("keydown", e => {
+  if ($("step2").hidden) return;
+  if (e.target.closest("input,textarea,select,[contenteditable]")) return;
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (mod && k === "z"){ e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (mod && k === "y"){ e.preventDefault(); redo(); return; }
+  if (mod) return;
+  if (k === " "){ e.preventDefault(); player.toggle(); }
+  else if (k === "s"){ e.preventDefault(); splitAtPlayhead(); }
+  else if (k === "delete" || k === "backspace"){ e.preventDefault(); deleteSelected(); }
+  else if (k === "arrowleft" || k === "arrowright"){ e.preventDefault(); player.pause(); player.seek(player.T + (k === "arrowleft" ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)); }
+  else if (k === "home"){ player.seek(0); }
+  else if (k === "escape"){ select(null); }
+});
+
+/* ================= painel de propriedades ================= */
+const insp = $("insp");
+const timeIn = (k, label, obj = "item") => `<div class="f"><label>${label}</label><input type="text" data-obj="${obj}" data-k="${k}" data-t="time" inputmode="decimal"></div>`;
+const range = (k, label, min, max, step, obj = "item", fmt = "") => `<div class="f"><label>${label} <output data-out="${obj}.${k}" data-fmt="${fmt}"></output></label><input type="range" data-obj="${obj}" data-k="${k}" data-t="num" min="${min}" max="${max}" step="${step}"></div>`;
+const numIn = (k, label, min, max, step, obj = "item") => `<div class="f"><label>${label}</label><input type="number" data-obj="${obj}" data-k="${k}" data-t="num" min="${min}" max="${max}" step="${step}"></div>`;
+const check = (k, label, obj = "item") => `<label class="check"><input type="checkbox" data-obj="${obj}" data-k="${k}" data-t="check"> ${label}</label>`;
+
+function objFor(name){
+  const o = selObj();
+  return { item: o, frame: o?.frame, L: o?.L, proj: P }[name];
+}
+function fmtOut(v, fmt){ return fmt === "%" ? Math.round(v * 100) + "%" : fmt === "x" ? v.toFixed(2) + "×" : fmt === "s" ? v.toFixed(1) + "s" : String(v); }
+function fillInspector(){
+  insp.querySelectorAll("[data-k]").forEach(el => {
+    const o = objFor(el.dataset.obj); if (!o) return;
+    const v = o[el.dataset.k];
+    if (document.activeElement === el && el.type !== "range") return;
+    if (el.dataset.t === "check") el.checked = !!v;
+    else if (el.dataset.t === "time") el.value = fmtTime(v ?? 0, 2);
+    else el.value = v ?? "";
+  });
+  insp.querySelectorAll("output[data-out]").forEach(out => {
+    const [obj, k] = out.dataset.out.split("."); const o = objFor(obj); if (o) out.textContent = fmtOut(+o[k], out.dataset.fmt);
+  });
+  insp.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(objFor("frame")?.mode === b.dataset.mode)));
+  insp.querySelectorAll("[data-fit]").forEach(b => b.setAttribute("aria-pressed", String(selObj()?.fit === b.dataset.fit)));
+  insp.querySelectorAll("[data-brand]").forEach(b => b.setAttribute("aria-pressed", String(selObj()?.L?.brand === b.dataset.brand)));
+  const d = insp.querySelector("[data-dur]"); if (d && sel?.type === "clip"){ const c = selObj(); d.textContent = (c.out - c.in).toFixed(2) + " s"; }
+}
+function bindInspector(){
+  insp.querySelectorAll("[data-k]").forEach(el => {
+    const apply = final => {
+      const o = objFor(el.dataset.obj); if (!o) return;
+      const k = el.dataset.k, t = el.dataset.t;
+      let v;
+      if (t === "check") v = el.checked;
+      else if (t === "time"){ v = toSeconds(el.value); if (!Number.isFinite(v)) return; }
+      else if (t === "num"){ v = parseFloat(el.value); if (!Number.isFinite(v)) return; }
+      else v = el.value;
+      o[k] = v;
+      normalize(); renderTimeline(); fillInspectorOutputs();
+      if (sel?.type === "music" && (k === "vol")) {}
+      player.seek(player.T);
+      if (final){ commit(); fillInspector(); }
+    };
+    el.addEventListener("input", () => apply(false));
+    el.addEventListener("change", () => apply(true));
+  });
+}
+function fillInspectorOutputs(){
+  insp.querySelectorAll("output[data-out]").forEach(out => { const [obj, k] = out.dataset.out.split("."); const o = objFor(obj); if (o) out.textContent = fmtOut(+o[k], out.dataset.fmt); });
+  const d = insp.querySelector("[data-dur]"); if (d && sel?.type === "clip"){ const c = selObj(); d.textContent = (c.out - c.in).toFixed(2) + " s"; }
+}
+
+function renderInspector(){
+  const o = selObj();
+  let html = "";
+  if (!o){
+    const total = totalDuration(P);
+    html = `<h3>Projeto</h3>
+      <p class="hint" style="margin:0">${P.clips.length} corte${P.clips.length === 1 ? "" : "s"} · ${fmtTime(total, 1)} · ${P.overlays.length} sobreposiç${P.overlays.length === 1 ? "ão" : "ões"}${P.music ? " · com trilha" : ""}</p>
+      <div class="sec"><b>Áudio do vídeo original</b>
+        ${range("origVol", "Volume", 0, 1, 0.01, "proj", "%")}
+        ${check("origMute", "Sem o áudio original", "proj")}
+      </div>
+      <div class="sec"><b>Como editar</b>
+        <p class="hint" style="margin:0">Clique num item da timeline para editar. Arraste as bordas de um corte para ajustar onde começa e termina (dá para estender além do tempo da lista: nada foi apagado do original). Arraste o meio de um corte para mudar a ordem.<br><br>Para sobrepor, use <b>+ Lettering</b> ou <b>+ Mídia</b>, ou arraste imagens/vídeos do computador direto para a timeline. No preview, arraste para posicionar e use o quadrado do canto para redimensionar.</p>
+      </div>`;
+  } else if (sel.type === "clip"){
+    const i = P.clips.indexOf(o) + 1;
+    html = `<h3><i style="background:var(--clip-2)"></i>Corte ${i}</h3>
+      ${o.label ? `<p class="quote">${esc(o.label)}</p>` : ""}
+      <div class="fields">
+        ${timeIn("in", "Início no original")}
+        ${timeIn("out", "Fim no original")}
+        <div class="f"><span>Duração</span><b data-dur></b></div>
+      </div>
+      <div class="sec"><b>Enquadramento 9:16</b>
+        <div class="row"><button class="seg" data-mode="fill">Preencher</button><button class="seg" data-mode="fit">Inteiro + fundo desfocado</button></div>
+        ${range("zoom", "Zoom", 0.5, 3, 0.01, "frame", "x")}
+        ${range("x", "Horizontal", 0, 1, 0.001, "frame", "%")}
+        ${range("y", "Vertical", 0, 1, 0.001, "frame", "%")}
+        <div class="row"><button class="seg" id="faceOne">Enquadrar no rosto</button><button class="seg" id="centerOne">Centralizar</button><button class="seg" id="frameAll">Aplicar a todos</button></div>
+        <p class="hint" style="margin:0">Dica: arraste o vídeo no preview para reposicionar.</p>
+      </div>
+      <div class="sec"><b>Áudio do vídeo original (todos os cortes)</b>
+        ${range("origVol", "Volume", 0, 1, 0.01, "proj", "%")}
+        ${check("origMute", "Sem o áudio original", "proj")}
+      </div>`;
+  } else if (sel.type === "ov" && o.kind === "lettering"){
+    const L = o.L, recent = recentLetterings();
+    html = `<h3><i style="background:var(--let)"></i>Lettering</h3>
+      <div class="fields">${timeIn("start", "Entra em")}${timeIn("dur", "Duração")}</div>
+      ${recent.length ? `<div class="f"><label>Usar um lettering recente</label><select id="recentL"><option value="">— escolher —</option>${recent.map((h, i) => `<option value="${i}">${esc(h.name)}</option>`).join("")}</select></div>` : ""}
+      <div class="f"><label>Nome</label><textarea data-obj="L" data-k="title" data-t="text" rows="1"></textarea></div>
+      <div class="f"><label>Descrição (Enter quebra a linha)</label><textarea data-obj="L" data-k="desc" data-t="text" rows="3"></textarea></div>
+      <div class="f"><label>CRM</label><div class="row" style="flex-wrap:nowrap"><select data-obj="L" data-k="crmUF" data-t="text" style="width:78px">${UFS.map(u => `<option>${u}</option>`).join("")}</select><input type="text" id="crmNum" data-obj="L" data-k="crmNum" data-t="text" placeholder="Número (cole o CRM)"></div>
+        ${check("crmShow", "Mostrar CRM", "L")}</div>
+      <div class="f"><label>RQE (opcional)</label><input type="text" id="rqeNum" inputmode="numeric" placeholder="Número do RQE"></div>
+      <div class="sec"><b>Estilo</b>
+        <div class="brands">${BRANDS.map(b => `<button class="seg" data-brand="${b.id}"><span class="chip"><i style="background:${b.v.dotsC1}"></i><i style="background:${b.v.dotsC2}"></i></span>${b.name}</button>`).join("")}</div>
+        <div class="f"><label>Caixa</label><select id="boxPreset"><option value="">—</option>${PRESETS.map((p, i) => `<option value="${i}">${p.name}</option>`).join("")}</select></div>
+        ${check("dotsOn", "Círculos da marca", "L")}
+        ${check("exitOn", "Animação de saída no fim", "L")}
+        ${range("s", "Tamanho", 0.3, 2.5, 0.01, "item", "%")}
+        <div class="row"><button class="seg" id="resetPos">Posição padrão</button><a class="btn seg" href="../GeradorLettering/" target="_blank" rel="noopener">Ajustes finos no Gerador de Lettering ↗</a></div>
+        <p class="hint" style="margin:0">Tipografia, cores e tempos vêm do que estiver salvo no Gerador de Lettering deste navegador. <button class="seg" id="reloadStyle">Recarregar estilo salvo</button></p>
+      </div>`;
+  } else if (sel.type === "ov"){
+    const m = media.get(o.mediaId);
+    html = `<h3><i style="background:var(--med)"></i>${o.kind === "video" ? "Vídeo" : "Imagem"} sobreposto</h3>
+      <p class="hint" style="margin:0">${esc(m?.name || "")}</p>
+      <div class="fields">${timeIn("start", "Entra em")}${timeIn("dur", "Duração")}${o.kind === "video" ? timeIn("in", "Começa no arquivo em") : ""}</div>
+      <div class="sec"><b>Posição</b>
+        <div class="row"><button class="seg" data-fit="cover">Tela cheia</button><button class="seg" data-fit="free">Livre</button><button class="seg" id="centerOv">Centralizar</button></div>
+        ${o.fit === "free" ? range("w", "Largura (px)", 60, 2400, 1) : ""}
+        ${range("opacity", "Opacidade", 0, 1, 0.01, "item", "%")}
+        <div class="fields">${numIn("fadeIn", "Fade in (s)", 0, 10, 0.05)}${numIn("fadeOut", "Fade out (s)", 0, 10, 0.05)}</div>
+        <p class="hint" style="margin:0">No modo Livre, arraste no preview para mover e use o quadrado do canto para redimensionar.${o.kind === "video" ? " O som deste vídeo não entra na edição." : ""}</p>
+      </div>`;
+  } else if (sel.type === "music"){
+    const m = media.get(o.mediaId);
+    html = `<h3><i style="background:var(--mus)"></i>Trilha</h3>
+      <p class="hint" style="margin:0">${esc(m?.name || "")}${m?.duration ? " · " + fmtTime(m.duration) : ""}</p>
+      ${range("vol", "Volume", 0, 1, 0.01, "item", "%")}
+      <div class="fields">${numIn("fadeIn", "Fade in (s)", 0, 30, 0.1)}${numIn("fadeOut", "Fade out (s)", 0, 30, 0.1)}
+        ${timeIn("start", "Entra em")}${timeIn("in", "Começa na música em")}${timeIn("dur", "Duração")}</div>
+      <div class="row"><button class="seg" id="musicFit">Ir até o fim do vídeo</button><button class="seg" id="musicSwap">Trocar música</button></div>
+      <p class="hint" style="margin:0">Na timeline: arraste as bordas para cortar, o meio para mover e as bolinhas brancas para o fade.</p>
+      <div class="sec"><b>Áudio do vídeo original</b>
+        ${range("origVol", "Volume", 0, 1, 0.01, "proj", "%")}
+        ${check("origMute", "Sem o áudio original", "proj")}
+      </div>`;
+  }
+  insp.innerHTML = html;
+  bindInspector(); fillInspector(); bindExtras(o);
+}
+
+function parseCRM(raw){
+  const up = String(raw).toLocaleUpperCase("pt-BR").normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const rest = up.replace(/\bCRM\b|^CRM|CRM(?=[A-Z]{2}\b)/g, " ");
+  let uf = null; for (const m of rest.matchAll(/(?:^|[^A-Z])([A-Z]{2})(?![A-Z])/g)) if (UFS.includes(m[1])){ uf = m[1]; break; }
+  const nm = (rest.match(/\d[\d.\-\/]*\d|\d/g) || []).sort((x, y) => y.length - x.length)[0] || "";
+  return { uf, num: nm };
+}
+function lChanged(){ commit(); renderTimeline(); player.invalidate(); fillInspector(); }
+function bindExtras(o){
+  const on = (id, fn) => { const el = $(id); if (el) el.addEventListener("click", fn); };
+  insp.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => {
+    const f = selObj().frame; f.mode = b.dataset.mode; f.zoom = 1; f.x = f.mode === "fit" ? 0.5 : f.x; f.y = 0.5; commit(); fillInspector(); player.invalidate();
+  }));
+  on("centerOne", () => { Object.assign(selObj().frame, { x: 0.5, y: 0.5, zoom: 1 }); commit(); fillInspector(); player.invalidate(); });
+  on("frameAll", () => { const f = selObj().frame; for (const c of P.clips) c.frame = { ...f }; commit(); player.invalidate(); toast("Enquadramento aplicado a todos os cortes.", "ok"); });
+  on("faceOne", async () => {
+    const c = selObj(), b = $("faceOne"); b.disabled = true; b.textContent = "Procurando…";
+    try { const [fx] = await findFaces(P.source.url, [c]);
+      if (fx != null){ c.frame.mode = "fill"; c.frame.x = r3(panForFace(fx, P.source.w, P.source.h, W, H, c.frame.zoom)); commit(); fillInspector(); player.invalidate(); }
+      else toast("Não encontrei um rosto neste corte.", "warn");
+    } catch (e){ toast("Não consegui carregar o detector de rosto.", "warn"); }
+    b.disabled = false; b.textContent = "Enquadrar no rosto";
+  });
+  insp.querySelectorAll("[data-fit]").forEach(b => b.addEventListener("click", () => { const x = selObj(); x.fit = b.dataset.fit; commit(); renderInspector(); player.invalidate(); }));
+  on("centerOv", () => { const x = selObj(); x.cx = W / 2; x.cy = H / 2; commit(); player.invalidate(); });
+  on("musicFit", () => { const m = P.music, len = media.get(m.mediaId)?.duration || 3600; m.dur = r3(Math.min(totalDuration(P) - m.start, len - m.in)); normalize(); commit(); renderTimeline(); fillInspector(); });
+  on("musicSwap", () => $("fileMusic").click());
+  if (o?.kind === "lettering"){
+    const L = o.L;
+    insp.querySelectorAll("[data-brand]").forEach(b => b.addEventListener("click", () => { const br = BRANDS.find(x => x.id === b.dataset.brand); Object.assign(L, br.v); L.brand = br.id; lChanged(); }));
+    const bp = $("boxPreset"); bp.addEventListener("change", () => { if (bp.value !== ""){ Object.assign(L, PRESETS[+bp.value].v); lChanged(); } });
+    const crm = $("crmNum");
+    const applyCRM = raw => {
+      const m = String(raw).match(/R\.?\s*Q\.?\s*E\.?[^\d]*([\d.\s]+)/i);
+      if (m){ raw = String(raw).slice(0, m.index); L.rqes = [{ esp: "", num: m[1].replace(/\D/g, "") }]; }
+      const r = parseCRM(raw); if (r.uf) L.crmUF = r.uf; L.crmNum = r.num; if (r.num) L.crmShow = true; lChanged();
+      $("rqeNum").value = L.rqes?.[0]?.num || "";
+    };
+    crm.addEventListener("paste", e => { const t = e.clipboardData?.getData("text"); if (!t) return; e.preventDefault(); applyCRM(t); });
+    crm.addEventListener("change", () => applyCRM(crm.value));
+    const rq = $("rqeNum"); rq.value = L.rqes?.[0]?.num || "";
+    rq.addEventListener("input", () => { L.rqes = [{ esp: L.rqes?.[0]?.esp || "", num: rq.value.replace(/\D/g, "") }]; player.invalidate(); });
+    rq.addEventListener("change", () => { rq.value = L.rqes[0].num; lChanged(); });
+    on("resetPos", () => { o.dx = 0; o.dy = 0; o.s = 1; lChanged(); });
+    on("reloadStyle", () => { Object.assign(L, savedLetteringStyle()); lChanged(); toast("Estilo do Gerador de Lettering aplicado.", "ok"); });
+    const rs = $("recentL");
+    if (rs) rs.addEventListener("change", () => {
+      const h = recentLetterings()[+rs.value]; if (!h) return;
+      const keep = { exitOn: L.exitOn };
+      for (const k of Object.keys(L)) delete L[k];
+      Object.assign(L, L_DEFAULTS);
+      for (const k in h.s) if (!["res", "fps", "fname", "fitAuto", "pos", "offX", "offY", "dur"].includes(k)) L[k] = h.s[k];
+      Object.assign(L, keep); lChanged();
+    });
+  }
+}
+
+/* ================= etapa 3: exportar ================= */
+let abortCtl = null;
+function baseName(){ return (P.source?.name || "reels").replace(/\.[^.]+$/, "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "reels"; }
+function renderSummary(){
+  if (!$("expName").value) $("expName").value = baseName() + "_reels";
+  const s = clipStarts(P);
+  $("summary").innerHTML = P.clips.map((c, i) => `<div class="li"><b>${fmtTime(s[i], 1)} · ${(c.out - c.in).toFixed(1)}s</b><span>${esc(c.label || `Corte ${i + 1}`)}</span></div>`).join("")
+    + `<div class="li"><b>Total</b><span>${fmtTime(totalDuration(P), 1)}</span></div>`
+    + `<div class="li"><b>Sobreposições</b><span>${P.overlays.filter(o => o.kind === "lettering").length} lettering(s), ${P.overlays.filter(o => o.kind !== "lettering").length} mídia(s)</span></div>`
+    + `<div class="li"><b>Trilha</b><span>${P.music ? esc(media.get(P.music.mediaId)?.name || "") : "nenhuma"}</span></div>`;
+  if (!exportSupported()) setStatus($("expStatus"), "Este navegador não exporta vídeo. Use o Chrome ou o Edge atualizados no computador.", "err");
+}
+$("doExport").addEventListener("click", async () => {
+  if (!exportSupported()){ setStatus($("expStatus"), "Este navegador não exporta vídeo. Use o Chrome ou o Edge atualizados.", "err"); return; }
+  player.pause();
+  $("doExport").disabled = true; $("cancelExport").hidden = false; $("expResult").hidden = true;
+  abortCtl = new AbortController();
+  const prog = (f, txt) => { $("expProg").style.width = (f * 100).toFixed(1) + "%"; if (txt) setStatus($("expStatus"), txt); };
+  try {
+    prog(0, "Lendo o áudio…");
+    const mainBuf = mainBufPromise ? await mainBufPromise : null;
+    const musicBuf = P.music ? await (media.get(P.music.mediaId)?.bufPromise ?? null) : null;
+    const { blob, warnings } = await exportMp4(P, media, {
+      fps: +$("expFps").value, scale: +$("expRes").value, bitrate: +$("expQ").value,
+      mainBuf, musicBuf, onProgress: prog, signal: abortCtl.signal,
+    });
+    const url = URL.createObjectURL(blob);
+    const name = ($("expName").value.trim() || baseName() + "_reels").replace(/[^\w.\- ]+/g, "_").replace(/\.mp4$/i, "") + ".mp4";
+    $("resultVideo").src = url; $("download").href = url; $("download").download = name;
+    $("expResult").hidden = false;
+    setStatus($("expStatus"), `Pronto: ${name} · ${(blob.size / 1e6).toFixed(1)} MB${warnings.length ? " · " + warnings.join(" ") : ""}`, warnings.length ? "warn" : "ok");
+  } catch (err){
+    if (err.name === "AbortError") setStatus($("expStatus"), "Exportação cancelada.", "warn");
+    else { console.error(err); setStatus($("expStatus"), "Erro na exportação: " + (err.message || err), "err"); }
+    prog(0);
+  } finally { $("doExport").disabled = false; $("cancelExport").hidden = true; abortCtl = null; }
+});
+$("cancelExport").addEventListener("click", () => abortCtl?.abort());
+
+/* ================= avisos rápidos ================= */
+let toastT = null;
+function toast(msg, cls = ""){
+  let t = document.querySelector(".toast");
+  if (!t){ t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t);
+    Object.assign(t.style, { position: "fixed", left: "50%", bottom: "22px", transform: "translateX(-50%)", background: "#2a2632", border: "1px solid #353140", borderRadius: "8px", padding: "10px 14px", fontSize: "13px", zIndex: 50, boxShadow: "0 6px 24px rgba(0,0,0,.4)", maxWidth: "90vw" }); }
+  t.textContent = msg; t.style.color = cls === "warn" ? "#f2b056" : cls === "ok" ? "#6fcf97" : "#f3f3f3"; t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3200);
+}
+
+/* ================= início ================= */
+renderBin(); refreshCuts(); syncUndo();
+window.__gc = { P, media, player, build, addMediaFile, placeMedia, setMusic, addLettering, select, renderTimeline, goStep, exportMp4, loadSource };

@@ -1,0 +1,130 @@
+/* Montagem de um quadro do reels. Usada tanto no preview quanto na exportação,
+   então o que aparece na tela é exatamente o que vai para o arquivo.
+   Coordenadas sempre em px do reels (1080 × 1920); o preview só aplica uma escala. */
+
+import { createLettering } from "./lettering-engine.js";
+
+export const W = 1080, H = 1920;
+export const MIN_CLIP = 0.2;          // menor duração de um corte (s)
+
+/* ---------- linha do tempo ---------- */
+// início de cada corte na timeline (os cortes ficam colados, um depois do outro)
+export function clipStarts(p){ const s = []; let t = 0; for (const c of p.clips){ s.push(t); t += c.out - c.in; } return s; }
+export function totalDuration(p){ return p.clips.reduce((a, c) => a + (c.out - c.in), 0); }
+export function clipAt(p, T){
+  let t = 0;
+  for (let i = 0; i < p.clips.length; i++){
+    const c = p.clips[i], d = c.out - c.in;
+    if (T < t + d || i === p.clips.length - 1) return { clip: c, idx: i, start: t, src: Math.min(c.out, c.in + Math.max(0, T - t)) };
+    t += d;
+  }
+  return null;
+}
+export const isActive = (o, T) => T >= o.start && T < o.start + o.dur;
+
+/* ---------- lettering (um motor por item, refeito só quando os campos mudam) ---------- */
+const LCACHE = new Map();
+let onFontsReady = () => {};
+export function setFontsCallback(fn){ onFontsReady = fn; }
+export function letteringFor(ov){
+  const key = JSON.stringify(ov.L);
+  let e = LCACHE.get(ov.id);
+  if (!e || e.key !== key){
+    const eng = createLettering({ ...ov.L, res: `${W}x${H}`, fitAuto: true });
+    e = { key, eng, L: null };
+    LCACHE.set(ov.id, e);
+    eng.requestFonts().then(() => { if (LCACHE.get(ov.id) === e){ e.L = null; onFontsReady(); } });
+  }
+  if (!e.L) e.L = e.eng.layout(W, H);
+  return e;
+}
+export async function loadAllFonts(p){
+  await Promise.all(p.overlays.filter(o => o.kind === "lettering").map(o => letteringFor(o).eng.requestFonts()));
+  for (const o of p.overlays) if (o.kind === "lettering"){ const e = letteringFor(o); e.L = e.eng.layout(W, H); }
+}
+
+/* ---------- desenho do vídeo principal ---------- */
+const blurC = document.createElement("canvas"); blurC.width = 54; blurC.height = 96;
+const blurX = blurC.getContext("2d");
+function cover(sw, sh){ return Math.max(W / sw, H / sh); }
+
+/* Enquadramento de um corte: modo "fill" (preenche e corta as laterais) ou "fit" (vídeo inteiro com fundo desfocado).
+   x/y = posição (0..1) dentro da sobra; zoom multiplica a escala. */
+export function sourceRect(fr, sw, sh){
+  const sc = (fr.mode === "fit" ? Math.min(W / sw, H / sh) : cover(sw, sh)) * (fr.zoom || 1);
+  const dw = sw * sc, dh = sh * sc;
+  return { x: (W - dw) * fr.x, y: (H - dh) * fr.y, w: dw, h: dh };
+}
+function drawMain(ctx, el, fr){
+  const sw = el.videoWidth || el.naturalWidth, sh = el.videoHeight || el.naturalHeight;
+  if (!sw || !sh) return;
+  if (fr.mode === "fit"){
+    // fundo: o próprio vídeo ampliado a partir de um quadro minúsculo fica naturalmente desfocado
+    const sc = cover(sw, sh) * 1.15, dw = sw * sc, dh = sh * sc;
+    blurX.drawImage(el, (blurC.width - dw / 20) / 2, (blurC.height - dh / 20) / 2, dw / 20, dh / 20);
+    ctx.save(); ctx.imageSmoothingQuality = "high"; ctx.drawImage(blurC, 0, 0, W, H);
+    ctx.fillStyle = "rgba(0,0,0,.28)"; ctx.fillRect(0, 0, W, H); ctx.restore();
+  }
+  const r = sourceRect(fr, sw, sh);
+  ctx.drawImage(el, r.x, r.y, r.w, r.h);
+}
+
+/* ---------- sobreposições ---------- */
+function fadeMul(o, T){
+  const t = T - o.start; let m = 1;
+  if (o.fadeIn > 0) m = Math.min(m, t / o.fadeIn);
+  if (o.fadeOut > 0) m = Math.min(m, (o.dur - t) / o.fadeOut);
+  return Math.max(0, Math.min(1, m));
+}
+/* Retângulo de uma mídia sobreposta: "cover" ocupa a tela toda; "free" usa centro (cx, cy) e largura w. */
+export function mediaRect(o, ew, eh){
+  if (o.fit === "cover"){ const sc = cover(ew, eh); return { x: (W - ew * sc) / 2, y: (H - eh * sc) / 2, w: ew * sc, h: eh * sc }; }
+  const w = o.w, h = w * eh / ew;
+  return { x: o.cx - w / 2, y: o.cy - h / 2, w, h };
+}
+export function letteringBox(o){
+  const { L } = letteringFor(o); const b = L.box, s = o.s || 1;
+  const cx = b.x + b.w / 2 + (o.dx || 0), cy = b.y + b.h / 2 + (o.dy || 0);
+  return { x: cx - b.w * s / 2, y: cy - b.h * s / 2, w: b.w * s, h: b.h * s };
+}
+function drawLettering(ctx, o, T){
+  const e = letteringFor(o), L = e.L, b = L.box, s = o.s || 1;
+  e.eng.S.dur = o.dur;                       // a animação de saída acontece no fim do item
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  ctx.save();
+  ctx.translate(cx + (o.dx || 0), cy + (o.dy || 0)); ctx.scale(s, s); ctx.translate(-cx, -cy);
+  e.eng.render(ctx, W, H, Math.min(T - o.start, o.dur - 1e-4), L);
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+/* Desenha o quadro do instante T.
+   src.main(clip) devolve o <video> do corte já posicionado; src.media(o) devolve <img>/<video> da sobreposição. */
+export function drawFrame(ctx, p, T, src, scale = 1){
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+  const at = clipAt(p, T);
+  if (at){ const el = src.main(at.clip); if (el) drawMain(ctx, el, at.clip.frame); }
+  const list = p.overlays.filter(o => isActive(o, T)).sort((a, b) => a.track - b.track);
+  for (const o of list){
+    if (o.kind === "lettering"){ drawLettering(ctx, o, T); continue; }
+    const el = src.media(o); if (!el) continue;
+    const ew = el.videoWidth || el.naturalWidth, eh = el.videoHeight || el.naturalHeight;
+    if (!ew || !eh) continue;
+    const a = (o.opacity ?? 1) * fadeMul(o, T); if (a <= 0.001) continue;
+    const r = mediaRect(o, ew, eh);
+    ctx.globalAlpha = a; ctx.drawImage(el, r.x, r.y, r.w, r.h); ctx.globalAlpha = 1;
+  }
+}
+
+/* Guias da área segura do Reels (só no preview): topo, rodapé com legenda/botões e coluna de ícones à direita. */
+export function drawSafeZones(ctx, scale){
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.save();
+  ctx.fillStyle = "rgba(255,40,90,.16)";
+  ctx.fillRect(0, 0, W, 220); ctx.fillRect(0, H - 420, W, 420); ctx.fillRect(W - 150, 220, 150, H - 640);
+  ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.setLineDash([14, 12]); ctx.lineWidth = 3;
+  ctx.strokeRect(60, 220, W - 210, H - 640);
+  ctx.restore();
+}
