@@ -6,6 +6,7 @@ import { parseCuts, fmtTime, toSeconds } from "./parser.js";
 import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
 import { decodeFile, computePeaks, drawPeaks } from "./audio.js";
+import { openMainAudio, fillPeaks } from "./mainaudio.js";
 import { Player } from "./player.js";
 import { exportMp4, exportSupported } from "./export.js";
 import { findFaces, panForFace } from "./reframe.js";
@@ -17,7 +18,7 @@ import { exportPremiere } from "./premiere.js";
 /* ================= estado ================= */
 const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capStyle: { ...CAP_DEFAULTS } };
 const media = new Map();          // id → { id, kind:"image"|"video"|"audio", name, file, url, el, w, h, duration, thumb, buf, peaks, bufPromise }
-let mainBufPromise = null, mainPeaks = null;
+let mainBufPromise = null, mainPeaks = null;   // áudio do original (lido por trechos) e picos da forma de onda (100/s, preenchidos só onde há cortes)
 let sel = null;                   // item principal (o último clicado)
 let multi = [];                   // seleção múltipla: [{ type, id }] (Shift/Ctrl/Cmd+clique ou arrastar uma caixa no fundo da timeline)                   // { type:"clip"|"ov"|"music", id }
 let pps = 60;                     // pixels por segundo na timeline
@@ -96,8 +97,13 @@ function loadSource(file){
     // áudio em segundo plano: forma de onda na timeline e mixagem na exportação
     mainPeaks = null;
     if (pendingProject){ const pj = pendingProject; pendingProject = null; setTimeout(() => applyProject(pj, file), 0); }
-    mainBufPromise = decodeFile(file).then(buf => { log(buf ? "ok" : "aviso", buf ? `áudio lido: ${buf.numberOfChannels} canais · ${buf.duration.toFixed(1)}s` : "o vídeo não tem áudio legível"); if (buf){ mainPeaks = computePeaks(buf); renderTimeline(true); } return buf; })
-      .catch(err => { console.warn(err); setStatus($("s1Status"), "Não consegui ler o áudio deste vídeo no navegador: a exportação sairá só com a trilha.", "warn"); return null; });
+    mainBufPromise = openMainAudio(file).then(a => {
+      if (!a){ log("aviso", "o vídeo não tem áudio legível"); return null; }
+      log("ok", `áudio: ${a.kind === "full" ? "arquivo inteiro" : "leitura por trechos (" + a.kind + ")"} · ${a.duration.toFixed(1)}s`);
+      mainPeaks = new Float32Array(Math.ceil(a.duration * 100) + 1); peaksDone = [];
+      schedulePeaks();
+      return a;
+    }).catch(err => { console.warn(err); setStatus($("s1Status"), "Não consegui ler o áudio deste vídeo no navegador: a exportação sairá só com a trilha. (" + (err.message || err) + ")", "warn"); return null; });
   };
   srcVideo.onerror = () => log("erro", "o <video> não abriu o arquivo", srcVideo.error?.message || srcVideo.error?.code) || setStatus($("s1Status"), "O navegador não conseguiu abrir este vídeo. Tente MP4 (H.264).", "err");
 }
@@ -204,6 +210,24 @@ try {
 for (const id of ["autoCap", "autoFace", "capModel"]) $(id).addEventListener("change", () => {
   try { localStorage.setItem("gerador-cortes-opcoes", JSON.stringify({ autoCap: $("autoCap").checked, autoFace: $("autoFace").checked, capModel: $("capModel").value })); } catch (e) {}
 });
+
+/* forma de onda: decodifica só o áudio em volta de cada corte (vídeos de horas não pesam) */
+let peaksDone = [], peaksTimer = 0, peaksBusy = false;
+function schedulePeaks(){ clearTimeout(peaksTimer); peaksTimer = setTimeout(runPeaks, 400); }
+async function runPeaks(){
+  if (peaksBusy){ schedulePeaks(); return; }
+  const a = mainBufPromise ? await mainBufPromise : null; if (!a || !mainPeaks || !P.clips.length) return;
+  peaksBusy = true;
+  try {
+    for (const c of P.clips){
+      const t0 = Math.max(0, c.in - 8), t1 = Math.min(a.duration, c.out + 8);
+      if (peaksDone.some(r => r[0] <= t0 && r[1] >= t1)) continue;
+      await fillPeaks(a, mainPeaks, t0, t1); peaksDone.push([t0, t1]);
+      renderTimeline(true);
+    }
+  } catch (e){ console.warn("forma de onda:", e); }
+  peaksBusy = false;
+}
 
 /* ================= preview ================= */
 const canvas = $("view");
@@ -1046,7 +1070,7 @@ function normalize(){
 
 let hist = [], fut = [];
 const snapshot = () => JSON.stringify({ clips: P.clips, overlays: P.overlays, music: P.music, origVol: P.origVol, origMute: P.origMute, capStyle: P.capStyle });
-function commit(){ const s = snapshot(); if (hist.at(-1) === s) return; hist.push(s); if (hist.length > 150) hist.shift(); fut = []; syncUndo(); }
+function commit(){ schedulePeaks(); const s = snapshot(); if (hist.at(-1) === s) return; hist.push(s); if (hist.length > 150) hist.shift(); fut = []; syncUndo(); }
 function restore(s){
   Object.assign(P, JSON.parse(s));
   if (sel && !selObj()) sel = null;
@@ -1744,4 +1768,4 @@ function toast(msg, cls = ""){
 
 /* ================= início ================= */
 renderDock(); refreshCuts(); syncUndo();
-window.__gc = { runAutoCaptions, captionsFromLabels, addCaption, setSnap, setTool, P, media, player, build, addMediaFile, placeMedia, setMusic, addLettering, select, renderTimeline, goStep, exportMp4, loadSource };
+window.__gc = { audio: () => mainBufPromise, runAutoCaptions, captionsFromLabels, addCaption, setSnap, setTool, P, media, player, build, addMediaFile, placeMedia, setMusic, addLettering, select, renderTimeline, goStep, exportMp4, loadSource };

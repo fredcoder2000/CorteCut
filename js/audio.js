@@ -57,21 +57,24 @@ export function musicGain(m, T){
   return Math.max(0, Math.min(1, g)) * m.vol;
 }
 
-/* Mixagem final. mainBuf = áudio do vídeo original; musicBuf = trilha. Devolve AudioBuffer estéreo 48 kHz. */
-export async function mixdown(p, mainBuf, musicBuf){
+/* Mixagem final. mainAudio = áudio do vídeo original (lido por trechos: só os cortes são decodificados);
+   musicBuf = trilha. Devolve AudioBuffer estéreo 48 kHz. */
+export async function mixdown(p, mainAudio, musicBuf){
+  const mainBuf = mainAudio;
   const dur = totalDuration(p);
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(dur * RATE)), RATE);
   const X = 0.008;     // micro-fade de 8 ms nas emendas, para não estalar
   if (mainBuf && !p.origMute && p.origVol > 0){
     const starts = clipStarts(p);
-    p.clips.forEach((c, i) => {
-      const d = c.out - c.in, t0 = starts[i];
-      const s = ctx.createBufferSource(); s.buffer = mainBuf;
+    for (let i = 0; i < p.clips.length; i++){
+      const c = p.clips[i], d = c.out - c.in, t0 = starts[i];
+      const r = await mainAudio.getRange(Math.max(0, c.in - 0.05), c.out + 0.05);
+      const s = ctx.createBufferSource(); s.buffer = r.buffer;
       const g = ctx.createGain(); s.connect(g).connect(ctx.destination);
       g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(p.origVol, t0 + X);
       g.gain.setValueAtTime(p.origVol, Math.max(t0 + X, t0 + d - X)); g.gain.linearRampToValueAtTime(0, t0 + d);
-      s.start(t0, c.in, d);
-    });
+      s.start(t0, Math.max(0, c.in - r.start), d);
+    }
   }
   const m = p.music;
   if (m && musicBuf){

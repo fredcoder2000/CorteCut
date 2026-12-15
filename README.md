@@ -60,6 +60,7 @@ Não tem build nem dependências para instalar.
 | `js/compose.js` | Monta cada quadro (usado no preview e na exportação, então o resultado é idêntico) |
 | `js/player.js` | Preview em tempo real (dois `<video>` alternados para emendas sem engasgo) |
 | `js/export.js` | Exportação quadro a quadro com WebCodecs + `lib/mp4-muxer.mjs` |
+| `js/mp4audio.js` + `js/mainaudio.js` | Leitura do áudio por trechos em MP4/MOV (índice do arquivo + decodificação só do que é usado) |
 | `js/audio.js` | Forma de onda e mixagem (cortes + trilha com fades) |
 | `js/lettering-engine.js` | Motor de layout e animação copiado do Gerador de Lettering |
 | `js/reframe.js` | Detecção de rosto (MediaPipe) para o enquadramento automático |
@@ -73,4 +74,4 @@ Não tem build nem dependências para instalar.
 
 - O projeto não é salvo. Se a página for fechada, só a lista de cortes fica guardada no navegador.
 - O som de vídeos sobrepostos (b-roll) não entra na mixagem.
-- Vídeos originais muito grandes (acima de ~1,6 GB) abrem, mas o áudio não é lido para a exportação.
+- **Vídeos longos (testado com 3 horas):** em MP4 e MOV o áudio é lido só nos trechos dos cortes, direto do arquivo, sem carregar o vídeo inteiro (AAC pelo WebCodecs, PCM convertido direto). Abrir um arquivo de 3 horas leva menos de 1 segundo e usa poucos MB de memória. Outros formatos (WebM, MKV) ainda decodificam o áudio inteiro e ficam limitados a arquivos de até ~1,6 GB.

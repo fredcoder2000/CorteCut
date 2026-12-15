@@ -29,12 +29,13 @@ function run(model, audio){
 }
 
 /* trecho do áudio em mono 16 kHz (o formato que o Whisper espera) */
-async function slice16k(buf, from, to){
+async function slice16k(audio, from, to){
   const len = Math.max(1, Math.ceil((to - from) * 16000));
   const ctx = new OfflineAudioContext(1, len, 16000);
-  const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination); s.start(0, from, to - from);
-  const r = await ctx.startRendering();
-  return new Float32Array(r.getChannelData(0));
+  const r = await audio.getRange(from, to);           // só este trecho é lido do arquivo
+  const s = ctx.createBufferSource(); s.buffer = r.buffer; s.connect(ctx.destination); s.start(0, Math.max(0, from - r.start), to - from);
+  const out = await ctx.startRendering();
+  return new Float32Array(out.getChannelData(0));
 }
 
 function loadCache(){ try { return JSON.parse(localStorage.getItem(CACHE_KEY) || "{}"); } catch (e) { return {}; } }
@@ -58,7 +59,7 @@ const HALLUCINATION = /amara\.org|legendas? (pela|por) comunidade|obrigad[oa] po
 
 /* Transcreve cada intervalo [in, out] (tempos do vídeo original). Devolve, para cada um, as palavras
    { w, s, e } em tempo do original. onStatus(texto) informa o progresso. */
-export async function transcribeRanges(file, buf, ranges, model, onStatus = () => {}){
+export async function transcribeRanges(file, buf, ranges, model, onStatus = () => {}){   // buf = áudio principal (getRange)
   const cache = loadCache(), fk = fileKey(file);
   const segs = cache[fk] || (cache[fk] = []);
   const out = [];
