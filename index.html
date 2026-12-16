@@ -315,7 +315,11 @@
 <div id="dbDlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="dbTitle">
   <div class="sheet wide">
     <div class="row between"><h2 id="dbTitle">Assets</h2><button class="x" data-close aria-label="Fechar">×</button></div>
-    <div class="tabs atabs" id="assetTabs" role="tablist"><button class="tab" data-atab="let" role="tab" aria-current="page">Letterings</button><button class="tab" data-atab="med" role="tab">Mídias</button><button class="tab" data-atab="tra" role="tab">Transições</button></div>
+    <div class="tabs atabs" id="assetTabs" role="tablist"><button class="tab" data-atab="let" role="tab" aria-current="page">Letterings</button><button class="tab" data-atab="med" role="tab">Mídias</button><button class="tab" data-atab="tra" role="tab">Transições</button><button class="tab" data-atab="cap" role="tab">Captions</button></div>
+    <div id="assetCap" class="apane" hidden>
+      <p id="capAssetInfo" class="hint"></p>
+      <div id="capAssetGrid" class="bankgrid"></div>
+    </div>
     <div id="assetTra" class="apane" hidden>
       <p class="hint">Transições prontas, com transparência e uma versão para cada formato. <b>Use</b> coloca a transição por cima do corte mais próximo do cursor, já com o arquivo certo em Reels, Square e Wide.</p>
       <div id="traGrid" class="bankgrid"></div>

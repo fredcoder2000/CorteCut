@@ -165,3 +165,39 @@ export function searchDB(q){
   const t = norm(q); if (!t) return db.items.slice();
   return db.items.filter(e => norm([entryName(e), e.L?.title, e.L?.desc, e.L?.crmNum].join(" ")).includes(t));
 }
+
+/* ---------- presets de legenda: os do site (dados/caption-presets.json, gravados pelo administrador) e os deste navegador ---------- */
+const CAP_PATH = "dados/caption-presets.json", CAP_LOCAL = "cortecut-caption-presets";
+export const capDB = { shared: [], local: [], loaded: false };
+function capLocal(){ try { return JSON.parse(localStorage.getItem(CAP_LOCAL) || "[]"); } catch (e) { return []; } }
+function setCapLocal(a){ capDB.local = a; try { localStorage.setItem(CAP_LOCAL, JSON.stringify(a)); } catch (e) {} }
+export async function loadCapPresets(){
+  capDB.local = capLocal();
+  try {
+    if (isAdmin()) capDB.shared = (await ghRead(CAP_PATH)).data?.presets || [];
+    else { try { capDB.shared = (await fetchJSON(CAP_PATH)).presets || []; } catch (e) { capDB.shared = (await fetchJSON(RAW + CAP_PATH + "?t=" + Date.now())).presets || []; } }
+  } catch (e) { console.warn("presets de legenda:", e); }
+  capDB.loaded = true; return capDB;
+}
+async function capUpdate(change, message){
+  for (let i = 0; i < 4; i++){
+    const { data, sha } = await ghRead(CAP_PATH);
+    const doc = data && Array.isArray(data.presets) ? data : { versao: 1, presets: [] };
+    change(doc.presets);
+    try { await ghWrite(CAP_PATH, doc, sha, message); capDB.shared = doc.presets; return; }
+    catch (e){ if (e.status === 409 || e.status === 422) continue; throw e; }
+  }
+  throw new Error("os presets foram alterados ao mesmo tempo por outra pessoa; tente de novo");
+}
+/* administrador conectado: grava no site (para todos, aparece em Assets); senão, só neste navegador. → "shared" | "local" */
+export async function saveCapPreset(nome, style){
+  const e = { id: uid(), nome, style };
+  if (isAdmin()){ await capUpdate(list => { const i = list.findIndex(x => norm(x.nome) === norm(nome)); if (i >= 0) list[i] = { ...list[i], style }; else list.push(e); }, `Preset de legenda: ${nome}`); return "shared"; }
+  const loc = capLocal(), i = loc.findIndex(x => norm(x.nome) === norm(nome)); if (i >= 0) loc[i] = { ...loc[i], style }; else loc.push(e);
+  setCapLocal(loc); return "local";
+}
+export async function removeCapPreset(id){
+  if (capLocal().some(x => x.id === id)){ setCapLocal(capLocal().filter(x => x.id !== id)); return; }
+  if (!isAdmin()) throw new Error("só o administrador apaga presets do site");
+  await capUpdate(list => { const i = list.findIndex(x => x.id === id); if (i >= 0) list.splice(i, 1); }, "Preset de legenda removido");
+}

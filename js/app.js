@@ -4,7 +4,7 @@
 
 import { probeVideo, convertVideo, outSize } from "./convert.js";
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
-import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, capMigrate, CAP_FONTS, ensureCapFont, ZOOM_DEFAULTS, zoomAt, mediaIdOf, fitOf } from "./compose.js";
+import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, capMigrate, CAP_FONTS, ensureCapFont, captionThumb, ZOOM_DEFAULTS, zoomAt, mediaIdOf, fitOf } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
 import { decodeFile, computePeaks, drawPeaks, musicSegs } from "./audio.js";
 import { openMainAudio, fillPeaks } from "./mainaudio.js";
@@ -16,7 +16,7 @@ import { transcribeRanges, groupWords, getTranscripts, putTranscripts, isGroq, g
 import { FORMAT, VERSION, buildZip, readZip, safeName } from "./project.js";
 import { exportPremiere } from "./premiere.js";
 import { listRecent, getRecent, saveRecent, deleteRecent, listBank, addBank, deleteBank, findInBank } from "./store.js";
-import { db, loadDB, addToDB, searchDB, entryName, isAdmin, connectAdmin, disconnectAdmin, renameInDB, editInDB, removeFromDB, publishLocals, setWorkerUrl, cleanL } from "./letterdb.js";
+import { capDB, loadCapPresets, saveCapPreset, removeCapPreset, db, loadDB, addToDB, searchDB, entryName, isAdmin, connectAdmin, disconnectAdmin, renameInDB, editInDB, removeFromDB, publishLocals, setWorkerUrl, cleanL } from "./letterdb.js";
 
 /* ================= estado ================= */
 const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capStyle: capMigrate({}) };
@@ -1892,10 +1892,74 @@ const CAP_PRESETS = {
   "Typewriter": { anim: "type", font: "DM Sans", weight: 700, color: "#ffffff", box: true, boxColor: "#000000", boxAlpha: 0.75, boxMode: "line", boxRadius: 0.06, outline: false, shadow: false },
 };
 /* baixa a fonte da legenda (se não for das que já vêm com a página) e redesenha quando chegar */
-function loadCapFont(){
+function loadCapFont(warn){
   const cs = capOf(P.capStyle, fmt);
-  ensureCapFont(cs.font).then(() => document.fonts.load(captionFont(cs), "Legenda ÁÇÕ")).then(() => { renderTimeline(true); player.invalidate(); }).catch(() => {});
+  ensureCapFont(cs.font).then(() => document.fonts.load(captionFont(cs), "Legenda ÁÇÕ")).then(() => {
+    renderTimeline(true); player.invalidate(); drawCapThumbs();
+    if (warn === true && !document.fonts.check(`700 20px "${cs.font}"`) && !document.fonts.check(`400 20px "${cs.font}"`)) toast(`Não encontrei "${cs.font}" no Google Fonts: confira o nome. Enquanto isso a legenda usa Montserrat.`, "warn");
+  }).catch(() => {});
 }
+/* lista de todas as famílias do Google Fonts (para a busca do campo Font); carrega uma vez */
+let gfLoaded = false;
+async function loadGoogleFontList(){
+  if (gfLoaded) return; gfLoaded = true;
+  let dl = $("gfList"); if (!dl){ dl = document.createElement("datalist"); dl.id = "gfList"; document.body.appendChild(dl); }
+  dl.innerHTML = Object.keys(CAP_FONTS).map(f => `<option value="${f}">`).join("");
+  try { const all = await (await fetch("dados/google-fonts.json")).json(); dl.innerHTML += all.filter(f => !(f in CAP_FONTS)).map(f => `<option value="${esc(f)}">`).join(""); } catch (e) { gfLoaded = false; }
+}
+/* cores das marcas do grupo, para um clique ao lado de cada cor da legenda */
+const BRAND_COLORS = [["Branco", "#ffffff"], ["Preto", "#0e100f"], ["TribeMD roxo", "#563f99"], ["TribeMD lilás", "#b58fff"], ["TribeMD Academy laranja", "#f39200"], ["Oncologia Brasil azul", "#144c6f"], ["Hemomeeting vermelho", "#dc2828"], ["Bipp amarelo", "#fbb500"], ["Propor Health laranja", "#f0502d"], ["Amarelo destaque", "#ffe066"]];
+const colorF = (k, label) => `<div class="f full colorf"><label>${label}</label><div class="row"><input type="color" data-obj="cap" data-k="${k}" data-t="text"><span class="swrow" role="group" aria-label="${label}: cores das marcas">${BRAND_COLORS.map(([n, h]) => `<button type="button" class="sw" data-capcolor="${k}:${h}" title="${n}" aria-label="${n}" style="background:${h}"></button>`).join("")}</span></div></div>`;
+/* presets: os do app, os do site (Assets, gravados pelo administrador) e os deste navegador */
+const CAP_KEEP = ["by", "yBy", "y", "size", "maxW"];                 // tamanho e posição são de cada formato: não entram no preset
+function capStyleOnly(cs){ const o = { ...capMigrate(cs) }; for (const k of CAP_KEEP) delete o[k]; delete o.style; delete o.out; return o; }
+function capPresetList(){
+  return [...Object.entries(CAP_PRESETS).map(([n, style]) => ({ key: "b:" + n, name: n, style })),
+    ...capDB.shared.map(x => ({ key: "s:" + x.id, id: x.id, name: x.nome, style: x.style, tag: "site", del: isAdmin() })),
+    ...capDB.local.map(x => ({ key: "l:" + x.id, id: x.id, name: x.nome, style: x.style, tag: "this browser", del: true }))];
+}
+function capPresetCards(){
+  return capPresetList().map(p => `<div class="capthumb" data-cappreset="${esc(p.key)}" role="button" tabindex="0" title="${esc(p.name)}${p.tag ? " · " + p.tag : ""}"><canvas width="240" height="84"></canvas><span>${esc(p.name)}${p.tag === "site" ? " ★" : ""}</span>${p.del ? `<button type="button" class="pdel" data-cappdel="${esc(p.key)}" aria-label="Delete preset ${esc(p.name)}">×</button>` : ""}</div>`).join("");
+}
+function applyCapPreset(style){
+  const keep = {}; for (const k of CAP_KEEP) keep[k] = P.capStyle[k];
+  P.capStyle = { ...capMigrate({}), ...style, ...keep };
+  commit(); loadCapFont(); player.invalidate();
+}
+function drawCapThumbs(root = document){
+  const list = capPresetList();
+  root.querySelectorAll(".capthumb[data-cappreset]").forEach(el => {
+    const pr = list.find(x => x.key === el.dataset.cappreset), cv = el.querySelector("canvas"); if (!pr || !cv || cv === capAnim.cv) return;
+    captionThumb(cv, { ...capMigrate({}), ...pr.style });
+    const f = pr.style.font; if (f && !el.dataset.fontok){ el.dataset.fontok = "1"; ensureCapFont(f).then(() => document.fonts.load(`700 40px "${f}"`, "Sua legenda aqui")).then(() => { if (cv !== capAnim.cv) captionThumb(cv, { ...capMigrate({}), ...pr.style }); }).catch(() => {}); }
+  });
+}
+/* animação em laço num canvas de miniatura (um por vez) */
+const capAnim = { cv: null, raf: 0 };
+function capAnimate(cv, getStyle, opts = {}){
+  cancelAnimationFrame(capAnim.raf); capAnim.cv = cv; if (!cv) return;
+  const dur = opts.dur || 2.2, t0 = performance.now();
+  const step = now => {
+    if (capAnim.cv !== cv || !cv.isConnected) return;
+    const t = ((now - t0) / 1000) % (dur + 0.5);                 // meia pausa vazia entre as voltas
+    captionThumb(cv, { ...capMigrate({}), ...getStyle() }, opts.text, t, dur);
+    capAnim.raf = requestAnimationFrame(step);
+  };
+  capAnim.raf = requestAnimationFrame(step);
+}
+/* prévia flutuante das animações: aparece ao lado do botão sob o mouse, com o estilo atual */
+let capHoverEl = null;
+function capHoverShow(btn){
+  if (!capHoverEl){ capHoverEl = document.createElement("div"); capHoverEl.className = "caphover"; capHoverEl.innerHTML = `<canvas width="360" height="120"></canvas>`; document.body.appendChild(capHoverEl); }
+  const set = btn.dataset.capanim ? { anim: btn.dataset.capanim } : (([k, v]) => k === "hiMode" ? { anim: "words", hiMode: v } : { [k]: v })(btn.dataset.capset.split(":"));
+  const exit = "outAnim" in set;
+  const r = btn.getBoundingClientRect(), w = 240, h = 80;
+  capHoverEl.style.left = clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8) + "px";
+  capHoverEl.style.top = (r.top - h - 10 < 8 ? r.bottom + 10 : r.top - h - 10) + "px";
+  capHoverEl.hidden = false;
+  capAnimate(capHoverEl.firstChild, () => ({ ...capStyleOnly(P.capStyle), ...set }), { dur: exit ? 1.5 : 2.2 });
+}
+function capHoverHide(){ if (capHoverEl) capHoverEl.hidden = true; capAnimate(null); drawCapThumbs(); }
 /* tamanho e largura da legenda no formato atual (cada formato guarda os seus) */
 function capFmt(fid = fmt){
   const cs = P.capStyle; cs.by = cs.by || {};
@@ -2127,25 +2191,27 @@ function renderInspector(){
       <div class="row"><button class="seg" id="capNext">+ Next caption</button></div>
       <p class="hint" style="margin:0">Everything below applies to <b>all captions</b>. Size, width and position are set per format (now: <b>${FORMATS[fmt].label}</b>).</p>
       <div class="sec"><b>Presets</b>
-        <div class="row">${Object.keys(CAP_PRESETS).map(k => `<button class="seg" data-cappreset="${k}">${k}</button>`).join("")}</div>
+        <div class="capgrid" id="capGrid">${capPresetCards()}</div>
+        <div class="row"><input id="capPName" type="text" placeholder="Name for the current style" maxlength="40" style="flex:1;min-width:120px" aria-label="Preset name"><button class="seg" id="capPSave">Save as preset</button></div>
+        <p class="hint" id="capPMsg" style="margin:0">${isAdmin() ? "You are connected as administrator: saved presets go to Assets, for everyone." : "Saved presets stay in this browser. Connected as administrator (Assets), they are saved for everyone."}</p>
       </div>
       <details class="sec capsec" open><summary>Animation</summary>
+        <p class="hint" style="margin:0">Hover a button to preview it.</p>
         <div class="row"><button class="seg" data-capanim="pop">Pop</button><button class="seg" data-capanim="fade">Fade up</button><button class="seg" data-capanim="slide">Slide up</button><button class="seg" data-capanim="zoom">Zoom in</button><button class="seg" data-capanim="type">Typewriter</button><button class="seg" data-capanim="words">Word by word</button><button class="seg" data-capanim="none">None</button></div>
         ${range("speed", "Speed", 0.4, 2.5, 0.05, "cap", "x")}
         <div class="f"><label>Exit animation (end of each caption)</label><div class="row"><button class="seg" data-capset="outAnim:none">None</button><button class="seg" data-capset="outAnim:fade">Fade out</button><button class="seg" data-capset="outAnim:pop">Pop out</button><button class="seg" data-capset="outAnim:down">Slide down</button><button class="seg" data-capset="outAnim:up">Slide up</button><button class="seg" data-capset="outAnim:zoom">Zoom out</button></div></div>
         <div class="f"><label>Word by word: highlight</label><div class="row"><button class="seg" data-capset="hiMode:color">Color</button><button class="seg" data-capset="hiMode:box">Box</button><button class="seg" data-capset="hiMode:scale">Grow</button></div></div>
-        <div class="fields">
-          <div class="f"><label>Highlight color</label><input type="color" data-obj="cap" data-k="hi" data-t="text"></div>
-          <div class="f"><label>Text on highlight box</label><input type="color" data-obj="cap" data-k="hiText" data-t="text"></div>
-        </div>
+        ${colorF("hi", "Highlight color")}
+        ${colorF("hiText", "Text on highlight box")}
         ${check("reveal", "Word by word: reveal words one at a time (off = all visible, only the highlight moves)", "cap")}
       </details>
       <details class="sec capsec" open><summary>Font</summary>
         <div class="fields">
-          <div class="f"><label>Font</label><select data-obj="cap" data-k="font" data-t="text">${Object.keys(CAP_FONTS).map(f => `<option>${f}</option>`).join("")}</select></div>
+          <div class="f full"><label>Font (type to search all Google Fonts)</label><input type="text" list="gfList" id="capFont" value="${esc(cs.font)}" placeholder="Montserrat, Poppins, Bebas Neue…" autocomplete="off" spellcheck="false">
+            <div class="row fontquick">${Object.keys(CAP_FONTS).map(f => `<button class="seg" data-capfont="${f}" style="font-family:'${f}',sans-serif">${f}</button>`).join("")}</div></div>
           <div class="f"><label>Weight</label><select data-obj="cap" data-k="weight" data-t="num"><option value="500">Medium</option><option value="600">SemiBold</option><option value="700">Bold</option><option value="800">ExtraBold</option><option value="900">Black</option></select></div>
-          <div class="f"><label>Text color</label><input type="color" data-obj="cap" data-k="color" data-t="text"></div>
         </div>
+        ${colorF("color", "Text color")}
         <div class="row">${check("italic", "Italic", "cap")}${check("upper", "All caps", "cap")}</div>
         ${range("size", `Size (${FORMATS[fmt].short}, px)`, 24, 130, 1, "capf")}
         ${range("spacing", "Letter spacing", -0.05, 0.3, 0.005, "cap")}
@@ -2154,20 +2220,20 @@ function renderInspector(){
       </details>
       <details class="sec capsec" open><summary>Background</summary>
         ${check("box", "Show background box", "cap")}
-        <div class="fields"><div class="f"><label>Color</label><input type="color" data-obj="cap" data-k="boxColor" data-t="text"></div>
-          <div class="f"><label>Shape</label><div class="row"><button class="seg" data-capset="boxMode:line">Per line</button><button class="seg" data-capset="boxMode:block">One block</button></div></div></div>
+        ${colorF("boxColor", "Color")}
+        <div class="f"><label>Shape</label><div class="row"><button class="seg" data-capset="boxMode:line">Per line</button><button class="seg" data-capset="boxMode:block">One block</button></div></div>
         ${range("boxAlpha", "Opacity", 0, 1, 0.01, "cap", "%")}
         ${range("boxRadius", "Corner radius", 0, 0.7, 0.01, "cap")}
         ${range("boxPad", "Padding", 0.08, 0.9, 0.01, "cap")}
       </details>
       <details class="sec capsec"><summary>Outline</summary>
         ${check("outline", "Show outline", "cap")}
-        <div class="fields"><div class="f"><label>Color</label><input type="color" data-obj="cap" data-k="outColor" data-t="text"></div></div>
+        ${colorF("outColor", "Color")}
         ${range("outW", "Thickness", 0.02, 0.45, 0.01, "cap")}
       </details>
       <details class="sec capsec"><summary>Shadow</summary>
         ${check("shadow", "Show shadow", "cap")}
-        <div class="fields"><div class="f"><label>Color</label><input type="color" data-obj="cap" data-k="shColor" data-t="text"></div></div>
+        ${colorF("shColor", "Color")}
         ${range("shAlpha", "Opacity", 0, 1, 0.01, "cap", "%")}
         ${range("shBlur", "Blur", 0, 0.8, 0.01, "cap")}
         ${range("shY", "Offset down", 0, 0.3, 0.005, "cap")}
@@ -2295,13 +2361,36 @@ function bindExtras(o){
     if (k === "hiMode") capReplay();
     else if (k === "outAnim"){ const c = selObj(); if (c?.kind === "caption" && v !== "none"){ player.seek(Math.max(c.start, c.start + c.dur - 0.7)); player.play(); } else player.invalidate(); }   // mostra a saída
     else player.invalidate(); }));
-  insp.querySelectorAll("[data-cappreset]").forEach(b => b.addEventListener("click", () => {
-    const keep = { by: P.capStyle.by, yBy: P.capStyle.yBy, y: P.capStyle.y, size: P.capStyle.size, maxW: P.capStyle.maxW };   // o preset troca o visual; tamanho e posição de cada formato ficam
-    P.capStyle = { ...capMigrate({}), ...CAP_PRESETS[b.dataset.cappreset], ...keep };
-    commit(); loadCapFont(); renderInspector(); capReplay();
+  insp.querySelectorAll("[data-cappreset]").forEach(b => {
+    b.addEventListener("click", e => {
+      if (e.target.closest("[data-cappdel]")) return;
+      const pr = capPresetList().find(x => x.key === b.dataset.cappreset); if (!pr) return;
+      applyCapPreset(pr.style); renderInspector(); capReplay();
+    });
+    // passar o mouse: a miniatura toca a animação do preset
+    b.addEventListener("pointerenter", () => { const pr = capPresetList().find(x => x.key === b.dataset.cappreset); if (pr) capAnimate(b.querySelector("canvas"), () => pr.style); });
+    b.addEventListener("pointerleave", () => { capAnimate(null); drawCapThumbs(); });
+  });
+  insp.querySelectorAll("[data-cappdel]").forEach(x => x.addEventListener("click", async e => {
+    e.stopPropagation(); const pr = capPresetList().find(p => p.key === x.dataset.cappdel); if (!pr || !confirm(`Apagar o preset "${pr.name}"?`)) return;
+    try { await removeCapPreset(pr.id); renderInspector(); toast("Preset apagado.", "ok"); } catch (err){ toast("Não apagou: " + (err.message || err), "warn"); }
   }));
-  insp.querySelector('select[data-obj="cap"][data-k="font"]')?.addEventListener("change", loadCapFont);
-  if (o?.kind === "caption") loadCapFont();
+  $("capPSave")?.addEventListener("click", async () => {
+    const nm = $("capPName").value.trim(); if (!nm){ $("capPName").focus(); toast("Dê um nome ao preset.", "warn"); return; }
+    $("capPSave").disabled = true;
+    try { const where = await saveCapPreset(nm, capStyleOnly(P.capStyle)); renderInspector(); toast(where === "shared" ? `Preset "${nm}" salvo em Assets, para todos.` : `Preset "${nm}" salvo neste navegador.`, "ok"); }
+    catch (err){ $("capPSave").disabled = false; toast("Não salvou o preset: " + (err.message || err), "warn"); }
+  });
+  // prévia ao passar o mouse nas animações (entrada, saída e destaque da palavra)
+  insp.querySelectorAll("[data-capanim], [data-capset^='outAnim:'], [data-capset^='hiMode:']").forEach(b => {
+    b.addEventListener("pointerenter", () => capHoverShow(b));
+    b.addEventListener("pointerleave", capHoverHide);
+  });
+  insp.querySelectorAll("[data-capcolor]").forEach(b => b.addEventListener("click", () => { const [k, v] = b.dataset.capcolor.split(":"); P.capStyle[k] = v; commit(); fillInspector(); drawCapThumbs(); player.invalidate(); }));
+  const setFont = name => { name = String(name || "").trim(); if (!name) return; P.capStyle.font = name; commit(); if ($("capFont")) $("capFont").value = name; loadCapFont(true); };
+  $("capFont")?.addEventListener("change", e => setFont(e.target.value));
+  insp.querySelectorAll("[data-capfont]").forEach(b => b.addEventListener("click", () => setFont(b.dataset.capfont)));
+  if (o?.kind === "caption"){ loadCapFont(); loadGoogleFontList(); drawCapThumbs(); if (!capDB.loaded) loadCapPresets().then(() => { if (selObj()?.kind === "caption") renderInspector(); }); }
   if (o?.kind === "lettering"){
     const L = o.L;
     insp.querySelectorAll("[data-brand]").forEach(b => b.addEventListener("click", () => { const br = BRANDS.find(x => x.id === b.dataset.brand); Object.assign(L, br.v); L.brand = br.id; lChanged(); }));
@@ -2799,11 +2888,30 @@ $("traGrid").addEventListener("click", async e => {
   const t = (await loadAssetLib()).transicoes.find(x => x.id === b.closest("[data-tr]").dataset.tr); if (t) useTransition(t, b);
 });
 function setAssetTab(t){
-  $("assetLet").hidden = t !== "let"; $("assetMed").hidden = t !== "med"; $("assetTra").hidden = t !== "tra";
+  $("assetLet").hidden = t !== "let"; $("assetMed").hidden = t !== "med"; $("assetTra").hidden = t !== "tra"; $("assetCap").hidden = t !== "cap";
+  if (t === "cap") renderAssetCaps();
   if (t === "tra") renderTransitions();
   document.querySelectorAll("#assetTabs .tab").forEach(b => { if (b.dataset.atab === t) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   if (t === "med"){ renderBank(); renderSiteMedia(); }
 }
+/* Assets > Captions: presets de legenda do site (para todos) e deste navegador */
+async function renderAssetCaps(){
+  const g = $("capAssetGrid"); if (!capDB.loaded){ g.innerHTML = `<div class="recnone">Carregando…</div>`; await loadCapPresets(); }
+  const list = capPresetList().filter(p => p.tag);
+  $("capAssetInfo").textContent = isAdmin() ? "Você está como administrador: os presets que você salvar no painel de legendas entram aqui, para todos." : "Presets do site (★) valem para todos e são salvos pelo administrador. Os outros ficam só neste navegador.";
+  g.innerHTML = list.length ? list.map(p => `<div class="bk" data-capasset="${esc(p.key)}"><div class="capthumb" data-cappreset="${esc(p.key)}"><canvas width="240" height="84"></canvas></div><b>${esc(p.name)}</b><span>${p.tag === "site" ? "site (todos)" : "este navegador"}</span>
+      <div class="row">${built ? `<button class="seg" data-caact="use">Use</button>` : ""}${p.del ? `<button class="seg" data-caact="del">Delete</button>` : ""}</div></div>`).join("")
+    : `<div class="recnone">Nenhum preset salvo ainda. Selecione uma legenda, ajuste o estilo e use "Save as preset" no painel.</div>`;
+  drawCapThumbs(g);
+}
+$("capAssetGrid").addEventListener("click", async e => {
+  const b = e.target.closest("[data-caact]"); if (!b) return;
+  const pr = capPresetList().find(p => p.key === b.closest("[data-capasset]").dataset.capasset); if (!pr) return;
+  if (b.dataset.caact === "use"){ applyCapPreset(pr.style); closeModal("dbDlg"); renderInspector(); toast(`Preset "${pr.name}" aplicado às legendas.`, "ok"); return; }
+  if (!confirm(`Apagar o preset "${pr.name}"?`)) return;
+  b.disabled = true; try { await removeCapPreset(pr.id); } catch (err){ toast("Não apagou: " + (err.message || err), "warn"); }
+  renderAssetCaps(); if (selObj()?.kind === "caption") renderInspector();
+});
 $("assetTabs").addEventListener("click", e => { const b = e.target.closest("[data-atab]"); if (b) setAssetTab(b.dataset.atab); });
 
 /* ================= avisos rápidos ================= */

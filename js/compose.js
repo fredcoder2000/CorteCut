@@ -284,8 +284,12 @@ export const CAP_FONTS = { "Montserrat": null, "Inter Tight": null,
   "Bebas Neue": "Bebas+Neue", "Anton": "Anton", "Archivo Black": "Archivo+Black", "Playfair Display": "Playfair+Display:ital,wght@0,600..900;1,600..900" };
 const fontLinks = new Map();
 export function ensureCapFont(name){
-  const spec = CAP_FONTS[name]; if (!spec) return Promise.resolve();
-  if (!fontLinks.has(name)) fontLinks.set(name, new Promise(res => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = `https://fonts.googleapis.com/css2?family=${spec}&display=swap`; l.onload = l.onerror = () => res(); document.head.appendChild(l); setTimeout(res, 6000); }));
+  if (!name || CAP_FONTS[name] === null) return Promise.resolve();      // já vem com a página
+  const spec = CAP_FONTS[name];
+  // lista curada: pesos certos; qualquer outra fonte do Google: pede todos os pesos e o Google devolve os que existem
+  const href = spec ? `https://fonts.googleapis.com/css2?family=${spec}&display=swap`
+    : `https://fonts.googleapis.com/css?family=${encodeURIComponent(name).replace(/%20/g, "+")}:400,500,600,700,800,900,400i,500i,600i,700i,800i,900i&display=swap`;
+  if (!fontLinks.has(name)) fontLinks.set(name, new Promise(res => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = href; l.onload = l.onerror = () => res(); document.head.appendChild(l); setTimeout(res, 6000); }));
   return fontLinks.get(name);
 }
 const capCtx = document.createElement("canvas").getContext("2d");
@@ -400,6 +404,20 @@ function drawCaption(ctx, o, cs, T, avoid = []){
     }
   });
   ctx.restore();
+}
+/* miniatura de um estilo de legenda (presets e prévia das animações): desenha a legenda de exemplo no instante t, ajustada ao canvas */
+export function captionThumb(cv, style, text = "Sua legenda aqui", t = 1.3, dur = 2.6){
+  const ctx = cv.getContext("2d"), cw = cv.width, ch = cv.height;
+  const cs = { ...capMigrate(style), by: { [FMT]: { size: 62, maxW: 0.84 } }, yBy: null };
+  const o = { kind: "caption", text, start: 0, dur };
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const g = ctx.createLinearGradient(0, 0, cw, ch); g.addColorStop(0, "#5b6470"); g.addColorStop(1, "#2f343b"); ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
+  const b = captionBox(o, cs, []); if (!b.lines.length) return;
+  const k = Math.min(cw / (b.w * 1.14), ch / (b.h * 1.5));
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, cw, ch); ctx.clip();
+  ctx.setTransform(k, 0, 0, k, cw / 2 - (W / 2) * k, ch / 2 - (b.y + b.h / 2) * k);
+  if (t >= 0 && t < dur) drawCaption(ctx, o, cs, t, []);
+  ctx.restore(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
 }
 function hexA(hex, a){ const m = /^#?([0-9a-f]{6})$/i.exec(hex || ""); if (!m) return `rgba(0,0,0,${a})`; const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
 
