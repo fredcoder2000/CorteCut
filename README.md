@@ -50,6 +50,9 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 - **Rodapé:** a aba **Rodapé** (ou o ícone ▭ na barra da esquerda) tem o Gerador de Rodapé. Monte o rodapé e clique em **Adicionar ao vídeo**: o PNG entra na timeline durante o reels inteiro, na parte de baixo. Para mudar depois, selecione o rodapé e use **Edit footer in generator**. No GitHub Pages a aba usa o gerador publicado (`/GeradorRodapeTribe/`), então logos novos aparecem na hora. Fora dele (no artefato, por exemplo), usa a cópia em `rodape/`.
 
 **Projetos**
+- **Salvamento automático:** o programa salva o projeto sozinho no navegador a cada mudança e guarda os **5 últimos**. Os vídeos não são gravados (nem o original, nem vídeos sobrepostos); imagens e áudios pequenos vão junto.
+- **Abrir projeto** (ícone à esquerda): abre um popup com os 5 projetos recentes e uma área para **soltar o .zip** de um projeto salvo (ou clicar para escolher).
+- **Mídia offline:** ao abrir um recente, os vídeos aparecem como offline. O vídeo original mostra um aviso vermelho no preview com **Localizar vídeo**; mídias offline ficam vermelhas na timeline e na barra da esquerda, e um clique nelas abre a escolha do arquivo. Importar um arquivo com o mesmo nome e tamanho, ou tê-lo no banco de mídias, religa sozinho. Com o original offline dá para ver e ajustar a timeline, mas não exportar.
 - **Salvar projeto** (ícone à esquerda) gera um pacote `.zip` com a edição inteira: cortes, letterings, legendas, mídias, trilha e as transcrições já feitas. O vídeo original é opcional, já que costuma ser grande.
 - **Abrir projeto** (ícone à esquerda, ou soltar o `.zip` no preview) restaura tudo. Se o vídeo original não estiver no pacote, o app pede para escolher o vídeo de novo.
 
@@ -58,7 +61,14 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 - **Exportar para o Premiere** gera um `.zip` com uma sequência por formato em XML (Final Cut Pro 7, que o Premiere importa) com cortes, enquadramento, mídias, opacidade, fades e trilha. Vão junto os letterings renderizados em `.mov` com transparência, as legendas em `legendas.srt` e um `LEIA-ME.txt`. No Premiere, use Arquivo › Importar no `.xml` e "Vincular mídia" apontando para a pasta descompactada.
 - Use o **Chrome ou o Edge no computador**. No Windows e no Mac o áudio sai em AAC. Em navegadores sem AAC, sai em Opus.
 
-## Banco de letterings
+## Assets (letterings e mídias)
+
+O ícone **Assets**, à esquerda, tem duas abas:
+
+- **Letterings:** o banco compartilhado, descrito abaixo.
+- **Mídias:** um banco de mídias só seu, **salvo neste navegador** (não vai para o GitHub). Solte ou escolha vinhetas, logos e trilhas; elas ficam guardadas e **Use** coloca a mídia no projeto, no cursor da timeline. O espaço depende do navegador; se um arquivo não couber, o app avisa. Limpar os dados do navegador apaga o banco de mídias e os projetos recentes.
+
+### Banco de letterings
 
 Os letterings ficam em `dados/letterings.json`, neste repositório, igual aos outros geradores. Todo mundo vê a lista (ícone do banco, à esquerda, e a busca de speakers na importação).
 
@@ -104,12 +114,13 @@ Não tem build nem dependências para instalar.
 | `js/letterdb.js` | Banco de letterings: leitura, adicionar (Worker ou administrador), renomear e excluir |
 | `worker/letterings-worker.js` | Worker da Cloudflare que deixa quem não tem conta no GitHub adicionar letterings |
 | `dados/letterings.json` · `dados/config.json` | O banco de letterings e o endereço do Worker |
+| `js/store.js` | Armazenamento no navegador: projetos recentes (salvamento automático) e banco de mídias |
 | `js/project.js` | Salvar e abrir projetos (pacote .zip sem compressão, lido direto do arquivo) |
 | `js/captions.js` + `js/transcribe-worker.js` | Legendas automáticas: transcrição com Whisper (Transformers.js) num Worker, cache e agrupamento das palavras |
 
 ## Limites
 
-- O projeto não é salvo sozinho: use o ícone de salvar. Se a página for fechada, só a lista de cortes fica guardada no navegador.
+- Os projetos recentes e o banco de mídias ficam só neste navegador e neste computador. Para levar um projeto para outra máquina, salve o .zip.
 - No artefato do Claude o banco do GitHub, a Groq e o Worker ficam bloqueados: letterings salvos lá ficam só naquela visualização.
 - O som de vídeos sobrepostos (b-roll) não entra na mixagem.
 - **Vídeos longos (testado com 3 horas):** em MP4 e MOV o áudio é lido só nos trechos dos cortes, direto do arquivo, sem carregar o vídeo inteiro (AAC pelo WebCodecs, PCM convertido direto). Abrir um arquivo de 3 horas leva menos de 1 segundo e usa poucos MB de memória. Outros formatos (WebM, MKV) ainda decodificam o áudio inteiro e ficam limitados a arquivos de até ~1,6 GB.

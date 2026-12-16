@@ -168,7 +168,7 @@ async function premiereOne(p, media, { fps, includeSource, name, fid, onProgress
         fileTag = fileXml(id("file"), nm, e - s, "image", W, H);   // vídeo sem áudio
         motionTag = motion(100, 0, 0);
       } else {
-        const m = media.get(mediaIdOf(o, fid)); if (!m) continue;   // versão do arquivo deste formato
+        const m = media.get(mediaIdOf(o, fid)); if (!m || m.offline) continue;   // versão do arquivo deste formato
         nm = `media/${m.id}-${safeName(m.name)}`;
         if (!usedMedia.has(m.id)){ usedMedia.set(m.id, nm); pkgFiles.push({ name: nm, blob: m.file }); }
         const fileId = "file-" + m.id, mw = m.w, mh = m.h;
@@ -185,7 +185,7 @@ async function premiereOne(p, media, { fps, includeSource, name, fid, onProgress
   }
 
   // ---- trilha ----
-  const mu = p.music, mm = mu && media.get(mu.mediaId);
+  const mu = p.music, mm0 = mu && media.get(mu.mediaId), mm = mm0?.offline ? null : mm0;
   if (mu && mm){
     const nm = `media/${mm.id}-${safeName(mm.name)}`;
     pkgFiles.push({ name: nm, blob: mm.file });

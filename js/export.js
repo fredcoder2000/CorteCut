@@ -95,7 +95,7 @@ export async function exportMp4(p, media, opts){
   const ovVideos = new Map();
   for (const o of p.overlays){
     if (o.kind !== "video") continue;
-    const m = media.get(mediaIdOf(o, fid)); if (m?.kind === "video") ovVideos.set(o.id, await makeVideo(m.url));   // versão deste formato
+    const m = media.get(mediaIdOf(o, fid)); if (m?.kind === "video" && m.url) ovVideos.set(o.id, await makeVideo(m.url));   // versão deste formato
   }
   const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext("2d", { alpha: false });

@@ -14,11 +14,13 @@ import { log } from "./debug.js";
 import { transcribeRanges, groupWords, getTranscripts, putTranscripts, isGroq, getGroqKey, setGroqKey, testGroqKey } from "./captions.js";
 import { FORMAT, VERSION, buildZip, readZip, safeName } from "./project.js";
 import { exportPremiere } from "./premiere.js";
+import { listRecent, getRecent, saveRecent, deleteRecent, listBank, addBank, deleteBank, findInBank } from "./store.js";
 import { db, loadDB, addToDB, searchDB, entryName, isAdmin, connectAdmin, disconnectAdmin, renameInDB, removeFromDB, publishLocals, setWorkerUrl, cleanL } from "./letterdb.js";
 
 /* ================= estado ================= */
 const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capStyle: { ...CAP_DEFAULTS } };
 const media = new Map();          // id → { id, kind:"image"|"video"|"audio", name, file, url, el, w, h, duration, thumb, buf, peaks, bufPromise }
+let pendingProject = null;      // projeto aberto que ainda espera o vídeo original
 let mainBufPromise = null, mainPeaks = null;   // áudio do original (lido por trechos) e picos da forma de onda (100/s, preenchidos só onde há cortes)
 let sel = null;                   // item principal (o último clicado)
 let multi = [];                   // seleção múltipla: [{ type, id }] (Shift/Ctrl/Cmd+clique ou arrastar uma caixa no fundo da timeline)                   // { type:"clip"|"ov"|"music", id }
@@ -84,7 +86,7 @@ function openImport(){
 $("railImport").addEventListener("click", openImport);
 $("bigAdd").addEventListener("click", () => $("fileSource").click());
 function setBuilt(v){
-  built = v;
+  built = v; syncOffline();
   $("emptyState").hidden = v; $("openExport").disabled = !v; $("projSave").disabled = !v; $("insp").hidden = !v;
 }
 
@@ -96,6 +98,7 @@ try { $("cutText").value = localStorage.getItem(CUT_KEY) || ""; } catch (e) {}
 function loadSource(file){
   if (file && /\.(zip|json)$/i.test(file.name)) return openProject(file);
   if (!file || !(file.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name))){ setStatus($("s1Status"), "Esse arquivo não parece ser um vídeo.", "warn"); return; }
+  const relink = !!(built && P.source?.offline && !pendingProject), old = P.source;
   if (P.source?.url) URL.revokeObjectURL(P.source.url);
   const url = URL.createObjectURL(file);
   srcVideo.src = url;
@@ -106,7 +109,13 @@ function loadSource(file){
     const mb = (file.size / 1e6).toFixed(file.size > 1e8 ? 0 : 1);
     $("srcInfo").textContent = `${file.name} · ${fmtTime(P.source.duration)} · ${P.source.w}×${P.source.h} · ${mb} MB`;
     player.setSource(url);
-    if (!pendingProject) $("projName").value = file.name.replace(/\.[^.]+$/, "") + " corte";   // nome do projeto: "arquivo corte"
+    if (relink){
+      if (old.name !== file.name || (old.size && old.size !== file.size)) toast(`Atenção: o vídeo escolhido (${file.name}) não é o mesmo do projeto (${old.name}). Os tempos podem não bater.`, "warn");
+      else toast("Vídeo original online de novo.", "ok");
+      putTranscripts(file, getTranscripts({ name: old.name, size: old.size || 0, lastModified: old.lastModified || 0 }));
+      normalize(); syncOffline(); renderTimeline(true); renderInspector(); player.seek(player.T); scheduleAutosave();
+    }
+    else if (!pendingProject) $("projName").value = file.name.replace(/\.[^.]+$/, "") + " corte";   // nome do projeto: "arquivo corte"
     log("ok", `vídeo aberto: ${file.name} · ${P.source.w}×${P.source.h} · ${P.source.duration.toFixed(2)}s · ${file.type || "tipo?"}`);
     setStatus($("s1Status"), "");
     refreshCuts();
@@ -127,7 +136,8 @@ function loadSource(file){
 function takeSource(file){
   if (!file) return;
   if (/\.(zip|json)$/i.test(file.name)) return openProject(file);
-  loadSource(file); if ($("importDlg").hidden) openImport();
+  const relink = built && P.source?.offline;
+  loadSource(file); if ($("importDlg").hidden && !relink) openImport();
 }
 $("fileSource").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; takeSource(f); });
 for (const el of [$("drop"), $("srcBox")]){
@@ -225,6 +235,8 @@ srcVideo.addEventListener("seeking", () => { if (srcVideo.paused) stopAt = null;
 const newFrame = () => ({ mode: "fill", x: 0.5, y: 0.5, zoom: 1 });
 async function build(){
   const S = P.source; if (!S) return;
+  if (needSource()) return;
+  if (!built) projId = uid();
   const cuts = parsed.cuts.map((c, i) => ({ c, i })).filter(x => x.c.ok && Math.min(x.c.end, S.duration) - x.c.start >= MIN_CLIP);
   if (!cuts.length) return;
   P.clips = cuts.map(({ c }) => ({ id: uid(), in: r3(c.start), out: r3(Math.min(c.end, S.duration)), label: c.label || "", frames: { reels: defaultFrame("reels"), square: defaultFrame("square"), wide: defaultFrame("wide") } }));
@@ -528,10 +540,13 @@ function guessKind(file, forceAudio){
   return null;
 }
 function once(el, ev){ return new Promise((res, rej) => { el.addEventListener(ev, res, { once: true }); el.addEventListener("error", () => rej(new Error("arquivo"), { once: true })); }); }
-async function addMediaFile(file, forceAudio = false){
+/* opts.id = usar este id (religar uma mídia offline) · opts.probe = só ler o arquivo, sem pôr no projeto */
+async function addMediaFile(file, forceAudio = false, opts = {}){
   const kind = guessKind(file, forceAudio);
   if (!kind){ toast(`"${file.name}" is not an image, video or audio file.`); return null; }
-  const m = { id: uid(), kind, name: file.name, file, url: URL.createObjectURL(file) };
+  // um arquivo com o mesmo nome e tamanho de uma mídia offline religa essa mídia
+  const off = opts.probe || opts.id ? null : [...media.values()].find(x => x.offline && x.kind === kind && x.name === file.name && (!x.size || x.size === file.size));
+  const m = { id: opts.id || off?.id || uid(), kind, name: file.name, file, url: URL.createObjectURL(file) };
   try {
     if (kind === "image"){
       const img = new Image(); img.src = m.url; await img.decode();
@@ -546,14 +561,56 @@ async function addMediaFile(file, forceAudio = false){
     } else {
       const a = document.createElement("audio"); a.preload = "metadata"; a.src = m.url;
       await once(a, "loadedmetadata"); m.duration = a.duration;
-      m.bufPromise = decodeFile(file).then(buf => { m.buf = buf; if (buf){ m.peaks = computePeaks(buf); m.duration = buf.duration; renderTimeline(true); } return buf; })
+      if (!opts.probe) m.bufPromise = decodeFile(file).then(buf => { m.buf = buf; if (buf){ m.peaks = computePeaks(buf); m.duration = buf.duration; renderTimeline(true); } return buf; })
         .catch(() => { toast("Could not read this file's audio for export.", "warn"); return null; });
     }
   } catch (err){ log("erro", `não abriu ${file.name}:`, err); toast(`Could not open "${file.name}".`, "warn"); return null; }
+  if (opts.probe) return m;
+  const was = media.get(m.id)?.offline;
   media.set(m.id, m); renderDock();
-  log("ok", `mídia adicionada: ${m.kind} · ${m.name}${m.w ? ` · ${m.w}×${m.h}` : ""}${m.duration ? ` · ${m.duration.toFixed(1)}s` : ""}`);
+  if (was) relinked(m);
+  log("ok", `mídia ${was ? "religada" : "adicionada"}: ${m.kind} · ${m.name}${m.w ? ` · ${m.w}×${m.h}` : ""}${m.duration ? ` · ${m.duration.toFixed(1)}s` : ""}`);
   return m;
 }
+/* ---------- mídia offline: o projeto lembra da mídia, mas o arquivo precisa ser localizado ---------- */
+function offlineMedia(meta){
+  media.set(meta.id, { id: meta.id, kind: meta.kind, name: meta.name, offline: true, type: meta.type, size: meta.size, lastModified: meta.lastModified, w: meta.w, h: meta.h, duration: meta.duration });
+}
+function relinked(m){
+  if (P.music?.mediaId === m.id) player.setMusic(m.url);
+  if (built){ normalize(); renderTimeline(true); renderInspector(); player.seek(player.T); scheduleAutosave(); }
+  toast(`"${m.name}" está online de novo.`, "ok");
+}
+let relinkId = null;
+function relinkPick(id){ relinkId = id; const m = media.get(id); $("fileRelink").accept = m?.kind === "audio" ? "audio/*,video/*" : m?.kind === "video" ? "video/*" : "image/*"; toast(`Localize o arquivo "${m?.name || ""}".`); $("fileRelink").click(); }
+$("fileRelink").addEventListener("change", async e => {
+  const f = e.target.files[0]; e.target.value = ""; const old = media.get(relinkId); if (!f || !old) return;
+  const kind = guessKind(f, old.kind === "audio");
+  if (kind !== old.kind){ toast(`Esse arquivo não é ${old.kind === "video" ? "um vídeo" : old.kind === "audio" ? "um áudio" : "uma imagem"}.`, "warn"); return; }
+  await addMediaFile(f, old.kind === "audio", { id: old.id });
+});
+const metaOf = m => ({ id: m.id, kind: m.kind, name: m.name, type: m.file?.type ?? m.type ?? "", size: m.file?.size ?? m.size ?? 0, lastModified: m.file?.lastModified ?? m.lastModified ?? 0, w: m.w, h: m.h, duration: m.duration, path: `media/${m.id}-${safeName(m.name)}` });
+/* miniatura pequena que pode ser guardada (as de imagem normalmente apontam para o arquivo aberto) */
+function smallThumb(m){
+  if (m.kind === "video") return m.thumb || "";
+  if (m.kind !== "image" || !m.el) return "";
+  try { const k = Math.min(1, 160 / Math.max(m.w, m.h)), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(m.w * k)); c.height = Math.max(1, Math.round(m.h * k));
+    c.getContext("2d").drawImage(m.el, 0, 0, c.width, c.height); return c.toDataURL("image/png"); } catch (e) { return ""; }
+}
+/* vídeo original offline: aviso no preview com botão para localizar */
+function syncOffline(){
+  const off = !!(built && P.source?.offline);
+  $("offlineBar").hidden = !off;
+  if (off) $("offlineText").textContent = `Vídeo offline: ${P.source.name}${P.source.size ? ` (${(P.source.size / 1e6).toFixed(0)} MB)` : ""}`;
+}
+function needSource(){
+  if (!P.source?.offline) return false;
+  toast("O vídeo original está offline: localize o arquivo primeiro.", "warn"); return true;
+}
+$("offlineFind").addEventListener("click", () => $("fileSrcRelink").click());
+$("fileSrcRelink").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) loadSource(f); });
+const srcKeyFile = () => P.source.file || { name: P.source.name, size: P.source.size || 0, lastModified: P.source.lastModified || 0 };
+
 /* ---------- Mídias e itens da timeline (barra da esquerda): clique ou arraste para a timeline ---------- */
 const dock = $("dock");
 function renderDock(){
@@ -564,13 +621,13 @@ function renderDock(){
     `<button class="dk" data-act="music" aria-label="Music"><span class="ic musadd">♪</span><span class="tip">Music</span></button>`];
   const thumbs = [];
   for (const m of media.values()){
-    const ic = m.thumb ? `<img src="${m.thumb}" alt="">` : `<span class="ic mus">♪</span>`;
+    const ic = m.offline ? `<span class="ic off">!</span>` : m.thumb ? `<img src="${m.thumb}" alt="">` : `<span class="ic mus">♪</span>`;
     thumbs.push(`<div class="dk" draggable="true" data-media="${m.id}">${ic}<span class="tip"></span></div>`);
   }
   if (thumbs.length) items.push(`<i class="dk sep" aria-hidden="true"></i><div class="dkmedia">${thumbs.join("")}</div>`);
   dock.innerHTML = items.join("");
   // nomes vêm do usuário: textContent
-  dock.querySelectorAll("[data-media] .tip").forEach(t => { const m = media.get(t.parentElement.dataset.media); t.textContent = m?.name || ""; t.parentElement.title = m?.name || ""; });
+  dock.querySelectorAll("[data-media] .tip").forEach(t => { const m = media.get(t.parentElement.dataset.media), n = (m?.offline ? "offline · " : "") + (m?.name || ""); t.textContent = n; t.parentElement.title = n; });
 }
 dock.addEventListener("dragstart", e => {
   const c = e.target.closest(".dk"); if (!c) return;
@@ -581,6 +638,7 @@ dock.addEventListener("click", e => {
   const c = e.target.closest(".dk"); if (!c) return;
   const act = c.dataset.act;
   if (act === "media") return $("fileMedia").click();
+  if (c.dataset.media && media.get(c.dataset.media)?.offline) return relinkPick(c.dataset.media);
   if (!built){ toast("Adicione o vídeo primeiro (botão + no centro).", "warn"); return; }
   if (act === "footer") openFooter();
   else if (act === "music") $("fileMusic").click();
@@ -785,7 +843,7 @@ async function saveLetteringToDB(L, btn){
     const r = await addToDB(L);
     const nm = entryName(r.entry);
     if (r.dup) toast(`"${nm}" já está no banco.`, "ok");
-    else if (r.where === "local") toast(`"${nm}" salvo só neste navegador: o banco compartilhado ainda não está ligado (veja o ícone do banco, à esquerda).`, "warn");
+    else if (r.where === "local") toast(`"${nm}" salvo só neste navegador: o banco compartilhado ainda não está ligado (veja Assets, à esquerda).`, "warn");
     else toast(`"${nm}" salvo no banco de letterings.`, "ok");
     log("ok", `banco de letterings: ${nm} (${r.dup ? "já existia" : r.where})`);
   } catch (err){ log("erro", "banco de letterings:", err); toast("Não salvou no banco: " + (err.message || err), "warn"); }
@@ -857,7 +915,7 @@ function renderDB(){
   if (adm){ $("admWho").textContent = "Conectado" + (db.admin.login ? " como " + db.admin.login : "") + "."; $("admWorkerUrl").value = db.workerUrl || ""; $("admPublish").hidden = !db.items.some(x => x.local); }
 }
 async function openDB(){
-  openModal("dbDlg"); renderDB();
+  openModal("dbDlg"); renderDB(); if (!$("assetMed").hidden) renderBank();
   try { await loadDB(); } catch (e){ db.error = e.message; }
   renderDB();
 }
@@ -934,6 +992,7 @@ $("footAdd").addEventListener("click", async () => {
 let capBusy = false;
 function capStatus(msg, busy){ const el = $("capStatus"); el.hidden = !msg; el.textContent = msg || ""; el.classList.toggle("busy", !!busy); }
 async function runAutoCaptions(){
+  if (needSource()) return;
   if (IN_ARTIFACT){
     // o artefato do Claude bloqueia o download do modelo de fala (Hugging Face); na versão do GitHub Pages funciona
     capStatus("Auto captions don't run inside the Claude artifact (it blocks the speech model download). Use the GitHub Pages version.");
@@ -1055,8 +1114,10 @@ function renderTimeline(forceWaves){
     seen.add(o.id);
     const el = itemEl(o.id, "ov", o.kind);
     place(el, o.start, o.dur, o.kind === "caption" ? "cap" : "ov:" + o.track);
-    const name = o.kind === "caption" ? (o.text || "Caption").replace(/\s+/g, " ") : o.kind === "lettering" ? "Aa · " + (o.L.title || "Lettering").split("\n")[0] : (media.get(o.mediaId)?.name || "Media");
-    el.querySelector(".lbl").textContent = name;
+    const name = o.kind === "caption" ? (o.text || "Caption").replace(/\s+/g, " ") : o.kind === "lettering" ? "Aa · " + (o.L.title || "Lettering").split("\n")[0] : (media.get(mediaIdOf(o, fmt))?.name || "Media");
+    const offl = (o.kind === "image" || o.kind === "video") && !!media.get(mediaIdOf(o, fmt))?.offline;
+    el.classList.toggle("offline", offl);
+    el.querySelector(".lbl").textContent = (offl ? "⚠ offline · " : "") + name;
     el.querySelector(".sub").textContent = o.dur.toFixed(1) + "s";
   }
   if (P.music){
@@ -1064,7 +1125,8 @@ function renderTimeline(forceWaves){
     seen.add(id);
     const el = itemEl(id, "music", "music");
     const mu = P.music; place(el, mu.start, mu.dur, "music");
-    el.querySelector(".lbl").textContent = "♪ " + (m?.name || "Music");
+    el.classList.toggle("offline", !!m?.offline);
+    el.querySelector(".lbl").textContent = (m?.offline ? "⚠ offline · " : "♪ ") + (m?.name || "Music");
     el.querySelector(".sub").textContent = `vol ${Math.round(mu.vol * 100)}%`;
     wave(el, m?.peaks, mu.in, mu.in + mu.dur, "#0e100f", forceWaves);
     const w = mu.dur * pps, fi = Math.min(w, mu.fadeIn * pps), fo = Math.min(w, mu.fadeOut * pps), hgt = ROW_H.music - 8;
@@ -1243,6 +1305,8 @@ function endDrag(){
   }
   if (d.moved){ normalize(); commit(); renderTimeline(); player.seek(player.T); renderInspector(); }
   // clique simples numa mídia (sem arrastar): abre as versões por formato
+  else if (d.type === "ov" && d.part === "move" && (d.obj.kind === "image" || d.obj.kind === "video") && !d.mod && multi.length <= 1 && tool === "select" && media.get(mediaIdOf(d.obj, fmt))?.offline) relinkPick(mediaIdOf(d.obj, fmt));
+  else if (d.type === "music" && d.part === "move" && !d.mod && media.get(P.music?.mediaId)?.offline) relinkPick(P.music.mediaId);
   else if (d.type === "ov" && d.part === "move" && (d.obj.kind === "image" || d.obj.kind === "video") && !d.obj.footer && !d.mod && multi.length <= 1 && tool === "select") openVariants(d.obj);
 }
 itemsLayer.addEventListener("pointerup", endDrag);
@@ -1307,7 +1371,9 @@ tl.addEventListener("drop", e => { e.preventDefault(); tl.classList.remove("over
 const stage = $("stage");
 stage.addEventListener("dragover", e => { if (!built && !e.dataTransfer.types.includes("Files")) return; e.preventDefault(); stage.classList.add("over"); });
 stage.addEventListener("dragleave", () => stage.classList.remove("over"));
-stage.addEventListener("drop", e => { e.preventDefault(); stage.classList.remove("over"); if (!built){ takeSource(e.dataTransfer.files[0]); return; } handleDrop(e, player.T, null); });
+stage.addEventListener("drop", e => { e.preventDefault(); stage.classList.remove("over"); if (!built){ takeSource(e.dataTransfer.files[0]); return; }
+  const f0 = e.dataTransfer.files[0]; if (P.source?.offline && f0 && guessKind(f0) === "video" && f0.name === P.source.name){ loadSource(f0); return; }
+  handleDrop(e, player.T, null); });
 
 /* ================= seleção, edição, desfazer ================= */
 function selObj(){
@@ -1366,7 +1432,7 @@ function normalize(){
 
 let hist = [], fut = [];
 const snapshot = () => JSON.stringify({ clips: P.clips, overlays: P.overlays, music: P.music, origVol: P.origVol, origMute: P.origMute, capStyle: P.capStyle });
-function commit(){ schedulePeaks(); const s = snapshot(); if (hist.at(-1) === s) return; hist.push(s); if (hist.length > 150) hist.shift(); fut = []; syncUndo(); }
+function commit(){ schedulePeaks(); scheduleAutosave(); const s = snapshot(); if (hist.at(-1) === s) return; hist.push(s); if (hist.length > 150) hist.shift(); fut = []; syncUndo(); }
 function restore(s){
   Object.assign(P, JSON.parse(s));
   if (sel && !selObj()) sel = null;
@@ -1702,7 +1768,7 @@ function renderInspector(){
         <p class="hint" style="margin:0">Auto captions transcribe the speech of every clip in the browser. Results are saved, so rebuilding or trimming reuses them.</p>
       </div>
       <div class="sec"><b>How to edit</b>
-        <p class="hint" style="margin:0">Click an item on the timeline to edit it. Drag clip edges to trim (you can extend past the cut list: the original is never cut). Drag the middle of a clip to reorder.<br><br>Use the dock above the timeline (<b>+</b>, <b>Aa</b>, <b>CC</b>, footer, music) or drop images/videos from your computer onto the timeline. In the preview, drag to move and use the corner handles to scale.</p>
+        <p class="hint" style="margin:0">Click an item on the timeline to edit it. Drag clip edges to trim (you can extend past the cut list: the original is never cut). Drag the middle of a clip to reorder.<br><br>Use the left bar (<b>+</b>, <b>Aa</b>, <b>CC</b>, footer, music) or drop images/videos from your computer onto the timeline. In the preview, drag to move and use the corner handles to scale.</p>
       </div>`;
   } else if (sel.type === "clip"){
     const i = P.clips.indexOf(o) + 1;
@@ -1792,6 +1858,7 @@ function renderInspector(){
     const m = media.get(mediaIdOf(o, fmt)), nv = FORMAT_IDS.filter(f => o.mediaBy?.[f]).length;
     html = `<h3><i style="background:var(--med)"></i>${o.footer ? "Footer" : o.kind === "video" ? "Video overlay" : "Image overlay"}</h3>
       <p class="hint" style="margin:0">${esc(m?.name || "")}${m?.w ? ` · ${m.w}×${m.h}` : ""} <span class="tag">${FORMATS[fmt].short}</span></p>
+      ${m?.offline ? `<div class="row"><span class="tag warn">offline</span><button class="seg" id="ovRelink">Locate file…</button></div>` : ""}
       ${o.footer ? "" : `<div class="row"><button class="seg" id="ovVariants">Versions per format${nv ? ` (${nv + 1} files)` : ""}…</button></div>`}
       <div class="fields">${timeIn("start", "Start")}${timeIn("dur", "Duration")}${o.kind === "video" ? timeIn("in", "Source in") : ""}</div>
       <div class="sec"><b>Transform</b>
@@ -1838,6 +1905,7 @@ function bindExtras(o){
   on("frameAll", () => { const f = F(selObj()); for (const c of P.clips) c.frames[fmt] = { ...f }; commit(); player.invalidate(); toast(`Transform applied to all clips (${FORMATS[fmt].label}).`, "ok"); });
   on("faceOne", async () => {
     const c = selObj(), b = $("faceOne"); b.disabled = true; b.textContent = "Searching…";
+    if (needSource()) return;
     try { const [fc] = await findFaces(P.source.url, [c]);
       if (fc){ setFace(c, fc); for (const fid of FORMAT_IDS) if (fid !== "wide") frameOf(c, fid).mode = "fill"; applyFace(c); commit(); fillInspector(); player.invalidate(); }
       else toast("No face found in this clip.", "warn");
@@ -1846,6 +1914,7 @@ function bindExtras(o){
   });
   insp.querySelectorAll("[data-fit]").forEach(b => b.addEventListener("click", () => { const x = selObj(); x.fitBy = { ...x.fitBy, [fmt]: b.dataset.fit }; commit(); renderInspector(); player.invalidate(); }));
   on("ovVariants", () => openVariants(selObj()));
+  on("ovRelink", () => relinkPick(mediaIdOf(selObj(), fmt)));
   on("centerOv", () => { const t = relEdit(selObj()); t.rx = 0.5; t.ry = 0.5; commit(); player.invalidate(); });
   insp.querySelectorAll("[data-scope]").forEach(b => b.addEventListener("click", () => { scope = b.dataset.scope; renderInspector(); }));
   on("resetFmt", () => { const x = selObj(); if (x.custom) delete x.custom[fmt]; commit(); renderInspector(); player.invalidate(); });
@@ -1859,6 +1928,7 @@ function bindExtras(o){
   on("zPreview", () => { const i = P.clips.findIndex(c => c.id === sel.id); player.seek(clipStarts(P)[i] + 0.001); player.setRate(1); player.play(); });
   on("zFindFace", async () => {
     const c = P.clips.find(x => x.id === sel.id), b = $("zFindFace"); b.disabled = true; b.textContent = "Searching…";
+    if (needSource()){ b.disabled = false; b.textContent = "Find face"; return; }
     try { const [fc] = await findFaces(P.source.url, [c]); if (fc){ setFace(c, fc); commit(); renderTimeline(); renderInspector(); player.invalidate(); } else toast("No face found in this clip.", "warn"); }
     catch (e){ toast("Could not load the face detector.", "warn"); }
     if (b.isConnected){ b.disabled = false; b.textContent = "Find face"; }
@@ -1912,11 +1982,13 @@ function renderSummary(){
     + `<div class="li"><b>Total</b><span>${fmtTime(totalDuration(P), 1)}</span></div>`
     + `<div class="li"><b>Sobreposições</b><span>${P.overlays.filter(o => o.kind === "lettering").length} lettering(s), ${P.overlays.filter(o => o.kind === "image" || o.kind === "video").length} mídia(s), ${P.overlays.filter(o => o.kind === "caption").length} legenda(s)</span></div>`
     + `<div class="li"><b>Trilha</b><span>${P.music ? esc(media.get(P.music.mediaId)?.name || "") : "nenhuma"}</span></div>`;
-  if (P.source){ const sz = P.source.file.size; $("prSrcSize").textContent = `(${(sz / 1e6).toFixed(sz > 1e8 ? 0 : 1)} MB)`; if (!$("prSrc").dataset.touched) $("prSrc").checked = sz < 300e6; }
+  if (P.source){ const sz = srcKeyFile().size; $("prSrcSize").textContent = `(${(sz / 1e6).toFixed(sz > 1e8 ? 0 : 1)} MB)`; if (!$("prSrc").dataset.touched) $("prSrc").checked = sz < 300e6; }
   if (!exportSupported()) setStatus($("expStatus"), "Este navegador não exporta vídeo. Use o Chrome ou o Edge atualizados no computador.", "err");
 }
 $("prSrc").addEventListener("change", () => { $("prSrc").dataset.touched = "1"; });
-function openExport(){ if (!built) return; $("expName").value = $("expName").value || safeName($("projName").value.trim() || baseName()); renderSummary(); openModal("exportDlg"); }
+function openExport(){ if (!built) return; if (needSource()){ $("fileSrcRelink").click(); return; }
+  const offs = [...media.values()].filter(m => m.offline && (P.music?.mediaId === m.id || P.overlays.some(o => FORMAT_IDS.some(f => mediaIdOf(o, f) === m.id))));
+  if (offs.length) toast(`Atenção: ${offs.length} mídia(s) offline ficam fora da exportação (${offs.map(m => m.name).join(", ")}).`, "warn"); $("expName").value = $("expName").value || safeName($("projName").value.trim() || baseName()); renderSummary(); openModal("exportDlg"); }
 /* Exportar: segurar meio segundo. O botão enche e um som sobe de tom; ao completar abre o popup.
    Soltar antes cancela (o enchimento volta) e mostra "Segure para exportar". Teclado: segurar Enter ou Espaço. */
 const HOLD_MS = 500, exBtn = $("openExport");
@@ -2038,7 +2110,6 @@ $("doPremiere").addEventListener("click", async () => {
 
 
 /* ================= projetos: salvar e abrir ================= */
-let pendingProject = null;      // projeto aberto que ainda espera o vídeo original
 const isArtifact = () => IN_ARTIFACT;
 async function deliverFile(blob, filename){
   if (isArtifact()){
@@ -2049,11 +2120,24 @@ async function deliverFile(blob, filename){
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
+/* o projeto em JSON (sem os arquivos). withSrc = o vídeo original vai junto no pacote */
+function projectJSON(withSrc){
+  const k = srcKeyFile();
+  return {
+    format: FORMAT, version: VERSION, name: $("projName").value.trim() || "Projeto", savedAt: new Date().toISOString(),
+    cutText: $("cutText").value,
+    source: { name: P.source.name, size: k.size, lastModified: k.lastModified, type: P.source.file?.type ?? P.source.type ?? "", duration: P.source.duration, w: P.source.w, h: P.source.h, path: withSrc ? "source/" + safeName(P.source.name) : null },
+    clips: P.clips, overlays: P.overlays, music: P.music, origVol: P.origVol, origMute: P.origMute, capStyle: P.capStyle,
+    media: [...media.values()].map(metaOf),
+    transcripts: getTranscripts(k),
+    settings: { capModel: $("capModel").value },
+  };
+}
 function openSaveDialog(){
   if (!built) return;
-  const big = P.source.file.size;
-  $("saveSrc").checked = big < 300e6;
-  $("saveSrcSize").textContent = `(${(big / 1e6).toFixed(big > 1e8 ? 0 : 1)} MB)`;
+  const big = srcKeyFile().size, off = !!P.source.offline;
+  $("saveSrc").checked = !off && big < 300e6; $("saveSrc").disabled = off;
+  $("saveSrcSize").textContent = off ? "(offline)" : `(${(big / 1e6).toFixed(big > 1e8 ? 0 : 1)} MB)`;
   $("saveStatus").textContent = ""; $("saveProg").style.width = "0";
   $("saveDlg").hidden = false; $("saveGo").focus();
 }
@@ -2063,21 +2147,10 @@ $("saveDlg").addEventListener("keydown", e => { if (e.key === "Escape") $("saveD
 $("saveGo").addEventListener("click", async () => {
   const btn = $("saveGo"); btn.disabled = true;
   try {
-    const name = $("projName").value.trim() || "Projeto";
-    const withSrc = $("saveSrc").checked;
-    const used = [...media.values()];
-    const files = [];
-    const json = {
-      format: FORMAT, version: VERSION, name, savedAt: new Date().toISOString(),
-      cutText: $("cutText").value,
-      source: { name: P.source.name, size: P.source.file.size, lastModified: P.source.file.lastModified, type: P.source.file.type, duration: P.source.duration, w: P.source.w, h: P.source.h, path: withSrc ? "source/" + safeName(P.source.name) : null },
-      clips: P.clips, overlays: P.overlays, music: P.music, origVol: P.origVol, origMute: P.origMute, capStyle: P.capStyle,
-      media: used.map(m => ({ id: m.id, kind: m.kind, name: m.name, type: m.file.type, size: m.file.size, lastModified: m.file.lastModified, path: `media/${m.id}-${safeName(m.name)}` })),
-      transcripts: getTranscripts(P.source.file),
-      settings: { capModel: $("capModel").value },
-    };
-    files.push({ name: "project.json", blob: new Blob([JSON.stringify(json, null, 1)], { type: "application/json" }) });
-    for (const m of used) files.push({ name: `media/${m.id}-${safeName(m.name)}`, blob: m.file });
+    const withSrc = $("saveSrc").checked && !P.source.offline;
+    const json = projectJSON(withSrc), name = json.name;
+    const files = [{ name: "project.json", blob: new Blob([JSON.stringify(json, null, 1)], { type: "application/json" }) }];
+    for (const m of media.values()) if (!m.offline) files.push({ name: `media/${m.id}-${safeName(m.name)}`, blob: m.file });
     if (withSrc) files.push({ name: json.source.path, blob: P.source.file });
     setStatus($("saveStatus"), "Montando o pacote…");
     const zip = await buildZip(files, f => { $("saveProg").style.width = (f * 100).toFixed(1) + "%"; });
@@ -2092,53 +2165,125 @@ $("saveGo").addEventListener("click", async () => {
   } finally { btn.disabled = false; }
 });
 
-$("projOpen").addEventListener("click", () => $("fileProject").click());
+/* ---------- salvamento automático: os 5 últimos projetos ficam no navegador, sem os vídeos ---------- */
+let projId = null, autoT = 0, autoWarned = false;
+const AUTO_FILE = 30e6, AUTO_TOTAL = 80e6;       // imagens e áudios pequenos vão junto; vídeos nunca
+function scheduleAutosave(){ if (!built) return; clearTimeout(autoT); autoT = setTimeout(autosave, 1200); }
+function projThumb(){
+  try { const k = 200 / Math.max(canvas.width, canvas.height), c = document.createElement("canvas"); c.width = Math.round(canvas.width * k); c.height = Math.round(canvas.height * k);
+    c.getContext("2d").drawImage(canvas, 0, 0, c.width, c.height); return c.toDataURL("image/jpeg", 0.7); } catch (e) { return ""; }
+}
+async function autosave(){
+  clearTimeout(autoT);
+  if (!built || !P.source || !projId) return;
+  try {
+    const json = projectJSON(false), files = {}; let total = 0;
+    for (const m of media.values()){
+      if (m.offline || m.kind === "video" || !m.file || m.file.size > AUTO_FILE || total + m.file.size > AUTO_TOTAL) continue;
+      files[m.id] = m.file; total += m.file.size;
+    }
+    await saveRecent({ id: projId, name: json.name, updatedAt: Date.now(), json, files, thumb: projThumb(), clips: P.clips.length, dur: totalDuration(P), sourceName: P.source.name });
+  } catch (err){ if (!autoWarned){ autoWarned = true; log("aviso", "salvamento automático indisponível:", err); } }
+}
+$("projName").addEventListener("change", scheduleAutosave);
+window.addEventListener("pagehide", () => { if (built) autosave(); });
+
+/* ---------- abrir projeto: popup com os recentes e área para soltar um .zip ---------- */
+const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "agora" : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} dia${m >= 2880 ? "s" : ""}`; };
+async function renderRecent(){
+  const list = await listRecent(), g = $("recentGrid");
+  g.innerHTML = list.length ? list.map(r => `<div class="rec" data-rec="${esc(r.id)}" role="button" tabindex="0">
+      <div class="th" style="${r.thumb ? `background-image:url(${esc(r.thumb)})` : ""}"></div>
+      <b>${esc(r.name || "Projeto")}${r.id === projId && built ? ' <span class="tag ok">aberto</span>' : ""}</b>
+      <span>${r.clips || 0} corte${r.clips === 1 ? "" : "s"} · ${fmtTime(r.dur || 0)} · ${ago(r.updatedAt)}</span>
+      <span title="${esc(r.sourceName || "")}">${esc(r.sourceName || "")}</span>
+      <button class="rdel" data-recdel="${esc(r.id)}" aria-label="Apagar ${esc(r.name || "projeto")} dos recentes">×</button>
+    </div>`).join("") : `<div class="recnone">Nenhum projeto recente ainda. Os projetos passam a aparecer aqui sozinhos, conforme você edita.</div>`;
+}
+async function openOpenDialog(){ if (built){ try { await autosave(); } catch (e) {} } openModal("openDlg"); renderRecent(); }
+$("projOpen").addEventListener("click", openOpenDialog);
+$("recentGrid").addEventListener("click", async e => {
+  const d = e.target.closest("[data-recdel]");
+  if (d){ e.stopPropagation(); if (confirm("Apagar este projeto dos recentes?")){ try { await deleteRecent(d.dataset.recdel); } catch (err) {} if (d.dataset.recdel === projId) projId = uid(); renderRecent(); } return; }
+  const c = e.target.closest("[data-rec]"); if (c) openRecent(c.dataset.rec);
+});
+$("recentGrid").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches(".rec")){ e.preventDefault(); openRecent(e.target.dataset.rec); } });
+const openDrop = $("openDrop");
+openDrop.addEventListener("click", () => $("fileProject").click());
+openDrop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); $("fileProject").click(); } });
+openDrop.addEventListener("dragover", e => { e.preventDefault(); openDrop.classList.add("over"); });
+openDrop.addEventListener("dragleave", () => openDrop.classList.remove("over"));
+openDrop.addEventListener("drop", e => { e.preventDefault(); openDrop.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) openProject(f); });
 $("fileProject").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) openProject(f); });
+
+/* recria as mídias do projeto: do pacote/registro, do banco de mídias (mesmo nome e tamanho) ou como offline */
+async function restoreMedia(json, getBlob){
+  media.clear(); let off = 0;
+  for (const m of json.media || []){
+    let blob = await getBlob(m);
+    if (!blob) blob = (await findInBank(m.name, m.size))?.blob;
+    if (blob){
+      const nm = await addMediaFile(new File([blob], m.name, { type: m.type || blob.type || "", lastModified: m.lastModified || Date.now() }), m.kind === "audio", { id: m.id });
+      if (nm) continue;
+    }
+    offlineMedia(m); off++;
+  }
+  renderDock(); return off;
+}
+function startProject(json){
+  if (json.settings?.capModel){ $("capModel").value = json.settings.capModel; syncGroq(); }
+  $("projName").value = json.name || "";
+  $("cutText").value = json.cutText || ""; refreshCuts();
+}
+const sameSource = json => P.source && !P.source.offline && P.source.name === json.source?.name && P.source.file.size === json.source?.size;
+async function openRecent(id){
+  try {
+    const rec = await getRecent(id); if (!rec) throw new Error("esse projeto não está mais nos recentes");
+    closeModal("openDlg"); player.pause();
+    const json = rec.json;
+    log("info", `abrindo recente "${json.name}" · ${json.clips?.length || 0} cortes`);
+    const off = await restoreMedia(json, m => rec.files?.[m.id] || null);
+    startProject(json);
+    applyProject(json, sameSource(json) ? P.source.file : null, id, off);
+  } catch (err){ log("erro", "abrir recente:", err); toast("Não deu para abrir: " + (err.message || err), "warn"); }
+}
 async function openProject(file){
   try {
     let json, entries = null;
     if (/\.json$/i.test(file.name)) json = JSON.parse(await file.text());
     else { entries = await readZip(file); const pj = entries.get("project.json"); if (!pj) throw new Error("o pacote não tem project.json"); json = JSON.parse(await pj.text()); }
-    if (json.format !== FORMAT) throw new Error("esse arquivo não é um projeto do Gerador de Cortes");
+    if (json.format !== FORMAT) throw new Error("esse arquivo não é um projeto do CorteCut");
     log("info", `abrindo projeto "${json.name}" · ${json.clips?.length || 0} cortes · ${json.media?.length || 0} mídias`);
-    player.pause();
-    // mídias do pacote (os ids mudam: guarda a correspondência)
-    media.clear(); renderDock();
-    const idMap = {}, missing = [];
-    for (const m of json.media || []){
-      const blob = entries?.get(m.path);
-      if (!blob){ missing.push(m.name); continue; }
-      const f = new File([blob], m.name, { type: m.type || "", lastModified: m.lastModified || Date.now() });
-      const nm = await addMediaFile(f, m.kind === "audio");
-      if (nm) idMap[m.id] = nm.id; else missing.push(m.name);
-    }
-    json.overlays = (json.overlays || []).filter(o => !o.mediaId || idMap[o.mediaId]).map(o => o.mediaId ? { ...o, mediaId: idMap[o.mediaId] } : o);
-    if (json.music) json.music = idMap[json.music.mediaId] ? { ...json.music, mediaId: idMap[json.music.mediaId] } : null;
-    if (missing.length) toast(`Mídias que não vieram no pacote: ${missing.join(", ")}`, "warn");
-    if (json.settings?.capModel){ $("capModel").value = json.settings.capModel; syncGroq(); }
-    $("projName").value = json.name || "";
-    $("cutText").value = json.cutText || ""; refreshCuts();
-    pendingProject = json;
+    closeModal("openDlg"); closeModal("importDlg"); player.pause();
+    if (built){ try { await autosave(); } catch (e) {} }
+    const off = await restoreMedia(json, m => entries?.get(m.path) || null);
+    startProject(json);
     const srcBlob = json.source?.path && entries?.get(json.source.path);
     if (srcBlob){
-      setStatus($("s1Status"), "Abrindo o vídeo original do projeto…");
+      pendingProject = json; pendingOff = off;
       loadSource(new File([srcBlob], json.source.name, { type: json.source.type || "video/mp4", lastModified: json.source.lastModified || 0 }));
-    } else if (P.source && P.source.name === json.source?.name && P.source.file.size === json.source?.size){
-      const pj = pendingProject; pendingProject = null; applyProject(pj, P.source.file);
-    } else {
-      openImport();
-      setStatus($("s1Status"), `Projeto "${json.name}" aberto. Agora escolha o vídeo original: ${json.source?.name || ""} (${((json.source?.size || 0) / 1e6).toFixed(0)} MB).`, "warn");
-      $("drop").hidden = false; $("srcBox").hidden = true;
-    }
+    } else applyProject(json, sameSource(json) ? P.source.file : null, null, off);
   } catch (err){
     log("erro", "abrir projeto:", err);
     toast("Não deu para abrir: " + (err.message || err), "warn");
   }
 }
-function applyProject(json, srcFile){
-  if (json.source && (srcFile.name !== json.source.name || srcFile.size !== json.source.size))
-    toast(`Atenção: o vídeo escolhido (${srcFile.name}) não é o mesmo do projeto (${json.source.name}). Os tempos podem não bater.`, "warn");
-  putTranscripts(srcFile, json.transcripts);
+let pendingOff = 0;
+/* srcFile = null → o vídeo original fica offline (o usuário localiza depois) */
+function applyProject(json, srcFile, id, off = pendingOff){
+  pendingOff = 0; projId = id || uid();
+  if (srcFile){
+    if (json.source && (srcFile.name !== json.source.name || srcFile.size !== json.source.size))
+      toast(`Atenção: o vídeo escolhido (${srcFile.name}) não é o mesmo do projeto (${json.source.name}). Os tempos podem não bater.`, "warn");
+    putTranscripts(srcFile, json.transcripts);
+  } else {
+    if (P.source?.url) URL.revokeObjectURL(P.source.url);
+    const js = json.source || {};
+    P.source = { file: null, url: "", offline: true, name: js.name || "vídeo", size: js.size || 0, lastModified: js.lastModified || 0, type: js.type || "", duration: js.duration || 0, w: js.w || 1920, h: js.h || 1080 };
+    player.setSource(""); mainBufPromise = null; mainPeaks = null;
+    putTranscripts(srcKeyFile(), json.transcripts);
+    $("drop").hidden = false; $("srcBox").hidden = true; setStatus($("s1Status"), "");
+  }
   P.clips = json.clips || []; P.overlays = json.overlays || []; P.music = json.music || null;
   P.origVol = json.origVol ?? 1; P.origMute = !!json.origMute; P.capStyle = { ...CAP_DEFAULTS, ...(json.capStyle || {}) };
   normalize();
@@ -2147,8 +2292,59 @@ function applyProject(json, srcFile){
   hist = []; fut = []; commit(); refreshCuts();
   closeModal("importDlg"); setView(2);
   requestAnimationFrame(() => { fitZoom(); player.seek(0); renderInspector(); });
-  toast(`Projeto "${json.name}" aberto.`, "ok");
+  const n = off + (srcFile ? 0 : 1);
+  toast(n ? `Projeto "${json.name}" aberto com ${n} mídia${n > 1 ? "s" : ""} offline: localize os arquivos (itens vermelhos).` : `Projeto "${json.name}" aberto.`, n ? "warn" : "ok");
 }
+
+/* ---------- Assets › Mídias: banco de mídias salvo neste navegador ---------- */
+const fmtSize = n => n >= 1e6 ? (n / 1e6).toFixed(n > 1e8 ? 0 : 1) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB";
+let bankItems = [];
+async function renderBank(){
+  bankItems = await listBank();
+  const total = bankItems.reduce((a, x) => a + (x.size || 0), 0);
+  $("bankInfo").textContent = bankItems.length ? `${bankItems.length} mídia${bankItems.length > 1 ? "s" : ""} · ${fmtSize(total)} guardados neste navegador.` : "Nenhuma mídia no banco ainda.";
+  $("bankGrid").innerHTML = bankItems.map(x => `<div class="bk" data-bk="${esc(x.id)}">
+      <div class="th" style="${x.thumb ? `background-image:url(${esc(x.thumb)})` : ""}">${x.thumb ? "" : "♪"}</div>
+      <b title="${esc(x.name)}">${esc(x.name)}</b><span>${x.w ? `${x.w}×${x.h} · ` : ""}${x.duration ? fmtTime(x.duration) + " · " : ""}${fmtSize(x.size || 0)}</span>
+      <div class="row"><button class="seg" data-bkact="use">Use</button><button class="seg" data-bkact="del">Delete</button></div>
+    </div>`).join("");
+}
+async function bankAdd(files){
+  let n = 0;
+  for (const f of files){
+    if (!guessKind(f)){ toast(`"${f.name}" não é imagem, vídeo ou áudio.`, "warn"); continue; }
+    if (bankItems.some(x => x.name === f.name && x.size === f.size)){ toast(`"${f.name}" já está no banco.`); continue; }
+    $("bankInfo").textContent = `Guardando ${f.name}…`;
+    const m = await addMediaFile(f, false, { probe: true }); if (!m) continue;
+    const item = { id: uid(), name: f.name, type: f.type, size: f.size, lastModified: f.lastModified, kind: m.kind, w: m.w, h: m.h, duration: m.duration, thumb: smallThumb(m), blob: f, addedAt: Date.now() };
+    URL.revokeObjectURL(m.url);
+    try { await addBank(item); bankItems.push(item); n++; }
+    catch (err){ log("aviso", "banco de mídias:", err); toast(`"${f.name}" não coube no armazenamento do navegador.`, "warn"); }
+  }
+  await renderBank();
+  if (n) toast(`${n} mídia${n > 1 ? "s" : ""} no banco.`, "ok");
+}
+$("fileBank").addEventListener("change", e => { const fs = [...e.target.files]; e.target.value = ""; bankAdd(fs); });
+const bankDrop = $("bankDrop");
+bankDrop.addEventListener("dragover", e => { e.preventDefault(); bankDrop.classList.add("over"); });
+bankDrop.addEventListener("dragleave", () => bankDrop.classList.remove("over"));
+bankDrop.addEventListener("drop", e => { e.preventDefault(); bankDrop.classList.remove("over"); bankAdd([...e.dataTransfer.files]); });
+$("bankGrid").addEventListener("click", async e => {
+  const b = e.target.closest("[data-bkact]"); if (!b) return;
+  const x = bankItems.find(i => i.id === b.closest("[data-bk]").dataset.bk); if (!x) return;
+  if (b.dataset.bkact === "del"){ if (!confirm(`Apagar "${x.name}" do banco de mídias?`)) return; try { await deleteBank(x.id); } catch (err) {} renderBank(); return; }
+  b.disabled = true;
+  const m = await addMediaFile(new File([x.blob], x.name, { type: x.type || "", lastModified: x.lastModified || Date.now() }), x.kind === "audio");
+  b.disabled = false; if (!m) return;
+  if (built){ closeModal("dbDlg"); setView(2); placeMedia(m, player.T); }
+  else toast(`"${x.name}" está nas mídias do projeto (barra da esquerda).`, "ok");
+});
+function setAssetTab(t){
+  $("assetLet").hidden = t !== "let"; $("assetMed").hidden = t !== "med";
+  document.querySelectorAll("#assetTabs .tab").forEach(b => { if (b.dataset.atab === t) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  if (t === "med") renderBank();
+}
+$("assetTabs").addEventListener("click", e => { const b = e.target.closest("[data-atab]"); if (b) setAssetTab(b.dataset.atab); });
 
 /* ================= avisos rápidos ================= */
 let toastT = null;
@@ -2161,4 +2357,4 @@ function toast(msg, cls = ""){
 
 /* ================= início ================= */
 renderDock(); refreshCuts(); syncUndo(); setBuilt(false); setView(2);
-window.__gc = { openVariants, db, loadDB, openLetPick, openImport, openExport, setView, audio: () => mainBufPromise, runAutoCaptions, captionsFromLabels, addCaption, setSnap, setTool, P, media, player, build, addMediaFile, placeMedia, setMusic, addLettering, select, renderTimeline, goStep, exportMp4, loadSource };
+window.__gc = { openRecent, autosave, listRecent, listBank, bankAdd, openVariants, db, loadDB, openLetPick, openImport, openExport, setView, audio: () => mainBufPromise, runAutoCaptions, captionsFromLabels, addCaption, setSnap, setTool, P, media, player, build, addMediaFile, placeMedia, setMusic, addLettering, select, renderTimeline, goStep, exportMp4, loadSource };

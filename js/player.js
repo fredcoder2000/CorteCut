@@ -27,7 +27,7 @@ export class Player {
     v.clipId = null;
     return v;
   }
-  setSource(url){ for (const v of this.vids){ v.src = url; v.clipId = null; } this.dirty = true; }
+  setSource(url){ for (const v of this.vids){ if (url) v.src = url; else { v.removeAttribute("src"); v.load(); } v.clipId = null; } this.dirty = true; }
   setMusic(url){ if (url){ if (this.music.dataset.url !== url){ this.music.src = url; this.music.dataset.url = url; } } else { this.music.pause(); this.music.removeAttribute("src"); this.music.dataset.url = ""; } }
   onTime(fn){ this.listeners.add(fn); }
   emit(){ for (const fn of this.listeners) fn(this.T, this.playing); }
@@ -75,7 +75,7 @@ export class Player {
   ovVideo(o, mid = mediaIdOf(o)){
     const key = o.id + "|" + mid;
     let v = this.ovVideos.get(key);
-    const m = this.getMedia(mid); if (!m || m.kind !== "video") return null;
+    const m = this.getMedia(mid); if (!m || m.kind !== "video" || !m.url) return null;
     if (!v){ v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = m.url;
       v.addEventListener("seeked", () => { this.dirty = true; }); this.ovVideos.set(key, v); }
     return v;
