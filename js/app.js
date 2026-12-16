@@ -1881,6 +1881,25 @@ const range = (k, label, min, max, step, obj = "item", fmt = "") => `<div class=
 const numIn = (k, label, min, max, step, obj = "item") => `<div class="f"><label>${label}</label><input type="number" data-obj="${obj}" data-k="${k}" data-t="num" min="${min}" max="${max}" step="${step}"></div>`;
 const check = (k, label, obj = "item") => `<label class="check"><input type="checkbox" data-obj="${obj}" data-k="${k}" data-t="check"> ${label}</label>`;
 
+/* Toca a legenda selecionada para mostrar a animação e para sozinha.
+   Entrada: toca a legenda inteira e para logo antes do fim (no palavra por palavra, todas as palavras já apareceram).
+   tail = só os últimos segundos (para ver a saída); nesse caso para logo depois do fim. */
+let capPlayRaf = 0;
+function capPlay(tail = 0, pastEnd = false){
+  cancelAnimationFrame(capPlayRaf);
+  const c = selObj(); if (c?.kind !== "caption"){ player.invalidate(); return; }
+  const end = c.start + c.dur, stop = pastEnd ? Math.min(totalDuration(P) - 0.01, end + 0.12) : end - 0.06;
+  player.pause(); player.seek(tail ? Math.max(c.start, end - tail) : c.start + 0.001);
+  setTimeout(() => {
+    player.setRate(1); player.play();
+    const watch = () => {
+      if (!player.playing) return;                               // a pessoa pausou ou mexeu no cursor: não insiste
+      if (player.T >= stop){ player.pause(); if (!pastEnd) player.seek(stop); return; }
+      capPlayRaf = requestAnimationFrame(watch);
+    };
+    capPlayRaf = requestAnimationFrame(watch);
+  }, 40);
+}
 /* estilos prontos de legenda: trocam o visual de todas de uma vez */
 const CAP_PRESETS = {
   "Classic": { anim: "pop", font: "Montserrat", weight: 700, color: "#ffffff", box: true, boxColor: "#000000", boxAlpha: 0.62, boxMode: "line", outline: false, shadow: false },
@@ -2091,7 +2110,7 @@ function renderMulti(){
       ${mr("media.rs", `Size (${FORMATS[fmt].short})`, 0.04, 3, 0.01, "%")}${mr("media.opacity", "Opacity", 0, 1, 0.01, "%")}
       <div class="fields"><div class="f"><label>Fade in (s)</label><input type="number" data-m="media.fadeIn" data-t="num" min="0" max="10" step="0.05"></div><div class="f"><label>Fade out (s)</label><input type="number" data-m="media.fadeOut" data-t="num" min="0" max="10" step="0.05"></div></div></div>`;
   if (G.cap.length) h += `<div class="sec"><b>Captions (${G.cap.length})</b><p class="hint" style="margin:0">Caption style and animation are shared by all captions.</p>
-      <div class="row">${mb("cap.anim", "pop", "Pop")}${mb("cap.anim", "fade", "Fade up")}${mb("cap.anim", "words", "Word by word")}${mb("cap.anim", "none", "None")}</div>
+      <div class="row">${mb("cap.anim", "pop", "Pop")}${mb("cap.anim", "slide", "Slide up")}${mb("cap.anim", "zoom", "Zoom in")}${mb("cap.anim", "type", "Typewriter")}${mb("cap.anim", "typefade", "Soft type")}${mb("cap.anim", "words", "Word by word")}${mb("cap.anim", "none", "None")}</div>
       <div class="row">${mb("cap.style", "box", "Box")}${mb("cap.style", "outline", "Outline")}${mb("cap.style", "shadow", "Shadow")}</div>${mr("cap.size", `Size (${FORMATS[fmt].short}, px)`, 24, 130, 1)}</div>`;
   if (G.zoom.length) h += `<div class="sec"><b>Zoom (${G.zoom.length})</b>${mr("zoom.amount", "Zoom amount", 1, 1.5, 0.005, "zoom%")}
       <div class="row">${mb("zoom.follow", "face", "Face")}${mb("zoom.follow", "center", "Center")}</div><div class="row">${mb("zoom.ease", "smooth", "Smooth")}${mb("zoom.ease", "linear", "Linear")}</div></div>`;
@@ -2359,14 +2378,14 @@ function bindExtras(o){
   on("editFooter", () => openFooter(selObj()?.id));
   on("capFromLabels", captionsFromLabels);
   on("capAuto", runAutoCaptions);
-  insp.querySelectorAll("[data-capanim]").forEach(b => b.addEventListener("click", () => { P.capStyle.anim = b.dataset.capanim; commit(); fillInspector(); const c = selObj(); if (c?.kind === "caption") player.seek(c.start + 0.001); setTimeout(() => player.play(), 30); setTimeout(() => player.pause(), 1300); }));
+  insp.querySelectorAll("[data-capanim]").forEach(b => b.addEventListener("click", () => { P.capStyle.anim = b.dataset.capanim; commit(); fillInspector(); capPlay(); }));
   on("capNext", () => { const c = selObj(); addCaption(c.start + c.dur); });
   insp.querySelectorAll("[data-capstyle]").forEach(b => b.addEventListener("click", () => { P.capStyle.style = b.dataset.capstyle; commit(); renderInspector(); player.invalidate(); }));
-  const capReplay = () => { const c = selObj(); if (c?.kind === "caption"){ player.seek(c.start); player.play(); } else player.invalidate(); };
+  const capReplay = () => capPlay();
   insp.querySelectorAll("[data-capset]").forEach(b => b.addEventListener("click", () => { const [k, v] = b.dataset.capset.split(":"); P.capStyle[k] = k === "weight" ? +v : v; commit(); fillInspector();
     if (k === "weight"){ loadCapFont(); drawCapThumbs(); }
     if (k === "hiMode") capReplay();
-    else if (k === "outAnim"){ const c = selObj(); if (c?.kind === "caption" && v !== "none"){ player.seek(Math.max(c.start, c.start + c.dur - 0.7)); player.play(); } else player.invalidate(); }   // mostra a saída
+    else if (k === "outAnim"){ const c = selObj(); if (c?.kind === "caption" && v !== "none") capPlay(0.8, true); else player.invalidate(); }   // mostra a saída
     else player.invalidate(); }));
   insp.querySelectorAll("[data-cappreset]").forEach(b => {
     b.addEventListener("click", e => {
