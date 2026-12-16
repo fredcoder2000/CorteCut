@@ -15,7 +15,7 @@ import { transcribeRanges, groupWords, getTranscripts, putTranscripts, isGroq, g
 import { FORMAT, VERSION, buildZip, readZip, safeName } from "./project.js";
 import { exportPremiere } from "./premiere.js";
 import { listRecent, getRecent, saveRecent, deleteRecent, listBank, addBank, deleteBank, findInBank } from "./store.js";
-import { db, loadDB, addToDB, searchDB, entryName, isAdmin, connectAdmin, disconnectAdmin, renameInDB, removeFromDB, publishLocals, setWorkerUrl, cleanL } from "./letterdb.js";
+import { db, loadDB, addToDB, searchDB, entryName, isAdmin, connectAdmin, disconnectAdmin, renameInDB, editInDB, removeFromDB, publishLocals, setWorkerUrl, cleanL } from "./letterdb.js";
 
 /* ================= estado ================= */
 const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capStyle: { ...CAP_DEFAULTS } };
@@ -917,8 +917,8 @@ function dbModeText(){
   const n = db.items.filter(x => !x.local).length, loc = db.items.filter(x => x.local).length;
   const base = `${n} lettering${n === 1 ? "" : "s"} no banco${loc ? ` · ${loc} salvo${loc > 1 ? "s" : ""} só neste navegador` : ""}. `;
   if (IN_ARTIFACT) return base + "Neste artefato o banco do GitHub fica bloqueado: o que você salvar aqui fica só nesta visualização.";
-  if (isAdmin()) return base + "Você está como administrador: pode renomear e excluir.";
-  if (db.workerUrl) return base + "Qualquer pessoa pode adicionar (botão Salvar no banco, na aba Lettering). Só o administrador renomeia e exclui.";
+  if (isAdmin()) return base + "Você está como administrador: pode alterar (Edit) e excluir (Delete) cada lettering.";
+  if (db.workerUrl) return base + "Qualquer pessoa pode adicionar (botão Salvar no banco, na aba Lettering). Só o administrador altera e exclui.";
   return base + "O banco compartilhado ainda não aceita letterings de quem não tem a chave: o administrador precisa ligar o Worker (área do administrador, abaixo). Até lá, o que for salvo fica só neste navegador.";
 }
 function renderDB(){
@@ -926,7 +926,7 @@ function renderDB(){
   const res = searchDB($("dbSearch").value), adm = isAdmin();
   $("dbList").innerHTML = res.length ? res.map(e => `<div class="dbrow" data-id="${esc(e.id)}">
       <div><b>${esc(entryName(e))}${e.local ? '<span class="tag">só neste navegador</span>' : ""}</b><span>${esc(String(e.L?.desc || "").replace(/\n/g, " "))}${e.L?.crmNum ? " · CRM " + esc(e.L.crmUF || "") + " " + esc(e.L.crmNum) : ""}</span></div>
-      <div class="row">${built ? `<button class="seg" data-dbact="use">Use</button>` : ""}${adm && !e.local ? `<button class="seg" data-dbact="ren">Rename</button>` : ""}${adm || e.local ? `<button class="seg" data-dbact="del">Delete</button>` : ""}</div>
+      <div class="row">${built ? `<button class="seg" data-dbact="use">Use</button>` : ""}${adm && !e.local ? `<button class="seg" data-dbact="edit">Edit</button>` : ""}${adm || e.local ? `<button class="seg" data-dbact="del">Delete</button>` : ""}</div>
     </div>`).join("") : `<div class="none hint">${!db.loaded ? "Carregando…" : db.items.length ? "Nada encontrado." : "Nenhum lettering ainda. Crie na aba Lettering e clique em Salvar no banco."}</div>`;
   $("admOff").hidden = adm; $("admOn").hidden = !adm; $("admWorker").hidden = !adm;
   if (adm){ $("admWho").textContent = "Conectado" + (db.admin.login ? " como " + db.admin.login : "") + "."; $("admWorkerUrl").value = db.workerUrl || ""; $("admPublish").hidden = !db.items.some(x => x.local); }
@@ -944,6 +944,34 @@ $("dbList").addEventListener("click", async e => {
   const id = b.closest("[data-id]").dataset.id, en = db.items.find(x => x.id === id); if (!en) return;
   const act = b.dataset.dbact, msg = $("admMsg");
   if (act === "use"){ closeModal("dbDlg"); addLettering(player.T, undefined, { ...L_DEFAULTS, ...en.L, exitOn: en.L?.exitOn ?? true }); return; }
+  if (act === "edit"){                      // formulário de alteração (só administrador)
+    const row = b.closest(".dbrow"), L = en.L || {};
+    const rq = (Array.isArray(L.rqes) ? L.rqes : []).filter(r => r.num).map(r => (r.esp ? r.esp + " – " : "") + r.num).join("\n");
+    row.classList.add("editing");
+    row.innerHTML = `<div class="fields" style="grid-column:1/-1">
+        <div class="f full"><label>Nome</label><input data-e="title" type="text" value="${esc(String(L.title || entryName(en)).replace(/\n/g, " "))}"></div>
+        <div class="f full"><label>Descrição</label><textarea data-e="desc" rows="4">${esc(L.desc || "")}</textarea></div>
+        <div class="f"><label>CRM (número)</label><input data-e="crmNum" type="text" value="${esc(L.crmNum || "")}"></div>
+        <div class="f"><label>UF do CRM</label><select data-e="crmUF"><option value="">—</option>${UFS.map(u => `<option${u === L.crmUF ? " selected" : ""}>${u}</option>`).join("")}</select></div>
+        <div class="f full"><label>RQEs (um por linha: "Especialidade – número" ou só o número)</label><textarea data-e="rqes" rows="2">${esc(rq)}</textarea></div>
+        <div class="f"><label>Marca</label><select data-e="brand">${BRANDS.map(x => `<option value="${x.id}"${x.id === (L.brand || "tribemd") ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
+        <div class="f"><label>Posição do CRM</label><select data-e="crmPos"><option value="above"${L.crmPos !== "below" && L.crmPos !== "side" ? " selected" : ""}>Acima da descrição</option><option value="below"${L.crmPos === "below" ? " selected" : ""}>Abaixo da descrição</option><option value="side"${L.crmPos === "side" ? " selected" : ""}>Ao lado do nome</option></select></div>
+      </div>
+      <div class="row end" style="grid-column:1/-1"><button class="seg" data-dbact="cancel">Cancel</button><button class="primary" data-dbact="save">Save changes</button></div>`;
+    row.querySelector('[data-e="title"]').focus(); return;
+  }
+  if (act === "cancel"){ renderDB(); return; }
+  if (act === "save"){
+    const row = b.closest(".dbrow"), v = k => row.querySelector(`[data-e="${k}"]`).value, msg2 = $("admMsg");
+    const title = v("title").trim(); if (!title){ setStatus(msg2, "O nome não pode ficar vazio.", "warn"); return; }
+    const rqes = v("rqes").split("\n").map(l => l.trim()).filter(Boolean).map(l => { const m = /^(.*?)[\s–—:-]*([\d.]+)\s*$/.exec(l); return m ? { esp: m[1].replace(/\s*(rqe|nº|n\.)\s*$/i, "").trim(), num: m[2].replace(/\D/g, "") } : null; }).filter(r => r && r.num);
+    const brand = BRANDS.find(x => x.id === v("brand")) || BRANDS[0], crmNum = v("crmNum").trim();
+    const L = { ...en.L, title, desc: v("desc").replace(/[ \t]+$/gm, "").trim(), crmNum, crmUF: v("crmUF"), rqes: rqes.length ? rqes : [{ esp: "", num: "" }], crmShow: !!(crmNum || rqes.length), crmPos: v("crmPos"), brand: brand.id, ...brand.v };
+    b.disabled = true; setStatus(msg2, "Salvando…");
+    try { await editInDB(id, title, L); await loadDB(); setStatus(msg2, `"${title}" alterado.`, "ok"); }
+    catch (err){ setStatus(msg2, "Erro: " + (err.message || err), "err"); b.disabled = false; return; }
+    renderDB(); return;
+  }
   if (act === "ren"){
     const row = b.closest(".dbrow"), box = row.firstElementChild;
     box.innerHTML = `<input type="text" value="${esc(entryName(en))}" aria-label="Novo nome">`;

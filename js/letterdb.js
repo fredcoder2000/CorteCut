@@ -135,6 +135,11 @@ export async function updateInDB(id, L){
   if (!isAdmin()) throw new Error("só o administrador altera");
   await ghUpdate(list => { const e = list.find(x => x.id === id); if (!e) throw new Error("lettering não encontrado"); e.L = cleanL(L); }, `Banco de letterings: atualiza ${id}`);
 }
+/* altera nome e conteúdo de uma entrada (só o administrador) */
+export async function editInDB(id, nome, L){
+  if (!isAdmin()) throw new Error("só o administrador altera");
+  await ghUpdate(list => { const e = list.find(x => x.id === id); if (!e) throw new Error("lettering não encontrado"); e.nome = String(nome).slice(0, 120); e.L = cleanL(L); e.alteradoEm = new Date().toISOString(); }, `Banco de letterings: altera ${nome}`);
+}
 export async function removeFromDB(id){
   const loc = localItems(); if (loc.some(x => x.id === id)){ setLocalItems(loc.filter(x => x.id !== id)); db.items = db.items.filter(x => x.id !== id); return; }
   if (!isAdmin()) throw new Error("só o administrador exclui");

@@ -80,7 +80,7 @@ Os letterings ficam em `dados/letterings.json`, neste repositório, igual aos ou
 
 **Quem adiciona:** qualquer pessoa, sem conta no GitHub, pelo botão **Salvar no banco**. Para isso funcionar, o administrador liga uma vez o **Worker** (abaixo). Enquanto o Worker não estiver ligado, o que for salvo fica só no navegador de quem salvou, com a etiqueta "só neste navegador"; o administrador pode enviar esses para o banco depois.
 
-**Quem renomeia e exclui:** só o administrador. Abra o ícone do banco › **Área do administrador**, cole uma chave do GitHub e conecte. A chave é um fine-grained token (GitHub › Settings › Developer settings › Fine-grained tokens) com acesso só a `rafaelrriva/GeradorCortes` e **Contents: Read and write**. Cada mudança vira um commit em `dados/letterings.json`. A chave fica só no navegador do administrador.
+**Quem altera e exclui:** só o administrador. Conectado, cada lettering ganha **Edit** (nome, descrição, CRM, RQEs, marca e posição do CRM) e **Delete**. Abra o ícone do banco › **Área do administrador**, cole uma chave do GitHub e conecte. A chave é um fine-grained token (GitHub › Settings › Developer settings › Fine-grained tokens) com acesso só a `rafaelrriva/GeradorCortes` e **Contents: Read and write**. Cada mudança vira um commit em `dados/letterings.json`. A chave fica só no navegador do administrador.
 
 ### Ligar o Worker (uma vez, grátis)
 
