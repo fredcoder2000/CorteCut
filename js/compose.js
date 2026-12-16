@@ -43,7 +43,15 @@ export const MIN_CLIP = 0.2;          // menor duração de um corte (s)
 /* ---------- linha do tempo ---------- */
 // início de cada corte na timeline (os cortes ficam colados, um depois do outro)
 export function clipStarts(p){ const s = []; let t = 0; for (const c of p.clips){ s.push(t); t += c.out - c.in; } return s; }
-export function totalDuration(p){ return p.clips.reduce((a, c) => a + (c.out - c.in), 0); }
+/* fim dos cortes do vídeo principal */
+export function clipsDuration(p){ return p.clips.reduce((a, c) => a + (c.out - c.in), 0); }
+/* fim do projeto: os cortes ou, se passar deles, o fim da última mídia sobreposta (uma vinheta depois do vídeo, por exemplo).
+   Depois do último corte o fundo é preto e só as camadas de cima aparecem. */
+export function totalDuration(p){
+  let end = clipsDuration(p); if (!end) return 0;
+  for (const o of p.overlays || []) if (o.kind === "image" || o.kind === "video") end = Math.max(end, o.start + o.dur);
+  return end;
+}
 export function clipAt(p, T){
   let t = 0;
   for (let i = 0; i < p.clips.length; i++){
@@ -198,7 +206,7 @@ export function drawFrame(ctx, p, T, src, scale = 1, fid){
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.globalAlpha = 1;
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-  const at = clipAt(p, T);
+  const at = T < clipsDuration(p) || !p.overlays?.length ? clipAt(p, T) : null;   // passou do último corte: fundo preto
   if (at){
     const el = src.main(at.clip);
     if (el){

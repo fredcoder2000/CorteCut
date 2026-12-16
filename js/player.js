@@ -3,7 +3,7 @@
    no início do próximo corte) para as emendas ficarem sem engasgo. Letterings, mídias e trilha são
    desenhados/sincronizados por cima a cada quadro. */
 
-import { W, H, drawFrame, drawSafeZones, clipAt, totalDuration, isActive, useFormat, mediaIdOf, FORMAT_IDS } from "./compose.js";
+import { W, H, drawFrame, drawSafeZones, clipAt, totalDuration, clipsDuration, isActive, useFormat, mediaIdOf, FORMAT_IDS } from "./compose.js";
 import { musicGain, musicSegs } from "./audio.js";
 
 export class Player {
@@ -87,6 +87,7 @@ export class Player {
   /* Tocando: garante que o <video> atual está no corte certo e prepara o próximo. */
   syncMain(force){
     const p = this.getProject(), at = clipAt(p, this.T); if (!at) return;
+    if (this.T >= clipsDuration(p) - 1e-4){ for (const x of this.vids) if (!x.paused) x.pause(); return; }   // depois do último corte só as camadas de cima tocam
     let v = this.vids[this.cur];
     if (v.clipId !== at.clip.id){
       const other = this.vids[1 - this.cur];
@@ -151,7 +152,7 @@ export class Player {
       this.dirty = true; this.emit();
     } else if (this.playing){
       const d = this.duration;
-      const at = clipAt(p, this.T), v = this.vids[this.cur];
+      const past = this.T >= clipsDuration(p) - 1e-4, at = past ? null : clipAt(p, this.T), v = this.vids[this.cur];
       // relógio: segue o vídeo quando ele está tocando normalmente (áudio e imagem juntos); senão, o relógio do sistema
       if (at && v.clipId === at.clip.id && !v.paused && !v.seeking && v.readyState >= 3){
         const tv = at.start + (v.currentTime - at.clip.in);

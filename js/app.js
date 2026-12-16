@@ -3,7 +3,7 @@
    (cortes, sobreposições, trilha); o preview toca essas instruções e a exportação as renderiza. */
 
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
-import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, ZOOM_DEFAULTS, zoomAt, mediaIdOf, fitOf } from "./compose.js";
+import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, ZOOM_DEFAULTS, zoomAt, mediaIdOf, fitOf } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
 import { decodeFile, computePeaks, drawPeaks, musicSegs } from "./audio.js";
 import { openMainAudio, fillPeaks } from "./mainaudio.js";
@@ -261,8 +261,8 @@ async function build(){
     $("build").disabled = false;
   }
   // sobreposições e trilha que passarem do novo fim são encurtadas
-  const total = totalDuration(P);
-  P.overlays = P.overlays.filter(o => o.start < total - MIN_CLIP);
+  const total = clipsDuration(P);
+  P.overlays = P.overlays.filter(o => o.start < total - MIN_CLIP || ((o.kind === "image" || o.kind === "video") && o.start <= total));
   normalize();
   const nSpk = placeSpeakers(clipSpk);
   for (const m of P.overlays) if (m.kind === "image" || m.kind === "video") liftLetterings(m);
@@ -721,7 +721,7 @@ function placeMedia(m, T, track){
   const total = totalDuration(P);
   T = clamp(T, 0, Math.max(0, total - MIN_CLIP));
   if (m.kind === "audio"){ const at = dropATrack; dropATrack = null; addAudio(m, T, at); return; }
-  const dur = m.kind === "video" ? Math.max(MIN_CLIP, Math.min(m.duration, Math.max(1, total - T))) : Math.min(4, Math.max(1, total - T));
+  const dur = m.kind === "video" ? Math.max(MIN_CLIP, m.duration || 1) : Math.min(4, Math.max(1, total - T));   // vídeo entra inteiro, mesmo passando do fim
   const o = { id: uid(), kind: m.kind, mediaId: m.id, start: r3(T), dur: r3(dur), in: 0,
     track: track ?? freeTrack(T, dur), fit: m.kind === "video" ? "cover" : "free", rel: { rx: 0.5, ry: 0.5, rs: 0.8 },
     opacity: 1, fadeIn: 0.25, fadeOut: 0.25 };
@@ -1595,9 +1595,10 @@ function normalize(){
   for (const c of P.clips){ for (const fid of FORMAT_IDS) frameOf(c, fid); delete c.frame; }
   for (const o of P.overlays) if (o.kind !== "caption") relOf(o);
   for (const c of P.clips){ c.in = clamp(c.in, 0, Math.max(0, sd - MIN_CLIP)); c.out = clamp(c.out, c.in + MIN_CLIP, sd); }
-  const total = totalDuration(P);
+  const total = totalDuration(P), cend = clipsDuration(P);
   for (const o of P.overlays){
-    o.start = clamp(o.start, 0, Math.max(0, total - MIN_CLIP));
+    // imagem ou vídeo pode começar até no fim do último corte e passar dele (o projeto estica); o resto fica dentro do projeto
+    o.start = o.kind === "image" || o.kind === "video" ? clamp(o.start, 0, cend) : clamp(o.start, 0, Math.max(0, total - MIN_CLIP));
     o.dur = Math.max(MIN_CLIP, o.dur);
     if (o.kind === "video"){ const m = media.get(o.mediaId); if (m){ o.in = clamp(o.in || 0, 0, Math.max(0, m.duration - MIN_CLIP)); o.dur = Math.min(o.dur, m.duration - o.in); } }
     if (o.kind === "caption"){ o.fadeIn = o.fadeOut = 0; continue; }
@@ -2584,8 +2585,8 @@ async function useSiteMedia(t, btn){
     const by = {}; for (const f in t.arquivos) by[f] = await siteMedia(t.arquivos[f]);
     // o arquivo mais longo é a base (define a duração); os outros formatos seguram o último quadro se forem mais curtos
     const fb = Object.keys(by).filter(f => by[f]).sort((a, b) => (by[b].duration || 0) - (by[a].duration || 0))[0], base = by[fb]; if (!base) throw new Error("arquivo indisponível");
-    const sq = by.square || by[t.quadrado] || base, total = totalDuration(P);
-    const dur = r3(Math.min(base.duration || 3, total)), start = r3(clamp(player.T, 0, Math.max(0, total - dur)));
+    const sq = by.square || by[t.quadrado] || base;
+    const dur = r3(base.duration || 3), start = r3(clamp(player.T, 0, clipsDuration(P)));   // inteira no cursor, mesmo passando do fim do vídeo
     const top = Math.max(-1, ...P.overlays.filter(x => x.kind !== "caption" && x.start < start + dur && start < x.start + x.dur).map(x => x.track));
     const o = { id: uid(), kind: "video", mediaId: base.id, mediaBy: Object.fromEntries([...Object.keys(by).map(f => [f, by[f].id]), ["square", sq.id]].filter(([f, id]) => id !== base.id)),
       start, dur, in: 0, track: top + 1, fit: "cover", fitBy: { reels: "cover", square: "cover", wide: "cover" }, rel: { rx: 0.5, ry: 0.5, rs: 1 }, opacity: 1, fadeIn: 0, fadeOut: 0 };
