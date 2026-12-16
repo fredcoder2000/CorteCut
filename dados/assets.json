@@ -2,11 +2,56 @@
  "transicoes": [
   {
    "id": "stinger",
-   "nome": "Stinger TribeMD",
+   "nome": "Stinger roxo (TribeMD)",
    "capa": 0.6,
    "arquivos": {
     "reels": "assets/transicoes/stinger-reels.webm",
     "wide": "assets/transicoes/stinger-wide.webm"
+   },
+   "quadrado": "wide",
+   "cor": "#5213b9"
+  },
+  {
+   "id": "stinger-hemomeeting",
+   "nome": "Stinger vermelho (Hemomeeting)",
+   "cor": "#dc2828",
+   "capa": 0.6,
+   "arquivos": {
+    "reels": "assets/transicoes/stinger-hemomeeting-reels.webm",
+    "wide": "assets/transicoes/stinger-hemomeeting-wide.webm"
+   },
+   "quadrado": "wide"
+  },
+  {
+   "id": "stinger-obr",
+   "nome": "Stinger azul (Oncologia Brasil)",
+   "cor": "#144c6f",
+   "capa": 0.6,
+   "arquivos": {
+    "reels": "assets/transicoes/stinger-obr-reels.webm",
+    "wide": "assets/transicoes/stinger-obr-wide.webm"
+   },
+   "quadrado": "wide"
+  },
+  {
+   "id": "stinger-bipp",
+   "nome": "Stinger amarelo (Bipp)",
+   "cor": "#fbb500",
+   "capa": 0.6,
+   "arquivos": {
+    "reels": "assets/transicoes/stinger-bipp-reels.webm",
+    "wide": "assets/transicoes/stinger-bipp-wide.webm"
+   },
+   "quadrado": "wide"
+  },
+  {
+   "id": "stinger-cortecut",
+   "nome": "Stinger verde",
+   "cor": "#0ae448",
+   "capa": 0.6,
+   "arquivos": {
+    "reels": "assets/transicoes/stinger-cortecut-reels.webm",
+    "wide": "assets/transicoes/stinger-cortecut-wide.webm"
    },
    "quadrado": "wide"
   }
