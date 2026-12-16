@@ -175,11 +175,26 @@ export class Player {
       media: o => o.kind === "video" ? this.ovVideo(o) : this.getMedia(mediaIdOf(o))?.el,
     };
   }
+  /* Quadro do vídeo principal. Enquanto o <video> procura o ponto novo (arrastando o cursor pela timeline) ele fica
+     sem imagem por um instante: em vez de preto, mostra o último quadro bom até o novo chegar. */
+  mainFrame(){
+    const v = this.vids[this.cur];
+    if (v.readyState >= 2 && v.videoWidth){
+      if (!this.playing){                                      // tocando não falta quadro; guardar só quando parado
+        const h = this.hold || (this.hold = document.createElement("canvas")), k = Math.min(1, 960 / v.videoWidth);
+        const w = Math.round(v.videoWidth * k), hh = Math.round(v.videoHeight * k);
+        if (h.width !== w || h.height !== hh){ h.width = w; h.height = hh; }
+        try { h.getContext("2d").drawImage(v, 0, 0, w, hh); h.videoWidth = v.videoWidth; h.videoHeight = v.videoHeight; h.srcKey = v.currentSrc; } catch (e) { this.hold = null; }
+      }
+      return v;
+    }
+    return this.hold && this.hold.srcKey === v.currentSrc ? this.hold : null;
+  }
   render(){
     useFormat(this.fmt);
     const p = this.getProject(), sc = this.canvas.width / W;
     const src = {
-      main: () => { const v = this.vids[this.cur]; return v.readyState >= 2 ? v : null; },
+      main: () => this.mainFrame(),
       media: o => o.kind === "video" ? this.ovVideo(o) : this.getMedia(mediaIdOf(o))?.el,
     };
     if (!p.clips.length){ this.ctx.setTransform(1,0,0,1,0,0); this.ctx.fillStyle = "#000"; this.ctx.fillRect(0,0,this.canvas.width,this.canvas.height); return; }
