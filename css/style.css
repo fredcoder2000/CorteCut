@@ -55,13 +55,17 @@ input.projname:hover{border-color:var(--line2)} input.projname:focus{border-colo
 .shine.holding{box-shadow:0 0 0 2px #fffce1,0 0 calc(20px + var(--p) * 60px) rgba(10,228,72,calc(.35 + var(--p) * .5)),0 0 calc(var(--p) * 120px) rgba(0,186,226,.45)}
 .shine.holding::after{animation-duration:.6s}
 /* enquanto segura: cresce (scale) e dá uma tremidinha que aumenta com o progresso */
-.shine{transform:scale(calc(1 + var(--p) * .14))}
-.shine.holding{animation:exshake .09s linear infinite}
-@keyframes exshake{0%{translate:0 0;rotate:0deg}25%{translate:calc(var(--p) * 2.5px) calc(var(--p) * -1.5px);rotate:calc(var(--p) * 1.6deg)}50%{translate:calc(var(--p) * -2.5px) calc(var(--p) * 1px);rotate:calc(var(--p) * -1.6deg)}75%{translate:calc(var(--p) * 1.5px) calc(var(--p) * 1.5px);rotate:calc(var(--p) * .8deg)}100%{translate:0 0;rotate:0deg}}
+.shine{scale:calc(1 + var(--p) * .16)}   /* "scale" separado: o :hover dos botões usa transform e anulava o crescimento */
+.shine:hover{transform:none}
+.shine.holding{animation:exshake .08s linear infinite}
+@keyframes exshake{0%{translate:0 0;rotate:0deg}25%{translate:calc(1px + var(--p) * 3px) calc(var(--p) * -2px);rotate:calc(.6deg + var(--p) * 2.4deg)}50%{translate:calc(-1px - var(--p) * 3px) calc(var(--p) * 1.5px);rotate:calc(-.6deg - var(--p) * 2.4deg)}75%{translate:calc(var(--p) * 2px) calc(var(--p) * 2px);rotate:calc(var(--p) * 1.2deg)}100%{translate:0 0;rotate:0deg}}
+/* soltou cedo: uma sacudida curta de "não foi" */
+.shine.back{animation:exnope .28s var(--ease)}
+@keyframes exnope{0%,100%{translate:0 0}25%{translate:-5px 0}50%{translate:5px 0}75%{translate:-3px 0}}
 @media (prefers-reduced-motion:reduce){.shine.holding{animation:none}}
 .shine.back .fill{transition:width .25s var(--ease)}
 .shine.done{animation:exdone .45s var(--ease)}
-@keyframes exdone{0%{transform:scale(1.2);box-shadow:0 0 0 2px #fffce1,0 0 90px rgba(10,228,72,.9)}100%{transform:scale(1)}}
+@keyframes exdone{0%{scale:1.22;box-shadow:0 0 0 2px #fffce1,0 0 90px rgba(10,228,72,.9)}100%{scale:1}}
 .holdhint{position:absolute;right:0;top:calc(100% + 8px);white-space:nowrap;background:var(--fg);color:#0e100f;font-size:12px;font-weight:700;padding:5px 11px;border-radius:999px;opacity:0;transform:translateY(-4px);pointer-events:none;transition:opacity .2s,transform .2s}
 .holdhint.show{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){.shine,.shine .fill{transition:none}.shine.done{animation:none}}

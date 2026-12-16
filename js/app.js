@@ -2217,8 +2217,14 @@ function holdEnd(){
   if (!hold) return;
   const h = hold; hold = null; cancelAnimationFrame(h.raf); h.tone.stop(false);
   exBtn.classList.remove("holding"); exBtn.classList.add("back"); exBtn.style.setProperty("--p", 0);
-  $("holdHint").classList.add("show"); clearTimeout(hintT); hintT = setTimeout(() => $("holdHint").classList.remove("show"), 1600);
+  $("holdHint").textContent = "Segure para exportar"; $("holdHint").classList.add("show"); clearTimeout(hintT); hintT = setTimeout(() => $("holdHint").classList.remove("show"), 1600);
 }
+/* botão desligado (sem vídeo na timeline): explica por quê em vez de ficar mudo */
+exBtn.parentElement.addEventListener("pointerdown", () => {
+  if (!exBtn.disabled) return;
+  const h = $("holdHint"); h.textContent = "Importe um vídeo primeiro"; h.classList.add("show");
+  clearTimeout(hintT); hintT = setTimeout(() => { h.classList.remove("show"); h.textContent = "Segure para exportar"; }, 1800);
+});
 exBtn.addEventListener("pointerdown", e => { if (e.button === 0){ exBtn.setPointerCapture?.(e.pointerId); holdStart(e); } });
 exBtn.addEventListener("pointerup", holdEnd);
 exBtn.addEventListener("pointercancel", holdEnd);
