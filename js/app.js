@@ -37,7 +37,7 @@ function relEdit(o){
   return o.custom[fmt];
 }
 const IN_ARTIFACT = !!(window.claude && typeof window.claude.use === "function");
-const PAGES_URL = "https://rafaelrriva.github.io/GeradorCortes/";
+const PAGES_URL = "https://rafaelrriva.github.io/CorteCut/";
 let tool = "select";              // "select" | "razor" (V / C, como no Premiere)
 let snapOn = true; try { snapOn = localStorage.getItem("gerador-cortes-snap") !== "0"; } catch (e) {}
 

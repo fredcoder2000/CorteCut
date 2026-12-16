@@ -1,6 +1,6 @@
 /* Banco de letterings compartilhado.
 
-   Onde fica: o arquivo dados/letterings.json deste repositório (rafaelrriva/GeradorCortes), igual aos
+   Onde fica: o arquivo dados/letterings.json deste repositório (rafaelrriva/CorteCut), igual aos
    outros geradores (rodapé, notícia). Todo mundo lê; cada lettering é { id, nome, L, criadoEm }.
 
    Quem grava:
@@ -11,7 +11,7 @@
    - ADMINISTRADOR: com uma chave do GitHub (fine-grained token, Contents: Read and write só neste
      repositório), direto pela API do GitHub. Só ele renomeia e exclui. A chave fica só no navegador. */
 
-export const REPO = "rafaelrriva/GeradorCortes", BRANCH = "main";
+export const REPO = "rafaelrriva/CorteCut", BRANCH = "main";
 const DB_PATH = "dados/letterings.json", CFG_PATH = "dados/config.json";
 const RAW = `https://raw.githubusercontent.com/${REPO}/${BRANCH}/`;
 const ADMIN_KEY = "gerador-cortes-admin", LOCAL_KEY = "gerador-cortes-letterings-locais";

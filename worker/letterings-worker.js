@@ -10,8 +10,8 @@
      POST /letterings  → body { nome, L }        (adiciona; devolve { lettering })
 
    Variáveis (Settings → Variables and Secrets do Worker):
-     GITHUB_TOKEN  (Secret)  fine-grained token com Contents: Read and write SÓ em rafaelrriva/GeradorCortes
-     REPO          (Text, opcional)  padrão "rafaelrriva/GeradorCortes"
+     GITHUB_TOKEN  (Secret)  fine-grained token com Contents: Read and write SÓ em rafaelrriva/CorteCut
+     REPO          (Text, opcional)  padrão "rafaelrriva/CorteCut"
      ALLOWED_ORIGINS (Text, opcional) padrão "https://rafaelrriva.github.io"  (separe vários por vírgula) */
 
 const PATH = "dados/letterings.json", BRANCH = "main";
@@ -46,7 +46,7 @@ export default {
     if (url.pathname.replace(/\/$/, "") !== "/letterings") return json({ error: "rota desconhecida" }, 404);
     if (!env.GITHUB_TOKEN) return json({ error: "o Worker está sem a chave do GitHub (GITHUB_TOKEN)" }, 500);
 
-    const repo = env.REPO || "rafaelrriva/GeradorCortes";
+    const repo = env.REPO || "rafaelrriva/CorteCut";
     const gh = (path, opts = {}) => fetch(`https://api.github.com/repos/${repo}${path}`, { ...opts, headers: { Authorization: "Bearer " + env.GITHUB_TOKEN, Accept: "application/vnd.github+json", "User-Agent": "gerador-cortes-worker", "X-GitHub-Api-Version": "2022-11-28", ...(opts.body ? { "Content-Type": "application/json" } : {}) } });
     const read = async () => {
       const r = await gh(`/contents/${PATH}?ref=${BRANCH}`);
