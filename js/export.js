@@ -91,7 +91,7 @@ export async function exportMp4(p, media, opts){
   // ---- vídeo ----
   onProgress(0, "Preparando os vídeos…");
   useFormat(fid); await loadAllFonts(p);
-  const main = await makeVideo(p.source.url);
+  const main = await makeVideo(opts.sourceUrl || p.source.url);   // sourceUrl: exportar a partir do original quando a edição usa o vídeo convertido
   const ovVideos = new Map();
   for (const o of p.overlays){
     if (o.kind !== "video") continue;

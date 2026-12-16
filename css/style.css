@@ -451,3 +451,15 @@ button.x{width:36px;height:36px;padding:0;font-size:20px;background:transparent;
 .item.caud .h{display:none}
 .item.caud .mute{color:#0e100f;background:rgba(14,16,15,.28)}
 .trow.vaud{background:rgba(122,107,255,.03)}
+
+/* conversor de vídeo grande */
+.convwarn{padding:10px 12px;border:1px solid rgba(255,196,0,.35);border-radius:12px;background:rgba(255,196,0,.06)}
+
+/* painel de legendas: seções que abrem e fecham */
+details.capsec{display:flex;flex-direction:column;gap:9px}
+details.capsec>summary{cursor:pointer;font-size:13px;font-weight:800;list-style:none;display:flex;align-items:center;gap:8px;padding:2px 0}
+details.capsec>summary::-webkit-details-marker{display:none}
+details.capsec>summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s;flex:none}
+details.capsec[open]>summary::before{transform:rotate(45deg)}
+details.capsec[open]>summary{margin-bottom:9px}
+details.capsec>*+*{margin-top:9px}

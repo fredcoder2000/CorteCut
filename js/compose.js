@@ -95,8 +95,8 @@ export function letteringFor(ov){
   return e;
 }
 export async function loadAllFonts(p){
-  const cs = p.capStyle || CAP_DEFAULTS;
-  try { await document.fonts.load(captionFont(cs), "Legenda ÁÇÕ"); } catch (e) {}
+  const cs = capMigrate(p.capStyle);
+  try { await ensureCapFont(cs.font); await document.fonts.load(captionFont(cs), "Legenda ÁÇÕ"); } catch (e) {}
   await Promise.all(p.overlays.filter(o => o.kind === "lettering").map(o => letteringFor(o).eng.requestFonts()));
   for (const o of p.overlays) if (o.kind === "lettering"){ const e = letteringFor(o); e.L = e.eng.layout(W, H); }
   // a fonte pode ter carregado depois do layout dos outros formatos: força refazer
@@ -252,17 +252,46 @@ export const CAP_Y = { reels: 0.7, square: 0.8, wide: 0.83 };
 export function capY(cs, fid = FMT){ return cs.yBy?.[fid] ?? (fid === "reels" && cs.y != null ? cs.y : CAP_Y[fid]); }
 /* tamanho e largura da legenda são de cada formato (não sincronizam): no wide a linha é mais larga e a letra menor */
 export const CAP_SIZE = { reels: 62, square: 56, wide: 50 }, CAP_MAXW = { reels: 0.84, square: 0.84, wide: 1.3 };
+/* estilo antigo (um só entre caixa, contorno e sombra) → três chaves independentes; completa o que faltar com o padrão */
+export function capMigrate(cs){
+  const r = { ...CAP_DEFAULTS, ...cs };
+  if (cs?.box == null && cs?.outline == null && cs?.shadow == null){
+    r.box = r.style === "box"; r.outline = r.style === "outline"; r.shadow = r.style === "shadow";
+    if (r.outline && cs?.outColor == null) r.outColor = r.boxColor;
+  }
+  r.box = !!r.box; r.outline = !!r.outline; r.shadow = !!r.shadow;
+  return r;
+}
 export function capOf(cs, fid = FMT){
   const by = cs?.by?.[fid] || {};
-  return { ...CAP_DEFAULTS, ...cs,
+  return { ...capMigrate(cs),
     size: by.size ?? (fid === "reels" && cs?.size != null ? cs.size : CAP_SIZE[fid]),
     maxW: by.maxW ?? (fid === "reels" && cs?.maxW != null ? cs.maxW : CAP_MAXW[fid]) };
 }
-export const CAP_DEFAULTS = { size: 62, weight: 700, color: "#ffffff", style: "box", boxColor: "#000000", boxAlpha: 0.62, y: 0.7, maxW: 0.84, upper: false, font: "Montserrat", anim: "pop", hi: "#ffe066" };
+export const CAP_DEFAULTS = { size: 62, weight: 700, color: "#ffffff", style: "box", boxColor: "#000000", boxAlpha: 0.62, y: 0.7, maxW: 0.84, upper: false, font: "Montserrat", anim: "pop", hi: "#ffe066",
+  italic: false, spacing: 0, lineH: 1.28,                                  // fonte: itálico, espaço entre letras (em × tamanho), altura da linha
+  boxRadius: 0.18, boxPad: 0.32, boxMode: "line",                          // fundo: raio e respiro (× tamanho); uma caixa por linha ou um bloco só
+  outColor: "#000000", outW: 0.16,                                         // contorno: cor e espessura (× tamanho)
+  shColor: "#000000", shAlpha: 0.65, shBlur: 0.25, shY: 0.04,              // sombra: cor, opacidade, desfoque e deslocamento (× tamanho)
+  speed: 1, out: false,                                                    // animação: velocidade e fade no fim
+  hiMode: "color", hiText: "#0e100f", reveal: true };                      // palavra por palavra: destaque por cor, caixa ou tamanho; revelar aos poucos ou mostrar tudo
+/* fontes de legenda: Montserrat e Inter Tight já vêm com a página; as outras são baixadas do Google Fonts quando escolhidas */
+export const CAP_FONTS = { "Montserrat": null, "Inter Tight": null,
+  "Poppins": "Poppins:ital,wght@0,500;0,600;0,700;0,800;0,900;1,500;1,600;1,700;1,800;1,900", "Roboto": "Roboto:ital,wght@0,500;0,700;0,900;1,500;1,700;1,900",
+  "Nunito": "Nunito:ital,wght@0,600..900;1,600..900", "DM Sans": "DM+Sans:ital,wght@0,500;0,700;0,900;1,500;1,700;1,900",
+  "Oswald": "Oswald:wght@500;600;700", "Barlow Condensed": "Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,500;1,600;1,700;1,800",
+  "Bebas Neue": "Bebas+Neue", "Anton": "Anton", "Archivo Black": "Archivo+Black", "Playfair Display": "Playfair+Display:ital,wght@0,600..900;1,600..900" };
+const fontLinks = new Map();
+export function ensureCapFont(name){
+  const spec = CAP_FONTS[name]; if (!spec) return Promise.resolve();
+  if (!fontLinks.has(name)) fontLinks.set(name, new Promise(res => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = `https://fonts.googleapis.com/css2?family=${spec}&display=swap`; l.onload = l.onerror = () => res(); document.head.appendChild(l); setTimeout(res, 6000); }));
+  return fontLinks.get(name);
+}
 const capCtx = document.createElement("canvas").getContext("2d");
-export function captionFont(cs){ return `${cs.weight} ${cs.size}px "${cs.font}", "Montserrat", sans-serif`; }
+export function captionFont(cs){ return `${cs.italic ? "italic " : ""}${cs.weight} ${cs.size}px "${cs.font}", "Montserrat", sans-serif`; }
+const setSpacing = (c, cs) => { if ("letterSpacing" in c) c.letterSpacing = ((cs.spacing || 0) * cs.size).toFixed(2) + "px"; };
 function capLines(o, cs){
-  capCtx.font = captionFont(cs);
+  capCtx.font = captionFont(cs); setSpacing(capCtx, cs);
   const text = cs.upper ? String(o.text || "").toLocaleUpperCase("pt-BR") : String(o.text || "");
   const maxW = cs.maxW * SHORT(), out = [];
   for (const para of text.split("\n")){
@@ -282,9 +311,9 @@ export function captionAvoid(p, T){
 /* Caixa ocupada pela legenda (para clicar/arrastar no preview). */
 export function captionBox(o, cs = CAP_DEFAULTS, avoid = []){
   cs = capOf(cs);
-  const lines = capLines(o, cs); capCtx.font = captionFont(cs);
-  const lh = cs.size * 1.28, h = lines.length * lh, w = Math.max(40, ...lines.map(l => capCtx.measureText(l).width));
-  const pad = cs.size * 0.32;
+  const lines = capLines(o, cs); capCtx.font = captionFont(cs); setSpacing(capCtx, cs);
+  const lh = cs.size * (cs.lineH || 1.28), h = lines.length * lh, w = Math.max(40, ...lines.map(l => capCtx.measureText(l).width));
+  const pad = cs.size * (cs.boxPad ?? 0.32);
   let cy = capY(cs) * H;
   for (const a of avoid){
     const top = cy - h / 2 - pad, bot = cy + h / 2 + pad;
@@ -305,48 +334,67 @@ function wordTimes(o, n){
 function drawCaption(ctx, o, cs, T, avoid = []){
   const b = captionBox(o, cs, avoid); if (!b.lines.length) return;
   cs = capOf(cs);
-  const t = T - o.start, anim = cs.anim || "pop";
+  const sp = cs.speed > 0 ? cs.speed : 1, t = T - o.start, ta = t * sp, anim = cs.anim || "pop";
   let alpha = 1, dy = 0, sc = 1;
-  if (anim === "pop"){ const p = clamp01(t / 0.24); sc = 0.72 + 0.28 * backOut(p); alpha = clamp01(t / 0.08); }
-  else if (anim === "fade"){ const p = 1 - (1 - clamp01(t / 0.32)) ** 3; alpha = p; dy = (1 - p) * cs.size * 0.5; }
+  if (anim === "pop"){ const p = clamp01(ta / 0.24); sc = 0.72 + 0.28 * backOut(p); alpha = clamp01(ta / 0.08); }
+  else if (anim === "fade"){ const p = 1 - (1 - clamp01(ta / 0.32)) ** 3; alpha = p; dy = (1 - p) * cs.size * 0.5; }
+  else if (anim === "slide"){ const p = 1 - (1 - clamp01(ta / 0.34)) ** 4; alpha = clamp01(ta / 0.14); dy = (1 - p) * cs.size * 2.2; }
+  else if (anim === "zoom"){ const p = 1 - (1 - clamp01(ta / 0.22)) ** 3; sc = 1.35 - 0.35 * p; alpha = p; }
+  if (cs.out) alpha *= clamp01((o.dur - t) / 0.18);
+  if (alpha <= 0.001) return;
   const cx = W / 2, cyc = b.y + b.h / 2;
   ctx.save();
   ctx.translate(cx, cyc + dy); ctx.scale(sc, sc); ctx.translate(-cx, -cyc);
-  ctx.font = captionFont(cs); ctx.textBaseline = "middle"; ctx.lineJoin = "round";
-  const pad = cs.size * 0.32, top = cyc - b.lines.length * b.lh / 2;
-  const words = anim === "words" ? b.lines.flatMap(l => l.split(" ")) : null;
-  const wt = words ? wordTimes(o, words.length) : null;
+  ctx.font = captionFont(cs); setSpacing(ctx, cs); ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.textAlign = "left";
+  const pad = cs.size * cs.boxPad, top = cyc - b.lines.length * b.lh / 2, rad = cs.size * cs.boxRadius;
+  const rr = (x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, Math.min(r, h / 2, w / 2)) : ctx.rect(x, y, w, h); ctx.fill(); };
+  const shadowOn = () => { if (cs.shadow){ ctx.shadowColor = hexA(cs.shColor, cs.shAlpha); ctx.shadowBlur = cs.size * cs.shBlur; ctx.shadowOffsetY = cs.size * cs.shY; } };
+  const shadowOff = () => { ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; };
+  /* um pedaço de texto: sombra na primeira camada desenhada, depois contorno e preenchimento */
+  const text = (str, x, y, color, a) => {
+    ctx.globalAlpha = a * alpha; shadowOn();
+    if (cs.outline){ ctx.strokeStyle = cs.outColor; ctx.lineWidth = cs.size * cs.outW; ctx.strokeText(str, x, y); shadowOff(); }
+    ctx.fillStyle = color; ctx.fillText(str, x, y); shadowOff();
+  };
+  const widths = b.lines.map(l => ctx.measureText(l).width), maxW = Math.max(...widths);
+  const words = anim === "words", wt = words ? wordTimes(o, b.lines.reduce((n, l) => n + l.split(" ").length, 0)) : null;
+  // máquina de escrever: quantas letras já apareceram
+  const nChars = b.lines.reduce((n, l) => n + l.length, 0);
+  let shown = anim === "type" ? Math.floor(ta / Math.min(0.045, (o.dur * 0.6) / Math.max(1, nChars))) : Infinity;
+  if (cs.box && cs.boxMode === "block" && (anim !== "type" || shown > 0)){
+    ctx.globalAlpha = cs.boxAlpha * alpha; ctx.fillStyle = cs.boxColor;
+    rr(W / 2 - maxW / 2 - pad, top - pad * 0.45, maxW + pad * 2, b.lines.length * b.lh + pad * 0.9, rad);
+  }
   let wi = 0;
-  b.lines.forEach((l, i) => {
-    const cy = top + b.lh * (i + 0.5), w = ctx.measureText(l).width, x0 = W / 2 - w / 2;
-    if (cs.style === "box"){
+  b.lines.forEach((full, i) => {
+    const cy = top + b.lh * (i + 0.5), x0 = W / 2 - widths[i] / 2;
+    let l = full;
+    if (anim === "type"){ l = full.slice(0, Math.max(0, shown)); shown -= full.length; if (!l) return; }
+    if (cs.box && cs.boxMode !== "block"){
       ctx.globalAlpha = cs.boxAlpha * alpha; ctx.fillStyle = cs.boxColor;
-      const x = x0 - pad, y = cy - b.lh / 2, bw = w + pad * 2, r = cs.size * 0.18;
-      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, bw, b.lh, r) : ctx.rect(x, y, bw, b.lh); ctx.fill();
+      const w = anim === "type" ? ctx.measureText(l).width : widths[i];
+      rr(x0 - pad, cy - b.lh / 2, w + pad * 2, b.lh, rad);
     }
-    ctx.shadowColor = "transparent";
-    if (cs.style === "shadow"){ ctx.shadowColor = "rgba(0,0,0,.65)"; ctx.shadowBlur = cs.size * 0.25; ctx.shadowOffsetY = cs.size * 0.04; }
-    if (cs.style === "outline"){ ctx.strokeStyle = cs.boxColor; ctx.lineWidth = cs.size * 0.16; }
-    if (!words){
-      ctx.globalAlpha = alpha; ctx.textAlign = "center";
-      if (cs.style === "outline") ctx.strokeText(l, W / 2, cy);
-      ctx.fillStyle = cs.color; ctx.fillText(l, W / 2, cy);
-      return;
-    }
-    ctx.textAlign = "left";
+    if (!words){ text(l, x0, cy, cs.color, 1); return; }
     const parts = l.split(" "); let prefix = "";
     for (const part of parts){
-      const x = x0 + ctx.measureText(prefix).width; prefix += part + " ";
-      const ts = wt[wi], te = wi + 1 < wt.length ? wt[wi + 1] : o.dur; wi++;
-      const a = clamp01((t - ts) / 0.08); if (a <= 0) continue;
-      ctx.globalAlpha = a;
-      if (cs.style === "outline") ctx.strokeText(part, x, cy);
-      ctx.fillStyle = t >= ts && t < te ? cs.hi : cs.color;
-      ctx.fillText(part, x, cy);
+      const x = x0 + ctx.measureText(prefix).width, pw = ctx.measureText(part).width; prefix += part + " ";
+      const ts = wt[wi] / sp, te = wi + 1 < wt.length ? wt[wi + 1] / sp : o.dur; wi++;
+      const a = cs.reveal === false ? 1 : clamp01((t - ts) / 0.08); if (a <= 0) continue;
+      const cur = t >= ts && t < te;
+      if (cur && cs.hiMode === "box"){
+        ctx.globalAlpha = a * alpha; ctx.fillStyle = cs.hi; const px = cs.size * 0.14;
+        rr(x - px, cy - cs.size * 0.62, pw + px * 2, cs.size * 1.24, cs.size * 0.2);
+        shadowOff(); ctx.globalAlpha = a * alpha; ctx.fillStyle = cs.hiText; ctx.fillText(part, x, cy);   // sobre a caixa: texto limpo, sem contorno nem sombra
+      } else if (cur && cs.hiMode === "scale"){
+        const k = 1 + 0.1 * Math.min(1, (t - ts) / 0.1);
+        ctx.save(); ctx.translate(x + pw / 2, cy); ctx.scale(k, k); ctx.translate(-(x + pw / 2), -cy); text(part, x, cy, cs.hi, a); ctx.restore();
+      } else text(part, x, cy, cur ? cs.hi : cs.color, a);
     }
   });
   ctx.restore();
 }
+function hexA(hex, a){ const m = /^#?([0-9a-f]{6})$/i.exec(hex || ""); if (!m) return `rgba(0,0,0,${a})`; const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
 
 /* Guias da área segura do Reels (só no preview): topo, rodapé com legenda/botões e coluna de ícones à direita. */
 export function drawSafeZones(ctx, scale){

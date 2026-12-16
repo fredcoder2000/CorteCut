@@ -2,8 +2,9 @@
    Edição NÃO destrutiva: o vídeo original nunca é alterado. O projeto (P) é só uma lista de instruções
    (cortes, sobreposições, trilha); o preview toca essas instruções e a exportação as renderiza. */
 
+import { probeVideo, convertVideo, outSize } from "./convert.js";
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
-import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, ZOOM_DEFAULTS, zoomAt, mediaIdOf, fitOf } from "./compose.js";
+import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, capMigrate, CAP_FONTS, ensureCapFont, ZOOM_DEFAULTS, zoomAt, mediaIdOf, fitOf } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
 import { decodeFile, computePeaks, drawPeaks, musicSegs } from "./audio.js";
 import { openMainAudio, fillPeaks } from "./mainaudio.js";
@@ -18,7 +19,7 @@ import { listRecent, getRecent, saveRecent, deleteRecent, listBank, addBank, del
 import { db, loadDB, addToDB, searchDB, entryName, isAdmin, connectAdmin, disconnectAdmin, renameInDB, editInDB, removeFromDB, publishLocals, setWorkerUrl, cleanL } from "./letterdb.js";
 
 /* ================= estado ================= */
-const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capStyle: { ...CAP_DEFAULTS } };
+const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capStyle: capMigrate({}) };
 const media = new Map();          // id → { id, kind:"image"|"video"|"audio", name, file, url, el, w, h, duration, thumb, buf, peaks, bufPromise }
 let pendingProject = null;      // projeto aberto que ainda espera o vídeo original
 let mainBufPromise = null, mainPeaks = null;   // áudio do original (lido por trechos) e picos da forma de onda (100/s, preenchidos só onde há cortes)
@@ -90,24 +91,84 @@ function setBuilt(v){
   $("emptyState").hidden = v; $("openExport").disabled = !v; $("projSave").disabled = !v; $("insp").hidden = !v;
 }
 
+/* ================= conversor: vídeo principal muito grande ================= */
+let convMin = 700e6;               // acima disto o app oferece otimizar o vídeo antes de editar
+let convFile = null, convProbe = null, convAbort = null;
+const fmtBig = b => b >= 1e9 ? (b / 1e9).toFixed(b >= 1e10 ? 0 : 1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
+const fmtDur = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : s >= 90 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`;
+function convEstimate(){
+  if (!convProbe?.ok){ $("convEst").textContent = ""; return null; }
+  const sz = outSize(convProbe.w, convProbe.h, +$("convRes").value), fps = Math.min(30, Math.max(1, Math.round(convProbe.fps)));
+  const bitrate = Math.round(sz.w * sz.h * fps * +$("convQ").value), bytes = convProbe.duration * (bitrate + 160000) / 8;
+  $("convEst").textContent = `Saída: ${sz.w}×${sz.h} a ${fps} fps, cerca de ${fmtBig(bytes)} (o original tem ${fmtBig(convFile.size)}).` + (sz.w >= convProbe.w && bytes > convFile.size * 0.8 ? " Nessa opção o ganho é pequeno: escolha uma resolução ou qualidade menor." : "");
+  return { short: +$("convRes").value, bitrate };
+}
+async function openConverter(file){
+  convFile = file; convProbe = null; convAbort = null;
+  $("convInfo").textContent = `${file.name} tem ${fmtBig(file.size)}. Arquivos assim deixam a edição pesada. O conversor cria uma cópia menor só para editar; o original fica guardado e, na hora de exportar, você escolhe qual dos dois usar.`;
+  $("convEst").textContent = "Lendo o vídeo…"; $("convProg").style.width = "0"; setStatus($("convStatus"), "");
+  $("convGo").hidden = false; $("convGo").disabled = true; $("convSkip").hidden = false; $("convSkip").disabled = false; $("convCancel").hidden = true; $("convRes").disabled = $("convQ").disabled = false;
+  openModal("convDlg");
+  const pr = await probeVideo(file); if (convFile !== file) return;
+  convProbe = pr;
+  if (!pr.ok){ $("convEst").textContent = ""; setStatus($("convStatus"), pr.reason + " Você pode usar o original assim mesmo.", "warn"); return; }
+  $("convInfo").textContent += ` Vídeo: ${pr.w}×${pr.h}, ${fmtDur(pr.duration)}.`;
+  for (const op of $("convRes").options) op.disabled = +op.value > Math.min(pr.w, pr.h) && +op.value !== 540;
+  if ($("convRes").selectedOptions[0].disabled) $("convRes").value = "540";
+  $("convGo").disabled = false; convEstimate();
+}
+$("convRes").addEventListener("change", convEstimate); $("convQ").addEventListener("change", convEstimate);
+function convUseOriginal(){ const f = convFile; convAbort?.abort(); convFile = null; closeModal("convDlg"); if (f) loadSource(f, { skipConv: true }); }
+$("convSkip").addEventListener("click", convUseOriginal);
+$("convX").addEventListener("click", () => { convAbort?.abort(); convFile = null; closeModal("convDlg"); });
+$("convCancel").addEventListener("click", () => convAbort?.abort());
+$("convGo").addEventListener("click", async () => {
+  const file = convFile, o = convEstimate(); if (!file || !o) return;
+  convAbort = new AbortController();
+  $("convGo").hidden = true; $("convSkip").disabled = true; $("convCancel").hidden = false; $("convRes").disabled = $("convQ").disabled = true;
+  setStatus($("convStatus"), "Começando…"); log("info", `conversor: ${file.name} · ${fmtBig(file.size)} → ${o.short}p · ${(o.bitrate / 1e6).toFixed(1)} Mbps`);
+  try {
+    const r = await convertVideo(file, { ...o, probe: convProbe, signal: convAbort.signal, onProgress: (f, txt, i) => {
+      $("convProg").style.width = (f * 100).toFixed(1) + "%";
+      setStatus($("convStatus"), `${Math.round(f * 100)}% · ${i.left != null ? "faltam cerca de " + fmtDur(i.left) : "calculando o tempo…"} · ${i.speed.toFixed(1)}× a velocidade do vídeo`);
+    } });
+    log("ok", `conversor: pronto em ${r.seconds.toFixed(1)}s · ${fmtBig(r.file.size)} · ${r.w}×${r.h} · som ${r.audio} · ${r.onDisk ? "no disco" : "na memória"}`);
+    if (convFile !== file) return;
+    convFile = null; closeModal("convDlg");
+    loadSource(r.file, { skipConv: true, orig: file }); if ($("importDlg").hidden) openImport();
+    if (r.lostAudio) toast("Atenção: este navegador não conseguiu converter o som deste vídeo; o otimizado ficou sem som. Use o Chrome ou o Edge, ou edite com o original.", "warn");
+    else toast(`Vídeo otimizado: ${fmtBig(file.size)} → ${fmtBig(r.file.size)}. No export você escolhe entre ele e o original.`, "ok");
+  } catch (err){
+    if (err?.name === "AbortError"){ setStatus($("convStatus"), "Conversão cancelada."); }
+    else { log("erro", "conversor:", err); setStatus($("convStatus"), "A conversão falhou: " + (err?.message || err) + " Você pode tentar de novo ou usar o original.", "err"); }
+    $("convGo").hidden = false; $("convSkip").disabled = false; $("convCancel").hidden = true; $("convRes").disabled = $("convQ").disabled = false; $("convProg").style.width = "0";
+  }
+});
+$("convDl").addEventListener("click", async () => { if (!P.source?.orig || !P.source.file) return; try { await deliverFile(P.source.file, P.source.name); } catch (err){ if (err?.code !== "declined") toast("Não deu para baixar: " + (err?.message || err?.code || err), "warn"); } });
+
 /* ================= etapa 1: vídeo + cortes ================= */
 const srcVideo = $("srcVideo");
 const CUT_KEY = "gerador-cortes-lista";
 try { $("cutText").value = localStorage.getItem(CUT_KEY) || ""; } catch (e) {}
 
-function loadSource(file){
+function loadSource(file, o = {}){
   if (file && /\.(zip|json)$/i.test(file.name)) return openProject(file);
   if (!file || !(file.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name))){ setStatus($("s1Status"), "Esse arquivo não parece ser um vídeo.", "warn"); return; }
   const relink = !!(built && P.source?.offline && !pendingProject), old = P.source;
+  // vídeo muito grande: oferece o conversor antes de abrir (religar um projeto salvo não passa por aqui)
+  if (!o.skipConv && !relink && !pendingProject && file.size > convMin){ openConverter(file); return; }
+  if (P.source?.orig?.url) URL.revokeObjectURL(P.source.orig.url);
   if (P.source?.url) URL.revokeObjectURL(P.source.url);
   const url = URL.createObjectURL(file);
   srcVideo.src = url;
   setStatus($("s1Status"), "Abrindo o vídeo…");
   srcVideo.onloadedmetadata = () => {
     P.source = { file, url, name: file.name, duration: srcVideo.duration, w: srcVideo.videoWidth, h: srcVideo.videoHeight };
+    if (o.orig) P.source.orig = { file: o.orig, name: o.orig.name, size: o.orig.size };   // edição no convertido; o original fica guardado para o export
+    $("convDl").hidden = !o.orig;
     $("drop").hidden = true; $("srcBox").hidden = false;
     const mb = (file.size / 1e6).toFixed(file.size > 1e8 ? 0 : 1);
-    $("srcInfo").textContent = `${file.name} · ${fmtTime(P.source.duration)} · ${P.source.w}×${P.source.h} · ${mb} MB`;
+    $("srcInfo").textContent = `${file.name} · ${fmtTime(P.source.duration)} · ${P.source.w}×${P.source.h} · ${mb} MB` + (o.orig ? ` · otimizado de ${o.orig.name} (${fmtBig(o.orig.size)})` : "");
     player.setSource(url);
     if (relink){
       if (old.name !== file.name || (old.size && old.size !== file.size)) toast(`Atenção: o vídeo escolhido (${file.name}) não é o mesmo do projeto (${old.name}). Os tempos podem não bater.`, "warn");
@@ -115,7 +176,7 @@ function loadSource(file){
       putTranscripts(file, getTranscripts({ name: old.name, size: old.size || 0, lastModified: old.lastModified || 0 }));
       normalize(); syncOffline(); renderTimeline(true); renderInspector(); player.seek(player.T); scheduleAutosave();
     }
-    else if (!pendingProject) $("projName").value = file.name.replace(/\.[^.]+$/, "") + " corte";   // nome do projeto: "arquivo corte"
+    else if (!pendingProject) $("projName").value = (o.orig || file).name.replace(/\.[^.]+$/, "") + " corte";   // nome do projeto: "arquivo corte"
     log("ok", `vídeo aberto: ${file.name} · ${P.source.w}×${P.source.h} · ${P.source.duration.toFixed(2)}s · ${file.type || "tipo?"}`);
     setStatus($("s1Status"), "");
     refreshCuts();
@@ -1820,6 +1881,20 @@ const range = (k, label, min, max, step, obj = "item", fmt = "") => `<div class=
 const numIn = (k, label, min, max, step, obj = "item") => `<div class="f"><label>${label}</label><input type="number" data-obj="${obj}" data-k="${k}" data-t="num" min="${min}" max="${max}" step="${step}"></div>`;
 const check = (k, label, obj = "item") => `<label class="check"><input type="checkbox" data-obj="${obj}" data-k="${k}" data-t="check"> ${label}</label>`;
 
+/* estilos prontos de legenda: trocam o visual de todas de uma vez */
+const CAP_PRESETS = {
+  "Classic": { anim: "pop", font: "Montserrat", weight: 700, color: "#ffffff", box: true, boxColor: "#000000", boxAlpha: 0.62, boxMode: "line", outline: false, shadow: false },
+  "Karaoke": { anim: "words", reveal: false, hiMode: "box", hi: "#ffe066", hiText: "#0e100f", font: "Poppins", weight: 800, color: "#ffffff", box: false, outline: true, outColor: "#000000", outW: 0.18, shadow: true, shAlpha: 0.5, shBlur: 0.2, shY: 0.05 },
+  "Bold outline": { anim: "pop", font: "Anton", weight: 500, upper: true, color: "#ffffff", box: false, outline: true, outColor: "#000000", outW: 0.2, shadow: false, spacing: 0.02 },
+  "Soft shadow": { anim: "fade", font: "Inter Tight", weight: 700, color: "#ffffff", box: false, outline: false, shadow: true, shColor: "#000000", shAlpha: 0.8, shBlur: 0.35, shY: 0.05, out: true },
+  "Block": { anim: "slide", font: "Montserrat", weight: 800, color: "#0e100f", box: true, boxColor: "#ffffff", boxAlpha: 1, boxMode: "block", boxRadius: 0.3, boxPad: 0.42, outline: false, shadow: false },
+  "Typewriter": { anim: "type", font: "DM Sans", weight: 700, color: "#ffffff", box: true, boxColor: "#000000", boxAlpha: 0.75, boxMode: "line", boxRadius: 0.06, outline: false, shadow: false },
+};
+/* baixa a fonte da legenda (se não for das que já vêm com a página) e redesenha quando chegar */
+function loadCapFont(){
+  const cs = capOf(P.capStyle, fmt);
+  ensureCapFont(cs.font).then(() => document.fonts.load(captionFont(cs), "Legenda ÁÇÕ")).then(() => { renderTimeline(true); player.invalidate(); }).catch(() => {});
+}
 /* tamanho e largura da legenda no formato atual (cada formato guarda os seus) */
 function capFmt(fid = fmt){
   const cs = P.capStyle; cs.by = cs.by || {};
@@ -1852,6 +1927,7 @@ function fillInspector(){
   insp.querySelectorAll("[data-capstyle]").forEach(b => b.setAttribute("aria-pressed", String(P.capStyle.style === b.dataset.capstyle)));
   insp.querySelectorAll("[data-fitbg]").forEach(b => b.setAttribute("aria-pressed", String((objFor("frame")?.bg ?? FIT_DEFAULTS.bg) === b.dataset.fitbg)));
   insp.querySelectorAll("[data-capanim]").forEach(b => b.setAttribute("aria-pressed", String((P.capStyle.anim || "pop") === b.dataset.capanim)));
+  insp.querySelectorAll("[data-capset]").forEach(b => { const [k, v] = b.dataset.capset.split(":"); b.setAttribute("aria-pressed", String((P.capStyle[k] ?? CAP_DEFAULTS[k]) === v)); });
   insp.querySelectorAll("[data-fit]").forEach(b => b.setAttribute("aria-pressed", String(selObj() && fitOf(selObj(), fmt) === b.dataset.fit)));
   insp.querySelectorAll("[data-zfollow]").forEach(b => b.setAttribute("aria-pressed", String(objFor("zoom")?.follow === b.dataset.zfollow)));
   insp.querySelectorAll("[data-zease]").forEach(b => b.setAttribute("aria-pressed", String((objFor("zoom")?.ease || "smooth") === b.dataset.zease)));
@@ -2043,30 +2119,63 @@ function renderInspector(){
       <div class="sec"><b>Motion</b><div class="row"><button class="seg" data-zease="smooth">Smooth</button><button class="seg" data-zease="linear">Linear</button><button class="seg" id="zPreview">▶ Preview clip</button></div></div>
       <div class="row"><button class="seg" id="zAll">Apply to all clips</button><button class="seg" id="zDel">Remove zoom</button></div>`;
   } else if (sel.type === "ov" && o.kind === "caption"){
-    const cs = P.capStyle;
+    const cs = P.capStyle = capMigrate(P.capStyle);           // estilo antigo → chaves novas (fundo, contorno e sombra independentes)
     html = `<h3><i style="background:#e8d36a"></i>Caption</h3>
       <div class="f"><label>Text (Enter = new line)</label><textarea data-obj="item" data-k="text" data-t="text" rows="3"></textarea></div>
       <div class="fields">${timeIn("start", "Start")}${timeIn("dur", "Duration")}</div>
       <div class="row"><button class="seg" id="capNext">+ Next caption</button></div>
-      <div class="sec"><b>Animation (all captions)</b>
-        <div class="row"><button class="seg" data-capanim="pop">Pop</button><button class="seg" data-capanim="fade">Fade up</button><button class="seg" data-capanim="words">Word by word</button><button class="seg" data-capanim="none">None</button></div>
+      <p class="hint" style="margin:0">Everything below applies to <b>all captions</b>. Size, width and position are set per format (now: <b>${FORMATS[fmt].label}</b>).</p>
+      <div class="sec"><b>Presets</b>
+        <div class="row">${Object.keys(CAP_PRESETS).map(k => `<button class="seg" data-cappreset="${k}">${k}</button>`).join("")}</div>
       </div>
-      <div class="sec"><b>Style (all captions)</b>
-        <div class="row"><button class="seg" data-capstyle="box">Box</button><button class="seg" data-capstyle="outline">Outline</button><button class="seg" data-capstyle="shadow">Shadow</button></div>
-        <p class="hint" style="margin:0">Size, width and position below apply to <b>${FORMATS[fmt].label}</b> only.</p>
+      <details class="sec capsec" open><summary>Animation</summary>
+        <div class="row"><button class="seg" data-capanim="pop">Pop</button><button class="seg" data-capanim="fade">Fade up</button><button class="seg" data-capanim="slide">Slide up</button><button class="seg" data-capanim="zoom">Zoom in</button><button class="seg" data-capanim="type">Typewriter</button><button class="seg" data-capanim="words">Word by word</button><button class="seg" data-capanim="none">None</button></div>
+        ${range("speed", "Speed", 0.4, 2.5, 0.05, "cap", "x")}
+        ${check("out", "Fade out at the end", "cap")}
+        <div class="f"><label>Word by word: highlight</label><div class="row"><button class="seg" data-capset="hiMode:color">Color</button><button class="seg" data-capset="hiMode:box">Box</button><button class="seg" data-capset="hiMode:scale">Grow</button></div></div>
+        <div class="fields">
+          <div class="f"><label>Highlight color</label><input type="color" data-obj="cap" data-k="hi" data-t="text"></div>
+          <div class="f"><label>Text on highlight box</label><input type="color" data-obj="cap" data-k="hiText" data-t="text"></div>
+        </div>
+        ${check("reveal", "Word by word: reveal words one at a time (off = all visible, only the highlight moves)", "cap")}
+      </details>
+      <details class="sec capsec" open><summary>Font</summary>
+        <div class="fields">
+          <div class="f"><label>Font</label><select data-obj="cap" data-k="font" data-t="text">${Object.keys(CAP_FONTS).map(f => `<option>${f}</option>`).join("")}</select></div>
+          <div class="f"><label>Weight</label><select data-obj="cap" data-k="weight" data-t="num"><option value="500">Medium</option><option value="600">SemiBold</option><option value="700">Bold</option><option value="800">ExtraBold</option><option value="900">Black</option></select></div>
+          <div class="f"><label>Text color</label><input type="color" data-obj="cap" data-k="color" data-t="text"></div>
+        </div>
+        <div class="row">${check("italic", "Italic", "cap")}${check("upper", "All caps", "cap")}</div>
         ${range("size", `Size (${FORMATS[fmt].short}, px)`, 24, 130, 1, "capf")}
+        ${range("spacing", "Letter spacing", -0.05, 0.3, 0.005, "cap")}
+        ${range("lineH", "Line height", 0.95, 1.8, 0.01, "cap")}
+        <p class="hint" style="margin:0">Some fonts have a single weight (Bebas Neue, Anton, Archivo Black): Weight and Italic change little on them.</p>
+      </details>
+      <details class="sec capsec" open><summary>Background</summary>
+        ${check("box", "Show background box", "cap")}
+        <div class="fields"><div class="f"><label>Color</label><input type="color" data-obj="cap" data-k="boxColor" data-t="text"></div>
+          <div class="f"><label>Shape</label><div class="row"><button class="seg" data-capset="boxMode:line">Per line</button><button class="seg" data-capset="boxMode:block">One block</button></div></div></div>
+        ${range("boxAlpha", "Opacity", 0, 1, 0.01, "cap", "%")}
+        ${range("boxRadius", "Corner radius", 0, 0.7, 0.01, "cap")}
+        ${range("boxPad", "Padding", 0.08, 0.9, 0.01, "cap")}
+      </details>
+      <details class="sec capsec"><summary>Outline</summary>
+        ${check("outline", "Show outline", "cap")}
+        <div class="fields"><div class="f"><label>Color</label><input type="color" data-obj="cap" data-k="outColor" data-t="text"></div></div>
+        ${range("outW", "Thickness", 0.02, 0.45, 0.01, "cap")}
+      </details>
+      <details class="sec capsec"><summary>Shadow</summary>
+        ${check("shadow", "Show shadow", "cap")}
+        <div class="fields"><div class="f"><label>Color</label><input type="color" data-obj="cap" data-k="shColor" data-t="text"></div></div>
+        ${range("shAlpha", "Opacity", 0, 1, 0.01, "cap", "%")}
+        ${range("shBlur", "Blur", 0, 0.8, 0.01, "cap")}
+        ${range("shY", "Offset down", 0, 0.3, 0.005, "cap")}
+      </details>
+      <details class="sec capsec" open><summary>Position · ${FORMATS[fmt].short}</summary>
         ${range(fmt, `Vertical position (${FORMATS[fmt].short})`, 0.08, 0.95, 0.001, "capy", "%")}
         ${range("maxW", `Max width (${FORMATS[fmt].short})`, 0.4, 1.6, 0.01, "capf", "%")}
-        <div class="fields">
-          <div class="f"><label>Text color</label><input type="color" data-obj="cap" data-k="color" data-t="text"></div>
-          <div class="f"><label>${cs.style === "outline" ? "Outline color" : cs.style === "box" ? "Box color" : "—"}</label><input type="color" data-obj="cap" data-k="boxColor" data-t="text"${cs.style === "shadow" ? " disabled" : ""}></div>
-          <div class="f"><label>Highlight (word by word)</label><input type="color" data-obj="cap" data-k="hi" data-t="text"></div>
-        </div>
-        ${cs.style === "box" ? range("boxAlpha", "Box opacity", 0, 1, 0.01, "cap", "%") : ""}
-        <div class="f"><label>Weight</label><select data-obj="cap" data-k="weight" data-t="num"><option value="500">Medium</option><option value="600">SemiBold</option><option value="700">Bold</option><option value="800">ExtraBold</option><option value="900">Black</option></select></div>
-        ${check("upper", "All caps", "cap")}
         <p class="hint" style="margin:0">Captions live on their own layer: they don't follow the video scale or framing. Drag a caption in the preview to move all of them up or down.</p>
-      </div>
+      </details>
       <div class="sec"><b>Generate</b>${capGen}</div>`;
   } else if (sel.type === "ov" && o.kind === "lettering"){
     const recent = recentLetterings();
@@ -2180,7 +2289,15 @@ function bindExtras(o){
   insp.querySelectorAll("[data-capanim]").forEach(b => b.addEventListener("click", () => { P.capStyle.anim = b.dataset.capanim; commit(); fillInspector(); const c = selObj(); if (c?.kind === "caption") player.seek(c.start + 0.001); setTimeout(() => player.play(), 30); setTimeout(() => player.pause(), 1300); }));
   on("capNext", () => { const c = selObj(); addCaption(c.start + c.dur); });
   insp.querySelectorAll("[data-capstyle]").forEach(b => b.addEventListener("click", () => { P.capStyle.style = b.dataset.capstyle; commit(); renderInspector(); player.invalidate(); }));
-  if (o?.kind === "caption") document.fonts.load(captionFont(P.capStyle), "Legenda").then(() => player.invalidate()).catch(() => {});
+  const capReplay = () => { const c = selObj(); if (c?.kind === "caption"){ player.seek(c.start); player.play(); } else player.invalidate(); };
+  insp.querySelectorAll("[data-capset]").forEach(b => b.addEventListener("click", () => { const [k, v] = b.dataset.capset.split(":"); P.capStyle[k] = v; commit(); fillInspector(); if (k === "hiMode") capReplay(); else player.invalidate(); }));
+  insp.querySelectorAll("[data-cappreset]").forEach(b => b.addEventListener("click", () => {
+    const keep = { by: P.capStyle.by, yBy: P.capStyle.yBy, y: P.capStyle.y, size: P.capStyle.size, maxW: P.capStyle.maxW };   // o preset troca o visual; tamanho e posição de cada formato ficam
+    P.capStyle = { ...capMigrate({}), ...CAP_PRESETS[b.dataset.cappreset], ...keep };
+    commit(); loadCapFont(); renderInspector(); capReplay();
+  }));
+  insp.querySelector('select[data-obj="cap"][data-k="font"]')?.addEventListener("change", loadCapFont);
+  if (o?.kind === "caption") loadCapFont();
   if (o?.kind === "lettering"){
     const L = o.L;
     insp.querySelectorAll("[data-brand]").forEach(b => b.addEventListener("click", () => { const br = BRANDS.find(x => x.id === b.dataset.brand); Object.assign(L, br.v); L.brand = br.id; lChanged(); }));
@@ -2228,6 +2345,7 @@ function renderSummary(){
 }
 $("prSrc").addEventListener("change", () => { $("prSrc").dataset.touched = "1"; });
 function openExport(){ if (!built) return; if (needSource()){ $("fileSrcRelink").click(); return; }
+  $("expSrcRow").hidden = !P.source?.orig?.file;
   const offs = [...media.values()].filter(m => m.offline && (musicSegs(P).some(x => x.mediaId === m.id) || P.overlays.some(o => FORMAT_IDS.some(f => mediaIdOf(o, f) === m.id))));
   if (offs.length) toast(`Atenção: ${offs.length} mídia(s) offline ficam fora da exportação (${offs.map(m => m.name).join(", ")}).`, "warn"); $("expName").value = $("expName").value || safeName($("projName").value.trim() || baseName()); renderSummary(); openModal("exportDlg"); }
 /* Exportar: segurar 0,3 s. O botão enche e um som sobe de tom; ao completar abre o popup.
@@ -2303,11 +2421,15 @@ $("doExport").addEventListener("click", async () => {
     for (const id of new Set(musicSegs(P).map(m => m.mediaId))){ const b = await (media.get(id)?.bufPromise ?? null); if (b) musicBuf.set(id, b); }
     const base = ($("expName").value.trim() || baseName()).replace(/[^\w.\- ]+/g, "_").replace(/\.mp4$/i, "").replace(/_(reels|square|wide)$/i, "");
     const warns = new Set();
+    // edição feita no vídeo convertido: o export pode ler as imagens do original (mesmos tempos, mais qualidade)
+    const so = P.source.orig, origUrl = so?.file && $("expSrc").value === "orig" ? (so.url || (so.url = URL.createObjectURL(so.file))) : null;
+    if (so?.file) log("info", `export a partir do vídeo ${origUrl ? "original" : "convertido"}`);
     for (let i = 0; i < fmts.length; i++){
       const fid = fmts[i], f = FORMATS[fid];
       log("info", `exportação ${f.label}: ${$("expRes").selectedOptions[0].text} · ${$("expFps").value} fps · ${$("expQ").selectedOptions[0].text}`);
       const tExp = performance.now();
       const { blob, warnings, info } = await exportMp4(P, media, {
+        sourceUrl: origUrl,
         fid, fps: +$("expFps").value, scale: +$("expRes").value, bitrate: +$("expQ").value * (fid === "reels" ? 1 : fid === "square" ? 0.75 : 1),
         mainBuf, musicBuf, signal: abortCtl.signal,
         onProgress: (x, txt) => prog((i + x) / fmts.length, `${f.label} (${i + 1}/${fmts.length}): ${txt || ""}`),
@@ -2534,7 +2656,7 @@ function applyProject(json, srcFile, id, off = pendingOff){
     $("drop").hidden = false; $("srcBox").hidden = true; setStatus($("s1Status"), "");
   }
   P.clips = json.clips || []; P.overlays = json.overlays || []; P.music = json.music || null; P.musicMore = json.musicMore || [];
-  P.origVol = json.origVol ?? 1; P.origMute = !!json.origMute; P.capStyle = { ...CAP_DEFAULTS, ...(json.capStyle || {}) };
+  P.origVol = json.origVol ?? 1; P.origMute = !!json.origMute; P.capStyle = capMigrate(json.capStyle || {}); loadCapFont();
   normalize();
   setBuilt(true); sel = null;
   player.setMusic(P.music ? media.get(P.music.mediaId)?.url : null);
@@ -2691,4 +2813,4 @@ function toast(msg, cls = ""){
 
 /* ================= início ================= */
 renderDock(); refreshCuts(); syncUndo(); setBuilt(false); setView(2);
-window.__gc = { openRecent, autosave, listRecent, listBank, bankAdd, openVariants, db, loadDB, openLetPick, openImport, openExport, setView, audio: () => mainBufPromise, runAutoCaptions, captionsFromLabels, addCaption, setSnap, setTool, P, media, player, build, addMediaFile, placeMedia, setMusic, addLettering, select, renderTimeline, goStep, exportMp4, loadSource };
+window.__gc = { setConvMin: v => { convMin = v; }, openRecent, autosave, listRecent, listBank, bankAdd, openVariants, db, loadDB, openLetPick, openImport, openExport, setView, audio: () => mainBufPromise, runAutoCaptions, captionsFromLabels, addCaption, setSnap, setTool, P, media, player, build, addMediaFile, placeMedia, setMusic, addLettering, select, renderTimeline, goStep, exportMp4, loadSource };

@@ -225,4 +225,4 @@ class PcmSource {
     return { rate: this.rate, channels: ch, start: t0, data };
   }
 }
-export { AacSource };
+export { AacSource, topLevel, boxes, find, findDeep, readDV, FOURCC };

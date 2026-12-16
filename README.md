@@ -17,6 +17,7 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
   1m14s a 1m42s
   ```
 - **Lettering do speaker por corte:** na lista de cortes, cada corte tem um campo de busca no banco de letterings (nome, CRM…). Escolha quem fala naquele corte e o lettering entra sozinho no começo dele. Campo vazio, ou texto digitado sem escolher da lista, não adiciona nada.
+- **Vídeo grande (acima de 700 MB):** ao escolher o vídeo, o app abre o **conversor**. Ele cria, neste computador, uma cópia menor só para editar (540p, 720p ou 1080p, em três qualidades; H.264 a até 30 fps). O som AAC é copiado sem perda. A conversão pode demorar em vídeos longos: deixe a aba aberta e visível; o tempo estimado aparece assim que ela começa, e dá para cancelar. **Usar o original assim mesmo** pula a conversão. O original não é alterado e fica guardado: no popup de exportar, **Vídeo usado no export** escolhe entre o original (qualidade máxima) e o convertido (mais rápido). Os tempos são os mesmos nos dois. **Baixar o otimizado** salva a cópia no computador. O conversor lê MP4 e MOV em H.264 ou HEVC (HEVC depende do navegador e do computador).
 - **Legendas automáticas** (animação Pop): a fala de cada corte é transcrita logo depois da importação, no navegador (Whisper; na primeira vez baixa 80 a 250 MB) ou pela Groq (veja abaixo). As transcrições ficam guardadas, então remontar ou aparar não transcreve de novo.
 - **Enquadrar no rosto:** o app acha o rosto de quem fala em cada corte (detector de ~15 MB, baixado na primeira vez). No **Square** o vídeo centraliza e aproxima no rosto (até 1,8×, com o rosto ocupando uns 30% da altura e os olhos um pouco acima do meio); no **Reels** centraliza sem aproximar; o **Wide** continua mostrando o vídeo inteiro. Funciona com vídeos horizontais e verticais, e o botão **Reframe on face** refaz um corte.
 - **Zoom in leve em cada corte** (ligado por padrão): cria a camada **Zoom** com um zoom lento em cada corte inteiro, entrando no rosto. Escolha a intensidade na importação (5%, 8%, 12% ou 20%).
@@ -59,6 +60,12 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 - **Fit + background:** o vídeo aparece inteiro, e o fundo pode ser o próprio vídeo desfocado (com intensidade ajustável) ou uma cor sólida (preto por padrão), com controle de escurecimento.
 - **Enquadramento com gizmo:** ao selecionar um corte, aparecem o contorno do vídeo com alças nos cantos (zoom), o vídeo fora do quadro em transparência e uma barra vertical de zoom.
 - **Captions:** ficam numa faixa própria, por cima de tudo, e não acompanham o zoom nem o enquadramento do vídeo. As opções são **Auto captions** (transcrição), **From cut list quotes** (usa o texto entre aspas da lista) ou **+ Caption** para escrever à mão. Há três animações de entrada (Pop, Fade up e Word by word, com a palavra falada em destaque) e o estilo vale para todas as legendas.
+- **Estilo das legendas** (painel, com uma legenda selecionada; vale para todas):
+  - **Presets:** Classic, Karaoke, Bold outline, Soft shadow, Block e Typewriter trocam o visual de uma vez (tamanho e posição de cada formato ficam).
+  - **Animation:** Pop, Fade up, Slide up, Zoom in, Typewriter, Word by word ou None; velocidade e fade no fim. No Word by word, o destaque da palavra falada pode ser por cor, por caixa ou por tamanho, e as palavras podem aparecer aos poucos ou ficar todas visíveis.
+  - **Font:** 12 fontes (as que não vêm com a página são baixadas do Google Fonts ao escolher), peso, itálico, caixa alta, cor, tamanho, espaço entre letras e altura da linha.
+  - **Background, Outline e Shadow:** três camadas independentes, que podem ser combinadas. Fundo com cor, opacidade, raio, respiro e forma (uma caixa por linha ou um bloco só); contorno com cor e espessura; sombra com cor, opacidade, desfoque e deslocamento.
+  - **Position:** altura e largura máxima, por formato.
 - **Snap:** botão "Snap on/off" na barra ou tecla S. Ligado, as bordas encaixam no cursor, nos cortes e nas bordas dos outros itens; desligado, tudo anda livre.
 - **Atalhos do Premiere Pro:** Espaço · J/K/L (repita para acelerar) · V seleção · C navalha · S snap · Ctrl/Cmd+K dividir (com Shift: todas as faixas) · Q/W aparar até o cursor · ↑/↓ pontos de edição · ←/→ quadro (Shift = 5) · Home/End · = e - zoom · \ ajustar · Delete / Shift+Delete (fecha o espaço) · Ctrl/Cmd+C, X, V · Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z.
 
@@ -123,6 +130,7 @@ Não tem build nem dependências para instalar.
 | `js/player.js` | Preview em tempo real (dois `<video>` alternados para emendas sem engasgo) |
 | `js/export.js` | Exportação quadro a quadro com WebCodecs + `lib/mp4-muxer.mjs` |
 | `js/mp4audio.js` + `js/mainaudio.js` | Leitura do áudio por trechos em MP4/MOV (índice do arquivo + decodificação só do que é usado) |
+| `js/convert.js` | Conversor de vídeo grande: lê o índice do MP4/MOV, decodifica, reduz e codifica de novo, gravando no disco do navegador |
 | `js/audio.js` | Forma de onda e mixagem (cortes + trilha com fades) |
 | `js/lettering-engine.js` | Motor de layout e animação copiado do Gerador de Lettering |
 | `js/reframe.js` | Detecção de rosto (MediaPipe) para o enquadramento automático |
@@ -140,7 +148,7 @@ Não tem build nem dependências para instalar.
 
 - Os projetos recentes e o banco de mídias ficam só neste navegador e neste computador. Para levar um projeto para outra máquina, salve o .zip.
 - No artefato do Claude o banco do GitHub, a Groq e o Worker ficam bloqueados: letterings salvos lá ficam só naquela visualização.
-- O som de vídeos sobrepostos (b-roll) não entra na mixagem.
+- **Conversor:** o vídeo convertido fica no armazenamento privado do navegador e é apagado na conversão seguinte; para guardar, use **Baixar o otimizado**. Um projeto reaberto depois (recente ou .zip) lembra só do vídeo usado na edição: para exportar de novo a partir do original, importe o original outra vez. O export para o Premiere usa o vídeo da edição. Sem o armazenamento do navegador (janela anônima, artefato), a conversão só funciona para saídas de até cerca de 1,2 GB.
 - **Vídeos longos (testado com 3 horas):** em MP4 e MOV o áudio é lido só nos trechos dos cortes, direto do arquivo, sem carregar o vídeo inteiro (AAC pelo WebCodecs, PCM convertido direto). Abrir um arquivo de 3 horas leva menos de 1 segundo e usa poucos MB de memória. Outros formatos (WebM, MKV) ainda decodificam o áudio inteiro e ficam limitados a arquivos de até ~1,6 GB.
 
 ### Transcrição pela Groq (opcional)
