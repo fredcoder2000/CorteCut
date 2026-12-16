@@ -75,7 +75,7 @@ export async function mixdown(p, mainAudio, musicBufs){
       const r = await mainAudio.getRange(Math.max(0, c.in - 0.05), c.out + 0.05);
       const s = ctx.createBufferSource(); s.buffer = r.buffer;
       const g = ctx.createGain(); s.connect(g).connect(ctx.destination);
-      const fi = Math.min(d / 2, Math.max(X, c.fadeIn || 0)), fo = Math.min(d / 2, Math.max(X, c.fadeOut || 0));   // fades do corte (no mínimo o micro-fade)
+      const fi = Math.min(d - X, Math.max(X, c.aFadeIn || 0)), fo = Math.min(d - fi, Math.max(X, c.aFadeOut || 0));   // fades do corte (no mínimo o micro-fade)
       g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol, t0 + fi);
       g.gain.setValueAtTime(vol, Math.max(t0 + fi, t0 + d - fo)); g.gain.linearRampToValueAtTime(0, t0 + d);
       s.start(t0, Math.max(0, c.in - r.start), d);

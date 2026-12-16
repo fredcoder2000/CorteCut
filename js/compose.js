@@ -61,7 +61,14 @@ export function clipAt(p, T){
   }
   return null;
 }
-/* fade do corte do vídeo principal: 0 a 1 no instante t (segundos desde o começo do corte); vale para imagem e som */
+/* fade do som do corte do vídeo principal (faixa Video audio): 0 a 1 no instante t */
+export function clipAFade(c, t){
+  const d = c.out - c.in; let g = 1;
+  if (c.aFadeIn > 0) g = Math.min(g, t / c.aFadeIn);
+  if (c.aFadeOut > 0) g = Math.min(g, (d - t) / c.aFadeOut);
+  return Math.max(0, Math.min(1, g));
+}
+/* fade da imagem do corte do vídeo principal: 0 a 1 no instante t (segundos desde o começo do corte) */
 export function clipFade(c, t){
   const d = c.out - c.in; let g = 1;
   if (c.fadeIn > 0) g = Math.min(g, t / c.fadeIn);

@@ -245,7 +245,7 @@ input[type=range]{accent-color:var(--green);width:100%}
 .trow.ov{height:42px}
 .trow.ov.newrow{height:30px}
 .trow.ov.newrow::after{content:"drop here to create a new layer";position:absolute;left:10px;top:7px;font-size:11px;color:var(--dim);pointer-events:none}
-.trow.video{height:66px;background:rgba(122,107,255,.03)}
+.trow.video{height:46px;background:rgba(122,107,255,.03)}
 .trow.music{height:52px;background:rgba(10,228,72,.02)}
 .item{position:absolute;top:4px;bottom:4px;border-radius:10px;overflow:hidden;cursor:grab;color:#0e100f;font-size:12px;font-weight:700;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15);transition:box-shadow .15s}
 .item .lbl{position:absolute;left:11px;right:11px;top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:1}
@@ -445,3 +445,9 @@ button.x{width:36px;height:36px;padding:0;font-size:20px;background:transparent;
 .item.clip::before,.item.clip::after{content:"";position:absolute;top:0;bottom:0;pointer-events:none;z-index:2}
 .item.clip::before{left:0;width:var(--fi,0px);background:linear-gradient(90deg,rgba(0,0,0,.6),transparent);border-radius:inherit}
 .item.clip::after{right:0;width:var(--fo,0px);background:linear-gradient(270deg,rgba(0,0,0,.6),transparent);border-radius:inherit}
+
+/* som do vídeo principal: faixa própria (Video audio), na cor do vídeo; sem alças de trim (quem apara é o corte) */
+.item.music.caud{background:linear-gradient(180deg,#b9aaff,#9d8cf5)}
+.item.caud .h{display:none}
+.item.caud .mute{color:#0e100f;background:rgba(14,16,15,.28)}
+.trow.vaud{background:rgba(122,107,255,.03)}

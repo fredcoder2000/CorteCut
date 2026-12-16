@@ -1177,7 +1177,7 @@ $("fileMusic").addEventListener("change", async e => { const f = e.target.files[
 
 /* ================= timeline ================= */
 const tl = $("tl"), heads = $("tlHeads"), scroll = $("tlScroll"), content = $("tlContent");
-const RULER = 26, ROW_H = { cap: 36, ov: 42, newrow: 30, zoom: 30, video: 66, music: 52 };
+const RULER = 26, ROW_H = { cap: 36, ov: 42, newrow: 30, zoom: 30, video: 46, music: 52 };
 const ruler = document.createElement("div"); ruler.className = "ruler";
 const rowsLayer = document.createElement("div");
 const itemsLayer = document.createElement("div"); itemsLayer.style.cssText = "position:absolute;left:0;right:0;top:0;bottom:0;pointer-events:none";
@@ -1193,12 +1193,12 @@ function rowsDesc(){
   const n = Math.max(1, maxT + 1);
   const rows = [{ key: "cap", cls: "cap", label: "Captions" }, { key: "ov:" + n, cls: "ov newrow", track: n, label: "" }];
   for (let t = n - 1; t >= 0; t--) rows.push({ key: "ov:" + t, cls: "ov", track: t, label: `Layer ${t + 1}` });
-  rows.push({ key: "zoom", cls: "zoom", label: "Zoom" }, { key: "video", cls: "video", label: "Video" });
+  rows.push({ key: "zoom", cls: "zoom", label: "Zoom" }, { key: "video", cls: "video", label: "Video" }, { key: "vaud", cls: "music vaud", label: "Video audio" });
   // camadas de áudio, todas iguais: as usadas e mais uma vazia para soltar
   const nA = Math.max(-1, ...musicSegs(P).map(m => m.track || 0));
   for (let t = 0; t <= nA + 1; t++) rows.push({ key: "au:" + t, cls: "music", atrack: t, label: `Audio ${t + 1}` });
   let y = RULER;
-  for (const r of rows){ r.h = ROW_H[r.cls.includes("newrow") ? "newrow" : r.cls]; r.y = y; y += r.h; }
+  for (const r of rows){ r.h = ROW_H[r.cls.includes("newrow") ? "newrow" : r.cls.split(" ")[0]]; r.y = y; y += r.h; }
   return rows;
 }
 function rowFor(key){ return rowGeom.find(r => r.key === key); }
@@ -1237,14 +1237,17 @@ function renderTimeline(forceWaves){
     const el = itemEl(c.id, "clip", "clip");
     place(el, starts[i], c.out - c.in, "video");
     el.querySelector(".lbl").textContent = `${i + 1}. ${c.label || "Clip"}`;
-    const cv = c.vol ?? 1;
-    el.querySelector(".sub").textContent = `${fmtTime(c.in, 1)}–${fmtTime(c.out, 1)} · ${c.mute ? "muted" : "vol " + Math.round(cv * 100) + "%"}`;
-    // linha de volume do corte (arraste para cima ou para baixo) e alto-falante de mudo
-    const vy = 20 + (1 - cv) * (ROW_H.video - 8 - 40), vl = el.querySelector(".vline"), vg = el.querySelector(".vol");
-    vl.style.top = (vy + 6) + "px"; vg.style.top = vy + "px"; vg.style.left = "12px"; vg.style.right = "12px"; vl.classList.toggle("off", !!c.mute);
-    el.classList.toggle("muted", !!c.mute); muteBtn(el, c, "clip");
+    el.querySelector(".sub").textContent = `${fmtTime(c.in, 1)}–${fmtTime(c.out, 1)}`;
+    // som do corte: item próprio na faixa Video audio (fades, volume e mudo iguais aos das faixas de áudio); anda sempre junto com o corte
+    const aid = "a:" + c.id; seen.add(aid);
+    const ae = itemEl(aid, "caud", "music caud"); ae.dataset.cid = c.id;
+    place(ae, starts[i], c.out - c.in, "vaud");
+    ae.querySelector(".lbl").textContent = `♪ ${i + 1}. ${c.label || "Clip"}`;
+    ae.querySelector(".sub").textContent = c.mute ? "muted" : `vol ${Math.round((c.vol ?? 1) * 100)}%`;
+    ae.classList.toggle("muted", !!c.mute); muteBtn(ae, c, "clip");
+    wave(ae, mainPeaks, c.in, c.out, "#0e100f", forceWaves);
+    envelope(ae, c.out - c.in, c.aFadeIn || 0, c.aFadeOut || 0, c.vol ?? 1);
     el.style.setProperty("--fi", ((c.fadeIn || 0) * pps).toFixed(1) + "px"); el.style.setProperty("--fo", ((c.fadeOut || 0) * pps).toFixed(1) + "px");
-    wave(el, mainPeaks, c.in, c.out, "#e7dcff", forceWaves);
     if (c.zoom){
       const zid = "z:" + c.id; seen.add(zid);
       const ze = itemEl(zid, "zoom", "zoom"); ze.dataset.sid = c.id;
@@ -1274,9 +1277,18 @@ function renderTimeline(forceWaves){
     el.querySelector(".sub").textContent = mu.mute ? "muted" : `vol ${Math.round(mu.vol * 100)}%`;
     el.classList.toggle("muted", !!mu.mute); muteBtn(el, mu);
     wave(el, m?.peaks, mu.in, mu.in + mu.dur, "#0e100f", forceWaves);
-    const w = mu.dur * pps, fi = Math.min(w, mu.fadeIn * pps), fo = Math.min(w, mu.fadeOut * pps), hgt = ROW_H.music - 8;
-    // envelope: sobe no fade in até a linha de volume e desce no fade out
-    const vy = 2 + (1 - mu.vol) * (hgt - 14);
+    envelope(el, mu.dur, mu.fadeIn, mu.fadeOut, mu.vol);
+  }
+  for (const [id, el] of itemEls) if (!seen.has(id)){ el.remove(); itemEls.delete(id); }
+  syncSelClasses();
+  updatePlayhead(false);
+  $("tcTotal").textContent = fmtTime(total, 1);
+}
+/* envelope de um item de áudio: sobe no fade in até a linha de volume e desce no fade out; posiciona as alças */
+function envelope(el, dur, fadeIn, fadeOut, vol){
+  {
+    const w = dur * pps, fi = Math.min(w, fadeIn * pps), fo = Math.min(w, fadeOut * pps), hgt = ROW_H.music - 8;
+    const vy = 2 + (1 - vol) * (hgt - 14);
     el.querySelector("svg.fades").innerHTML = `<path d="M0 ${hgt} L${fi} ${vy} L${w - fo} ${vy} L${w} ${hgt}" fill="rgba(14,16,15,.16)" stroke="#fff" stroke-width="1.5"/>`;
     // alças de fade: sempre um pouco para dentro da borda, para não disputar com o trim
     const fiX = clamp(fi, 9, Math.max(9, w / 2 - 9)), foX = clamp(w - fo, Math.min(w - 9, w / 2 + 9), w - 9);
@@ -1285,10 +1297,6 @@ function renderTimeline(forceWaves){
     foE.style.left = (foX - 9) + "px"; foE.style.top = (vy - 9) + "px"; foE.hidden = w < 44;
     vE.style.left = (fiX + 12) + "px"; vE.style.width = Math.max(0, foX - fiX - 24) + "px"; vE.style.top = (vy - 7) + "px";
   }
-  for (const [id, el] of itemEls) if (!seen.has(id)){ el.remove(); itemEls.delete(id); }
-  syncSelClasses();
-  updatePlayhead(false);
-  $("tcTotal").textContent = fmtTime(total, 1);
 }
 /* alto-falante no canto do item: liga e desliga o som (no vídeo extra, age no som linkado a ele) */
 const SPK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3l5-4v13l-5-4H4z"/>', SPK_ON = SPK + '<path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/></svg>', SPK_OFF = SPK + '<path d="m16 9.5 5 5M21 9.5l-5 5"/></svg>';
@@ -1310,7 +1318,7 @@ function itemEl(id, type, kind){
     el = document.createElement("div");
     el.className = "item " + kind; el.dataset.id = id; el.dataset.type = type; el.dataset.kind = kind;
     el.style.pointerEvents = "auto";
-    el.innerHTML = `${type !== "ov" && type !== "zoom" ? '<canvas class="wave"></canvas>' : ""}${type === "music" ? '<svg class="fades"></svg><span class="fade fi" title="Fade in"></span><span class="fade fo" title="Fade out"></span><span class="vol" title="Volume: drag up or down"></span>' : ""}<span class="lbl"></span><span class="sub"></span>${type === "clip" ? '<span class="vline"></span><span class="vol" title="Volume: drag up or down"></span>' : ""}${type === "music" || kind === "video" || type === "clip" ? '<button class="mute" type="button" hidden></button>' : ""}<span class="h h-l" title="Trim in"></span><span class="h h-r" title="Trim out"></span>`;
+    el.innerHTML = `${type === "music" || type === "caud" ? '<canvas class="wave"></canvas>' : ""}${type === "music" || type === "caud" ? '<svg class="fades"></svg><span class="fade fi" title="Fade in"></span><span class="fade fo" title="Fade out"></span><span class="vol" title="Volume: drag up or down"></span>' : ""}<span class="lbl"></span><span class="sub"></span>${type === "music" || kind === "video" || type === "caud" ? '<button class="mute" type="button" hidden></button>' : ""}<span class="h h-l" title="Trim in"></span><span class="h h-r" title="Trim out"></span>`;
     itemsLayer.appendChild(el); itemEls.set(id, el);
   }
   return el;
@@ -1364,6 +1372,16 @@ let drag = null;
 itemsLayer.addEventListener("pointerdown", e => {
   let it = e.target.closest(".item"); if (!it || e.button !== 0) return;
   const mb = e.target.closest(".mute"); if (mb){ e.preventDefault(); e.stopPropagation(); toggleMute(mb.dataset.seg, mb.dataset.clip); player.seek(player.T); return; }
+  // som do vídeo principal: fades e volume são dele; o resto (mover, aparar, navalha, selecionar) age no corte
+  if (it.dataset.type === "caud"){
+    const c = P.clips.find(x => x.id === it.dataset.cid), cl = e.target.classList;
+    if (c && e.target.closest(".fade, .vol") && tool !== "razor"){
+      e.preventDefault(); e.stopPropagation(); select({ type: "clip", id: c.id });
+      drag = { type: "caud", id: c.id, part: cl.contains("fi") ? "fi" : cl.contains("fo") ? "fo" : "vol", obj: c, group: [], x0: e.clientX, y0: e.clientY, orig: JSON.parse(JSON.stringify(c)), moved: false, el: it, pts: [] };
+      it.setPointerCapture(e.pointerId); return;
+    }
+    it = itemEls.get(it.dataset.cid) || it; if (it.dataset.type === "caud") return;
+  }
   // som linkado a um vídeo: mover, aparar ou cortar age no vídeo (o som acompanha); fades e volume continuam no som
   if (it.dataset.type === "music" && !e.target.closest(".fade, .vol")){
     const lk = musicSegs(P).find(m => m.id === it.dataset.id)?.link, ovEl = lk && itemEls.get(lk);
@@ -1402,9 +1420,15 @@ itemsLayer.addEventListener("pointermove", e => {
   drag.moved = true;
   const dt = dxPx / pps, { obj: o, orig: g } = drag;
   let snapped = null, previewT = null;
+  if (drag.type === "caud"){
+    const d = o.out - o.in;
+    if (drag.part === "fi") o.aFadeIn = r3(clamp((g.aFadeIn || 0) + dt, 0, d - (o.aFadeOut || 0)));
+    else if (drag.part === "fo") o.aFadeOut = r3(clamp((g.aFadeOut || 0) - dt, 0, d - (o.aFadeIn || 0)));
+    else o.vol = +clamp((g.vol ?? 1) - (e.clientY - drag.y0) / (ROW_H.music - 22), 0, 1).toFixed(2);
+    showSnap(null); renderTimeline(); fillInspector(); player.seek(player.T); return;
+  }
   if (drag.type === "clip"){
     const src = P.source.duration, starts = clipStarts(P), idx = P.clips.indexOf(o);
-    if (drag.part === "vol"){ o.vol = +clamp((g.vol ?? 1) - (e.clientY - drag.y0) / (ROW_H.video - 48), 0, 1).toFixed(2); showSnap(null); renderTimeline(); fillInspector(); player.seek(player.T); return; }
     if (drag.part === "l"){ o.in = r3(clamp(g.in + dt, 0, o.out - MIN_CLIP)); previewT = starts[idx] + 0.001; }
     else if (drag.part === "r"){
       let out = clamp(g.out + dt, o.in + MIN_CLIP, src);
@@ -1516,7 +1540,7 @@ content.addEventListener("pointermove", e => {
   for (const [id, el] of itemEls){
     const a = el.offsetLeft, b = el.offsetTop, c = a + el.offsetWidth, d = b + el.offsetHeight;
     if (c > L && a < L + Wd && d > T && b < T + Hd){
-      const type = el.dataset.type; hits.push({ type, id: type === "zoom" ? el.dataset.sid : id });
+      const type = el.dataset.type; if (type === "caud") continue; hits.push({ type, id: type === "zoom" ? el.dataset.sid : id });
     }
   }
   multi = [...marq.base.filter(m => !hits.some(h => keyOf(h) === keyOf(m))), ...hits];
@@ -1569,7 +1593,7 @@ function selObj(){
 }
 const keyOf = s => s.type === "zoom" ? "z:" + s.id : s.id;
 const isSelKey = k => multi.some(m => keyOf(m) === k);
-function syncSelClasses(){ for (const [id, el] of itemEls) el.classList.toggle("sel", isSelKey(id)); }
+function syncSelClasses(){ for (const [id, el] of itemEls) el.classList.toggle("sel", isSelKey(el.dataset.type === "caud" ? el.dataset.cid : id)); }
 /* mode: undefined = só este · "toggle" = soma/tira da seleção · "keep" = mantém a seleção múltipla e muda o principal */
 function select(s, mode){
   const before = multi.map(keyOf).join(",") + "|" + (sel ? keyOf(sel) : "");
@@ -1595,7 +1619,8 @@ function normalize(){
   for (const c of P.clips){ for (const fid of FORMAT_IDS) frameOf(c, fid); delete c.frame; }
   for (const o of P.overlays) if (o.kind !== "caption") relOf(o);
   for (const c of P.clips){ c.in = clamp(c.in, 0, Math.max(0, sd - MIN_CLIP)); c.out = clamp(c.out, c.in + MIN_CLIP, sd); c.vol = clamp(c.vol ?? 1, 0, 1);
-    const d = c.out - c.in; c.fadeIn = clamp(c.fadeIn ?? 0, 0, d / 2); c.fadeOut = clamp(c.fadeOut ?? 0, 0, d / 2); }
+    const d = c.out - c.in; c.fadeIn = clamp(c.fadeIn ?? 0, 0, d / 2); c.fadeOut = clamp(c.fadeOut ?? 0, 0, d / 2);
+    c.aFadeIn = clamp(c.aFadeIn ?? 0, 0, d); c.aFadeOut = clamp(c.aFadeOut ?? 0, 0, d - c.aFadeIn); }
   const total = totalDuration(P), cend = clipsDuration(P);
   for (const o of P.overlays){
     // imagem ou vídeo pode começar até no fim do último corte e passar dele (o projeto estica); o resto fica dentro do projeto
@@ -1985,8 +2010,9 @@ function renderInspector(){
         <div class="f"><span>Duration</span><b data-dur></b></div>
       </div>
       <div class="sec"><b>Fade</b><div class="fields">${numIn("fadeIn", "Fade in (s)", 0, 30, 0.1)}${numIn("fadeOut", "Fade out (s)", 0, 30, 0.1)}</div>
-        <p class="hint" style="margin:0">Picture fades from/to black and the clip's sound fades with it.</p></div>
+        <p class="hint" style="margin:0">Picture only: fades from/to black. The sound has its own fades below.</p></div>
       <div class="sec"><b>Audio</b>${range("vol", "Volume", 0, 1, 0.01, "item", "%")}
+        <div class="fields">${numIn("aFadeIn", "Audio fade in (s)", 0, 30, 0.1)}${numIn("aFadeOut", "Audio fade out (s)", 0, 30, 0.1)}</div>
         <div class="row"><button class="seg" id="clipMute" aria-pressed="${!!o.mute}">${o.mute ? "Unmute" : "Mute"}</button></div></div>
       <div class="sec"><b>Transform · ${FORMATS[fmt].label}</b>
         <div class="row"><button class="seg" data-mode="fill">Fill</button><button class="seg" data-mode="fit">Fit + background</button></div>
