@@ -572,6 +572,11 @@ async function addMediaFile(file, forceAudio = false, opts = {}){
   if (!kind){ toast(`"${file.name}" is not an image, video or audio file.`); return null; }
   // um arquivo com o mesmo nome e tamanho de uma mídia offline religa essa mídia
   const off = opts.probe || opts.id ? null : [...media.values()].find(x => x.offline && x.kind === kind && x.name === file.name && (!x.size || x.size === file.size));
+  // o mesmo arquivo já está no projeto: reaproveita a mídia (uma entrada só em Project media, por mais vezes que seja usada)
+  if (!opts.probe && !opts.id && !opts.aux){
+    const same = [...media.values()].find(x => !x.offline && !x.aux && x.kind === kind && x.file && x.name === file.name && x.file.size === file.size && x.file.lastModified === file.lastModified);
+    if (same) return same;
+  }
   const m = { id: opts.id || off?.id || uid(), kind, name: file.name, file, url: URL.createObjectURL(file) };
   try {
     if (kind === "image"){
@@ -644,6 +649,7 @@ const srcKeyFile = () => P.source.file || { name: P.source.name, size: P.source.
 /* fora da lista: áudios gêmeos (som linkado) e arquivos que são a versão de outro formato de uma mídia */
 function libMedia(){
   const sub = new Set(); for (const m of media.values()) if (m.by) for (const id of Object.values(m.by)) sub.add(id);
+  for (const o of P.overlays) if (o.mediaBy) for (const id of Object.values(o.mediaBy)) if (id !== o.mediaId) sub.add(id);   // versão de formato usada na timeline
   return [...media.values()].filter(m => !m.aux && !sub.has(m.id));
 }
 function renderMediaPanel(){
