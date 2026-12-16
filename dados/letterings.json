@@ -1,4 +1,373 @@
 {
  "versao": 1,
- "letterings": []
+ "letterings": [
+  {
+   "id": "cw5bmye3yr",
+   "nome": "Dra. Adriana Scheliga",
+   "L": {
+    "title": "Dra. Adriana Scheliga",
+    "desc": "Hematologista e Oncologista clínica do Grupo Oncoclínicas",
+    "brand": "hemo",
+    "cColor": "#dc2828",
+    "dotsC1": "#dc2828",
+    "dotsC2": "#f58b88",
+    "crmShow": true,
+    "crmUF": "RJ",
+    "crmNum": "490525",
+    "rqes": [
+     {
+      "esp": "",
+      "num": "30637"
+     }
+    ],
+    "crmPos": "below"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "r47ga9nd8g",
+   "nome": "Dr. Alexandre Kajita",
+   "L": {
+    "title": "Dr. Alexandre Kajita",
+    "desc": "Médico Cardiologista Intervencionista\nPesquisador Clínico no BCRI.",
+    "brand": "tribemd",
+    "cColor": "#563f99",
+    "dotsC1": "#563f99",
+    "dotsC2": "#7f7f7f",
+    "crmShow": false,
+    "crmUF": "SP",
+    "crmNum": "",
+    "rqes": [
+     {
+      "esp": "",
+      "num": ""
+     }
+    ],
+    "crmPos": "above"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "elok6q6p15",
+   "nome": "Ana Carolina Bonini",
+   "L": {
+    "title": "Ana Carolina Bonini",
+    "desc": "Assessoria Científica Abbott Diagnósticos Rápidos.",
+    "brand": "tribemd",
+    "cColor": "#563f99",
+    "dotsC1": "#563f99",
+    "dotsC2": "#7f7f7f",
+    "crmShow": false,
+    "crmUF": "SP",
+    "crmNum": "",
+    "rqes": [
+     {
+      "esp": "",
+      "num": ""
+     }
+    ],
+    "crmPos": "above"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "jqjxwy58ga",
+   "nome": "Dr. André Américo",
+   "L": {
+    "title": "Dr. André Américo",
+    "desc": "Médico Hematologista na BP - A Beneficência Portuguesa de São Paulo",
+    "brand": "hemo",
+    "cColor": "#dc2828",
+    "dotsC1": "#dc2828",
+    "dotsC2": "#f58b88",
+    "crmShow": true,
+    "crmUF": "SP",
+    "crmNum": "178891",
+    "rqes": [
+     {
+      "esp": "",
+      "num": "75863"
+     }
+    ],
+    "crmPos": "above"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "2rs2oqucxt",
+   "nome": "Dr. André Zimerman",
+   "L": {
+    "title": "Dr. André Zimerman",
+    "desc": "Chefe da ARO – Hospital Moinhos de Vento\nProfessor do Programa de Pós-Graduação em Cardiologia\nda UFRGS",
+    "brand": "tribemd",
+    "cColor": "#563f99",
+    "dotsC1": "#563f99",
+    "dotsC2": "#7f7f7f",
+    "crmShow": false,
+    "crmUF": "SP",
+    "crmNum": "",
+    "rqes": [
+     {
+      "esp": "",
+      "num": ""
+     }
+    ],
+    "crmPos": "above"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "4v63izl5pz",
+   "nome": "Dr. Angelo Brito",
+   "L": {
+    "title": "Dr. Angelo Brito",
+    "desc": "Oncologista Clínico e Coordenador da Unidade de\nPesquisa Clínica do AC Camargo Cancer Center",
+    "brand": "tribemd",
+    "cColor": "#563f99",
+    "dotsC1": "#563f99",
+    "dotsC2": "#7f7f7f",
+    "crmShow": false,
+    "crmUF": "SP",
+    "crmNum": "",
+    "rqes": [
+     {
+      "esp": "",
+      "num": ""
+     }
+    ],
+    "crmPos": "above"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "jegiact9sn",
+   "nome": "Dr. Antonio Carlos Buzaid",
+   "L": {
+    "title": "Dr. Antonio Carlos Buzaid",
+    "desc": "Médico oncologista e Diretor Geral do Centro de Oncologia dos\nHospitais Nove de Julho e Samaritano Higienópolis, em São\nPaulo — Rede Américas",
+    "brand": "oncobr",
+    "cColor": "#144c6f",
+    "dotsC1": "#144c6f",
+    "dotsC2": "#69c3c4",
+    "crmShow": false,
+    "crmUF": "SP",
+    "crmNum": "",
+    "rqes": [
+     {
+      "esp": "",
+      "num": ""
+     }
+    ],
+    "crmPos": "above"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "1vn3srdpdf",
+   "nome": "Dr. Breno Gusmão",
+   "L": {
+    "title": "Dr. Breno Gusmão",
+    "desc": "Médico Hematologista da BP Hospital Beneficência\nPortuguesa de São Paulo",
+    "brand": "hemo",
+    "cColor": "#dc2828",
+    "dotsC1": "#dc2828",
+    "dotsC2": "#f58b88",
+    "crmShow": true,
+    "crmUF": "SP",
+    "crmNum": "166471",
+    "rqes": [
+     {
+      "esp": "",
+      "num": "52839"
+     }
+    ],
+    "crmPos": "below"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "y7q10ltlbc",
+   "nome": "Dra. Cláudia Souza",
+   "L": {
+    "title": "Dra. Cláudia Souza",
+    "desc": "Graduação pela Universidade Federal de Minas Gerais\nResidência médica em Pediatria e Hematologia no Hospital das\nClínicas UFMG, Hematologista pediatra do Hospital Infantil São\nCamilo Unimed Belo Horizonte, Coordenadora da Hematologia\nPediátrica do Cancer Center Oncoclínicas Belo Horizonte.",
+    "brand": "tribemd",
+    "cColor": "#563f99",
+    "dotsC1": "#563f99",
+    "dotsC2": "#7f7f7f",
+    "crmShow": true,
+    "crmUF": "MG",
+    "crmNum": "",
+    "rqes": [
+     {
+      "esp": "",
+      "num": "13769"
+     }
+    ],
+    "crmPos": "above"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "s51w717rap",
+   "nome": "Dr. Daniel Martinez",
+   "L": {
+    "title": "Dr. Daniel Martinez",
+    "desc": "Médico Psiquiatra pela USP, International Fellow pela American\nPsychiatric Association, MBA em Gestão de Saúde pela FGV, Certified\nLifestyle Medicine Physician pelo International Board of Lifestyle Medicine",
+    "brand": "tribemd",
+    "cColor": "#563f99",
+    "dotsC1": "#563f99",
+    "dotsC2": "#7f7f7f",
+    "crmShow": true,
+    "crmUF": "SP",
+    "crmNum": "134818",
+    "rqes": [
+     {
+      "esp": "",
+      "num": "40369"
+     }
+    ],
+    "crmPos": "above"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "ncrp2f1bd3",
+   "nome": "Dr. Danilo Tavares",
+   "L": {
+    "title": "Dr. Danilo Tavares",
+    "desc": "Hematologista da rede Américas, Clínica CENTRON e do Hospital\nSão Lucas Copacabana/RJ",
+    "brand": "hemo",
+    "cColor": "#dc2828",
+    "dotsC1": "#dc2828",
+    "dotsC2": "#f58b88",
+    "crmShow": true,
+    "crmUF": "RJ",
+    "crmNum": "5291038-4",
+    "rqes": [
+     {
+      "esp": "",
+      "num": "23954"
+     }
+    ],
+    "crmPos": "above"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "g52nb2y3af",
+   "nome": "Dr. João Pedro Dutra",
+   "L": {
+    "title": "Dr. João Pedro Dutra",
+    "desc": "Cardiologista e Coordenador da Pós-Graduação em Cardio-Oncologia\nda TribeMD Academy. Master em Cardio-Onco-Hematologia pela\nSEIC/Universidad Francisco de Vitoria, Madrid, e certificado em\nCardio-Oncologia pela International Cardio-Oncology Society.",
+    "brand": "tribemd",
+    "cColor": "#563f99",
+    "dotsC1": "#563f99",
+    "dotsC2": "#7f7f7f",
+    "crmShow": false,
+    "crmUF": "SP",
+    "crmNum": "",
+    "rqes": [
+     {
+      "esp": "",
+      "num": ""
+     }
+    ],
+    "crmPos": "above"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "x3qplanf42",
+   "nome": "Dr. João Ricardo Fernandes",
+   "L": {
+    "title": "Dr. João Ricardo Fernandes",
+    "desc": "Um dos autores da Diretriz Brasileira de Valvopatias\ne presidente do Departamento de Cardiologia\nClínica da SBC.",
+    "brand": "tribemd",
+    "cColor": "#563f99",
+    "dotsC1": "#563f99",
+    "dotsC2": "#7f7f7f",
+    "crmShow": true,
+    "crmUF": "SP",
+    "crmNum": "116051",
+    "rqes": [
+     {
+      "esp": "",
+      "num": ""
+     }
+    ],
+    "crmPos": "above"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "qkpb2yjup7",
+   "nome": "Dra. Mariana Michalovski",
+   "L": {
+    "title": "Dra. Mariana Michalovski",
+    "desc": "Professora Adjunta do Departamento de Pediatria da UFRGS\nChefe da unidade de Internação de Oncohematologia Pediátrica e\ndo Laboratório de Pediatria Translacional do Hospital das Clínicas\nde Porto Alegre. Presidente da Sociedade Brasileira de Oncologia\nPediátrica (SOBOPE) e Membro do Comitê de Pediatria da ABHH",
+    "brand": "tribemd",
+    "cColor": "#563f99",
+    "dotsC1": "#563f99",
+    "dotsC2": "#7f7f7f",
+    "crmShow": true,
+    "crmUF": "RS",
+    "crmNum": "24518",
+    "rqes": [
+     {
+      "esp": "",
+      "num": ""
+     }
+    ],
+    "crmPos": "above"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "qmgurilwuk",
+   "nome": "Dra. Natália Nunes",
+   "L": {
+    "title": "Dra. Natália Nunes",
+    "desc": "Médica oncologista Américas oncologia\ne Hospital Universitário dos Servidores do\nEstado - Unirio.",
+    "brand": "tribemd",
+    "cColor": "#563f99",
+    "dotsC1": "#563f99",
+    "dotsC2": "#7f7f7f",
+    "crmShow": false,
+    "crmUF": "SP",
+    "crmNum": "",
+    "rqes": [
+     {
+      "esp": "",
+      "num": ""
+     }
+    ],
+    "crmPos": "above"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  },
+  {
+   "id": "jisikdwydk",
+   "nome": "Dra. Viviany Viana",
+   "L": {
+    "title": "Dra. Viviany Viana",
+    "desc": "Cancerologista e Hematologista Pediátrica Hospital Infantil\nAlbert Sabin",
+    "brand": "tribemd",
+    "cColor": "#563f99",
+    "dotsC1": "#563f99",
+    "dotsC2": "#7f7f7f",
+    "crmShow": true,
+    "crmUF": "CE",
+    "crmNum": "10293",
+    "rqes": [
+     {
+      "esp": "",
+      "num": ""
+     }
+    ],
+    "crmPos": "above"
+   },
+   "criadoEm": "2026-12-16T12:29:46.923101Z"
+  }
+ ]
 }
