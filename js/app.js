@@ -227,6 +227,7 @@ function refreshCuts(){
         ${c.issues.length ? `<span class="iss">Linha ${c.line}: ${esc(c.issues.join(", "))}</span>` : ""}
       </div>`).join("") + parsed.problems.map(p => `<div class="empty">Linha ${p.line}: ${esc(p.msg)}</div>`).join("");
   }
+  $("cutWhole").disabled = !P.source?.duration;
   const okCount = parsed.cuts.filter(c => c.ok).length;
   $("build").disabled = !P.source || !okCount;
   $("build").textContent = built ? `Atualizar a timeline (${okCount} corte${okCount === 1 ? "" : "s"}) →` : `Importar para a timeline${okCount ? ` (${okCount} corte${okCount > 1 ? "s" : ""})` : ""} →`;
@@ -236,6 +237,14 @@ function refreshCuts(){
   }
 }
 $("cutText").addEventListener("input", refreshCuts);
+/* usar o vídeo todo: escreve na lista um corte único, do começo ao fim (a lista continua editável) */
+$("cutWhole").addEventListener("click", () => {
+  if (!P.source?.duration) return;
+  const d = Math.floor(P.source.duration * 10) / 10, p2 = n => String(n).padStart(2, "0");
+  const tc = t => { const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = (t % 60).toFixed(1).padStart(4, "0"); return (h ? h + ":" + p2(m) : p2(m)) + ":" + s; };
+  if ($("cutText").value.trim() && !confirm("Trocar a lista de cortes atual por um corte único com o vídeo inteiro?")) return;
+  $("cutText").value = `1. ${tc(0)}–${tc(d)} — Vídeo inteiro`; refreshCuts();
+});
 
 
 /* ---------- lettering do speaker por corte: cada corte tem um campo de busca no banco; vazio = sem lettering ---------- */

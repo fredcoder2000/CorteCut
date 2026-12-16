@@ -179,6 +179,7 @@
           <b>Lista de cortes</b>
           <p class="hint">Cole em qualquer formato. Cada linha com dois tempos vira um corte; o texto vira a descrição. Em cada corte, busque no banco o lettering de quem fala: ele entra no começo do corte. Campo vazio não adiciona nada. Ex.: <code>1. 00:12–00:32 — Apresentação</code>, <code>01:14 - 01:42</code>, SRT.</p>
           <textarea id="cutText" rows="7" spellcheck="false" placeholder="1. 00:12–00:32 — Remo apresenta…&#10;2. 01:14–01:42 — &quot;Fui aluno da primeira turma…&quot;&#10;3. 03:48–04:06 — &quot;Nas aulas a gente tinha aula com quem faz os trials…&quot;"></textarea>
+          <div class="row"><button id="cutWhole" type="button" class="seg" disabled>Usar o vídeo todo</button><span class="hint" style="margin:0">Sem lista de cortes: o vídeo inteiro entra como um corte só, e você corta depois na timeline.</span></div>
           <div id="cutTable" class="cuttable" aria-live="polite"></div>
         </div>
         <div class="impsec">

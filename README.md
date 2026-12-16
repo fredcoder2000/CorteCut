@@ -21,6 +21,7 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 - **Legendas automáticas** (animação Pop): a fala de cada corte é transcrita logo depois da importação, no navegador (Whisper; na primeira vez baixa 80 a 250 MB) ou pela Groq (veja abaixo). As transcrições ficam guardadas, então remontar ou aparar não transcreve de novo.
 - **Enquadrar no rosto:** o app acha o rosto de quem fala em cada corte (detector de ~15 MB, baixado na primeira vez). No **Square** o vídeo centraliza e aproxima no rosto (até 1,8×, com o rosto ocupando uns 30% da altura e os olhos um pouco acima do meio); no **Reels** centraliza sem aproximar; o **Wide** continua mostrando o vídeo inteiro. Funciona com vídeos horizontais e verticais, e o botão **Reframe on face** refaz um corte.
 - **Zoom in leve em cada corte** (ligado por padrão): cria a camada **Zoom** com um zoom lento em cada corte inteiro, entrando no rosto. Escolha a intensidade na importação (5%, 8%, 12% ou 20%).
+- **Usar o vídeo todo:** botão abaixo da lista de cortes. Escreve na lista um corte único, do começo ao fim do vídeo, para quem quer editar sem lista (cortar depois na timeline, com a navalha).
 - **Importar para a timeline** fecha a janela e monta tudo. Para mudar a lista depois, use o ícone verde **Vídeo principal**, à esquerda.
 
 **2. Edit** (os termos da edição ficam em inglês, como no Premiere)
