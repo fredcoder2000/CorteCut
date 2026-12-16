@@ -372,8 +372,12 @@ function drawCaption(ctx, o, cs, T, avoid = []){
   // máquina de escrever: quantas letras já apareceram
   const nChars = b.lines.reduce((n, l) => n + l.length, 0);
   let shown = anim === "type" ? Math.floor(ta / Math.min(0.045, (o.dur * 0.6) / Math.max(1, nChars))) : Infinity;
+  // escrita suave: as letras entram da esquerda para a direita, com a frente esfumada (cada letra aparece aos poucos e desliza um pouco)
+  const SOFT = 7, front = anim === "typefade" ? ta / Math.min(0.03, (o.dur * 0.5) / Math.max(1, nChars)) : Infinity;
+  let cBase = 0;
+  const boxIn = anim === "typefade" ? clamp01(ta / 0.16) : 1;       // na escrita suave o fundo entra num fade curto
   if (cs.box && cs.boxMode === "block" && (anim !== "type" || shown > 0)){
-    ctx.globalAlpha = cs.boxAlpha * alpha; ctx.fillStyle = cs.boxColor;
+    ctx.globalAlpha = cs.boxAlpha * alpha * boxIn; ctx.fillStyle = cs.boxColor;
     rr(W / 2 - maxW / 2 - pad, top - pad * 0.45, maxW + pad * 2, b.lines.length * b.lh + pad * 0.9, rad);
   }
   let wi = 0;
@@ -382,9 +386,18 @@ function drawCaption(ctx, o, cs, T, avoid = []){
     let l = full;
     if (anim === "type"){ l = full.slice(0, Math.max(0, shown)); shown -= full.length; if (!l) return; }
     if (cs.box && cs.boxMode !== "block"){
-      ctx.globalAlpha = cs.boxAlpha * alpha; ctx.fillStyle = cs.boxColor;
+      ctx.globalAlpha = cs.boxAlpha * alpha * boxIn; ctx.fillStyle = cs.boxColor;
       const w = anim === "type" ? ctx.measureText(l).width : widths[i];
       rr(x0 - pad, cy - b.lh / 2, w + pad * 2, b.lh, rad);
+    }
+    if (anim === "typefade"){
+      let x = x0;
+      for (let c = 0; c < full.length; c++){
+        const chr = full[c], a = clamp01((front - (cBase + c)) / SOFT), cw = ctx.measureText(full.slice(0, c + 1)).width - ctx.measureText(full.slice(0, c)).width;
+        if (a > 0 && chr !== " ") text(chr, x - (1 - a) * cs.size * 0.28, cy, cs.color, a);
+        x += cw;
+      }
+      cBase += full.length; return;
     }
     if (!words){ text(l, x0, cy, cs.color, 1); return; }
     const parts = l.split(" "); let prefix = "";

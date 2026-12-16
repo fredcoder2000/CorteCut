@@ -1886,7 +1886,7 @@ const CAP_PRESETS = {
   "Classic": { anim: "pop", font: "Montserrat", weight: 700, color: "#ffffff", box: true, boxColor: "#000000", boxAlpha: 0.62, boxMode: "line", outline: false, shadow: false },
   "Karaoke": { anim: "words", reveal: false, hiMode: "box", hi: "#ffe066", hiText: "#0e100f", font: "Poppins", weight: 800, color: "#ffffff", box: false, outline: true, outColor: "#000000", outW: 0.18, shadow: true, shAlpha: 0.5, shBlur: 0.2, shY: 0.05 },
   "Bold outline": { anim: "pop", font: "Anton", weight: 500, upper: true, color: "#ffffff", box: false, outline: true, outColor: "#000000", outW: 0.2, shadow: false, spacing: 0.02 },
-  "Soft shadow": { anim: "fade", font: "Inter Tight", weight: 700, color: "#ffffff", box: false, outline: false, shadow: true, shColor: "#000000", shAlpha: 0.8, shBlur: 0.35, shY: 0.05, outAnim: "fade" },
+  "Soft shadow": { anim: "slide", font: "Inter Tight", weight: 700, color: "#ffffff", box: false, outline: false, shadow: true, shColor: "#000000", shAlpha: 0.8, shBlur: 0.35, shY: 0.05, outAnim: "fade" },
   "Block": { anim: "slide", font: "Montserrat", weight: 800, color: "#0e100f", box: true, boxColor: "#ffffff", boxAlpha: 1, boxMode: "block", boxRadius: 0.3, boxPad: 0.42, outline: false, shadow: false },
   "Propor": { anim: "words", reveal: false, hiMode: "color", hi: "#0e100f", font: "Montserrat", weight: 600, italic: true, color: "#ffffff", box: true, boxColor: "#f0502d", boxAlpha: 1, boxMode: "block", boxRadius: 0.34, boxPad: 0.5, outline: false, shadow: false, outAnim: "fade" },
   "Typewriter": { anim: "type", font: "DM Sans", weight: 700, color: "#ffffff", box: true, boxColor: "#000000", boxAlpha: 0.75, boxMode: "line", boxRadius: 0.06, outline: false, shadow: false },
@@ -1992,7 +1992,9 @@ function fillInspector(){
   insp.querySelectorAll("[data-capstyle]").forEach(b => b.setAttribute("aria-pressed", String(P.capStyle.style === b.dataset.capstyle)));
   insp.querySelectorAll("[data-fitbg]").forEach(b => b.setAttribute("aria-pressed", String((objFor("frame")?.bg ?? FIT_DEFAULTS.bg) === b.dataset.fitbg)));
   insp.querySelectorAll("[data-capanim]").forEach(b => b.setAttribute("aria-pressed", String((P.capStyle.anim || "pop") === b.dataset.capanim)));
-  insp.querySelectorAll("[data-capset]").forEach(b => { const [k, v] = b.dataset.capset.split(":"); b.setAttribute("aria-pressed", String((P.capStyle[k] ?? CAP_DEFAULTS[k]) === v)); });
+  insp.querySelectorAll("[data-capset]").forEach(b => { const [k, v] = b.dataset.capset.split(":"); b.setAttribute("aria-pressed", String(String(P.capStyle[k] ?? CAP_DEFAULTS[k]) === v)); });
+  insp.querySelectorAll("[data-captog]").forEach(b => b.setAttribute("aria-pressed", String(!!P.capStyle[b.dataset.captog])));
+  if ((P.capStyle.anim || "pop") === "fade") insp.querySelector('[data-capanim="slide"]')?.setAttribute("aria-pressed", "true");   // projetos antigos com Fade up
   insp.querySelectorAll("[data-fit]").forEach(b => b.setAttribute("aria-pressed", String(selObj() && fitOf(selObj(), fmt) === b.dataset.fit)));
   insp.querySelectorAll("[data-zfollow]").forEach(b => b.setAttribute("aria-pressed", String(objFor("zoom")?.follow === b.dataset.zfollow)));
   insp.querySelectorAll("[data-zease]").forEach(b => b.setAttribute("aria-pressed", String((objFor("zoom")?.ease || "smooth") === b.dataset.zease)));
@@ -2197,9 +2199,9 @@ function renderInspector(){
       </div>
       <details class="sec capsec" open><summary>Animation</summary>
         <p class="hint" style="margin:0">Hover a button to preview it.</p>
-        <div class="row"><button class="seg" data-capanim="pop">Pop</button><button class="seg" data-capanim="fade">Fade up</button><button class="seg" data-capanim="slide">Slide up</button><button class="seg" data-capanim="zoom">Zoom in</button><button class="seg" data-capanim="type">Typewriter</button><button class="seg" data-capanim="words">Word by word</button><button class="seg" data-capanim="none">None</button></div>
+        <div class="row"><button class="seg" data-capanim="pop">Pop</button><button class="seg" data-capanim="slide">Slide up</button><button class="seg" data-capanim="zoom">Zoom in</button><button class="seg" data-capanim="type">Typewriter</button><button class="seg" data-capanim="typefade">Soft type</button><button class="seg" data-capanim="words">Word by word</button><button class="seg" data-capanim="none">None</button></div>
         ${range("speed", "Speed", 0.4, 2.5, 0.05, "cap", "x")}
-        <div class="f"><label>Exit animation (end of each caption)</label><div class="row"><button class="seg" data-capset="outAnim:none">None</button><button class="seg" data-capset="outAnim:fade">Fade out</button><button class="seg" data-capset="outAnim:pop">Pop out</button><button class="seg" data-capset="outAnim:down">Slide down</button><button class="seg" data-capset="outAnim:up">Slide up</button><button class="seg" data-capset="outAnim:zoom">Zoom out</button></div></div>
+        <div class="f"><label>Exit animation (end of each caption)</label><div class="row"><button class="seg" data-capset="outAnim:none">None</button><button class="seg" data-capset="outAnim:fade">Fade out</button><button class="seg" data-capset="outAnim:pop">Pop out</button><button class="seg" data-capset="outAnim:down">Slide down</button><button class="seg" data-capset="outAnim:up">Slide up</button></div></div>
         <div class="f"><label>Word by word: highlight</label><div class="row"><button class="seg" data-capset="hiMode:color">Color</button><button class="seg" data-capset="hiMode:box">Box</button><button class="seg" data-capset="hiMode:scale">Grow</button></div></div>
         ${colorF("hi", "Highlight color")}
         ${colorF("hiText", "Text on highlight box")}
@@ -2209,10 +2211,14 @@ function renderInspector(){
         <div class="fields">
           <div class="f full"><label>Font (type to search all Google Fonts)</label><input type="text" list="gfList" id="capFont" value="${esc(cs.font)}" placeholder="Montserrat, Poppins, Bebas Neue…" autocomplete="off" spellcheck="false">
             <div class="row fontquick">${Object.keys(CAP_FONTS).map(f => `<button class="seg" data-capfont="${f}" style="font-family:'${f}',sans-serif">${f}</button>`).join("")}</div></div>
-          <div class="f"><label>Weight</label><select data-obj="cap" data-k="weight" data-t="num"><option value="500">Medium</option><option value="600">SemiBold</option><option value="700">Bold</option><option value="800">ExtraBold</option><option value="900">Black</option></select></div>
+          <div class="f full"><label>Weight and style</label><div class="row fontstyle">
+            ${[[500, "Medium"], [600, "SemiBold"], [700, "Bold"], [800, "ExtraBold"], [900, "Black"]].map(([w, n]) => `<button class="seg ico" data-capset="weight:${w}" title="${n}" aria-label="${n}"><span style="font-weight:${w}">A</span></button>`).join("")}
+            <i class="vsep" aria-hidden="true"></i>
+            <button class="seg ico" data-captog="italic" title="Italic" aria-label="Italic"><span style="font-style:italic;font-family:Georgia,serif;font-weight:700">I</span></button>
+            <button class="seg ico" data-captog="upper" title="All caps" aria-label="All caps"><span style="font-weight:800;letter-spacing:.02em">AA</span></button>
+          </div></div>
         </div>
         ${colorF("color", "Text color")}
-        <div class="row">${check("italic", "Italic", "cap")}${check("upper", "All caps", "cap")}</div>
         ${range("size", `Size (${FORMATS[fmt].short}, px)`, 24, 130, 1, "capf")}
         ${range("spacing", "Letter spacing", -0.05, 0.3, 0.005, "cap")}
         ${range("lineH", "Line height", 0.95, 1.8, 0.01, "cap")}
@@ -2357,7 +2363,8 @@ function bindExtras(o){
   on("capNext", () => { const c = selObj(); addCaption(c.start + c.dur); });
   insp.querySelectorAll("[data-capstyle]").forEach(b => b.addEventListener("click", () => { P.capStyle.style = b.dataset.capstyle; commit(); renderInspector(); player.invalidate(); }));
   const capReplay = () => { const c = selObj(); if (c?.kind === "caption"){ player.seek(c.start); player.play(); } else player.invalidate(); };
-  insp.querySelectorAll("[data-capset]").forEach(b => b.addEventListener("click", () => { const [k, v] = b.dataset.capset.split(":"); P.capStyle[k] = v; commit(); fillInspector();
+  insp.querySelectorAll("[data-capset]").forEach(b => b.addEventListener("click", () => { const [k, v] = b.dataset.capset.split(":"); P.capStyle[k] = k === "weight" ? +v : v; commit(); fillInspector();
+    if (k === "weight"){ loadCapFont(); drawCapThumbs(); }
     if (k === "hiMode") capReplay();
     else if (k === "outAnim"){ const c = selObj(); if (c?.kind === "caption" && v !== "none"){ player.seek(Math.max(c.start, c.start + c.dur - 0.7)); player.play(); } else player.invalidate(); }   // mostra a saída
     else player.invalidate(); }));
@@ -2386,6 +2393,7 @@ function bindExtras(o){
     b.addEventListener("pointerenter", () => capHoverShow(b));
     b.addEventListener("pointerleave", capHoverHide);
   });
+  insp.querySelectorAll("[data-captog]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.captog; P.capStyle[k] = !P.capStyle[k]; commit(); fillInspector(); loadCapFont(); drawCapThumbs(); player.invalidate(); }));
   insp.querySelectorAll("[data-capcolor]").forEach(b => b.addEventListener("click", () => { const [k, v] = b.dataset.capcolor.split(":"); P.capStyle[k] = v; commit(); fillInspector(); drawCapThumbs(); player.invalidate(); }));
   const setFont = name => { name = String(name || "").trim(); if (!name) return; P.capStyle.font = name; commit(); if ($("capFont")) $("capFont").value = name; loadCapFont(true); };
   $("capFont")?.addEventListener("change", e => setFont(e.target.value));
