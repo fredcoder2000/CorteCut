@@ -3,7 +3,7 @@
    no início do próximo corte) para as emendas ficarem sem engasgo. Letterings, mídias e trilha são
    desenhados/sincronizados por cima a cada quadro. */
 
-import { W, H, drawFrame, drawSafeZones, clipAt, totalDuration, clipsDuration, isActive, useFormat, mediaIdOf, FORMAT_IDS } from "./compose.js";
+import { W, H, drawFrame, drawSafeZones, clipAt, totalDuration, clipsDuration, clipFade, isActive, useFormat, mediaIdOf, FORMAT_IDS } from "./compose.js";
 import { musicGain, musicSegs } from "./audio.js";
 
 export class Player {
@@ -95,7 +95,7 @@ export class Player {
       else { v.clipId = at.clip.id; v.currentTime = at.src; }
       force = true;
     } else if (force || Math.abs(v.currentTime - at.src) > 0.3){ if (!v.seeking) v.currentTime = at.src; }
-    v.volume = p.origMute || at.clip.mute ? 0 : Math.min(1, p.origVol * (at.clip.vol ?? 1)); v.muted = !!(p.origMute || at.clip.mute);
+    v.volume = p.origMute || at.clip.mute ? 0 : Math.min(1, p.origVol * (at.clip.vol ?? 1) * clipFade(at.clip, this.T - at.start)); v.muted = !!(p.origMute || at.clip.mute);
     if (this.rate < 0) return;
     if (v.playbackRate !== this.rate) v.playbackRate = this.rate;
     if (v.paused) v.play().catch(() => {});

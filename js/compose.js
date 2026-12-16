@@ -61,6 +61,13 @@ export function clipAt(p, T){
   }
   return null;
 }
+/* fade do corte do vídeo principal: 0 a 1 no instante t (segundos desde o começo do corte); vale para imagem e som */
+export function clipFade(c, t){
+  const d = c.out - c.in; let g = 1;
+  if (c.fadeIn > 0) g = Math.min(g, t / c.fadeIn);
+  if (c.fadeOut > 0) g = Math.min(g, (d - t) / c.fadeOut);
+  return Math.max(0, Math.min(1, g));
+}
 export const isActive = (o, T) => T >= o.start && T < o.start + o.dur;
 
 /* ---------- lettering (um motor por item, refeito só quando os campos mudam) ---------- */
@@ -213,6 +220,8 @@ export function drawFrame(ctx, p, T, src, scale = 1, fid){
       const c = at.clip, d = c.out - c.in, z = zoomAt(c, d > 0 ? (T - at.start) / d : 0, el.videoWidth || el.naturalWidth, el.videoHeight || el.naturalHeight);
       if (z){ ctx.save(); ctx.translate(z.fx, z.fy); ctx.scale(z.s, z.s); ctx.translate(-z.fx, -z.fy); drawMain(ctx, el, frameOf(c)); ctx.restore(); }
       else drawMain(ctx, el, frameOf(c));
+      const fg = clipFade(c, T - at.start);                    // fade in / fade out do corte: escurece até o preto
+      if (fg < 1){ ctx.globalAlpha = 1 - fg; ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
     }
   }
   const list = p.overlays.filter(o => o.kind !== "caption" && isActive(o, T)).sort((a, b) => a.track - b.track);

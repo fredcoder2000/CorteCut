@@ -171,20 +171,11 @@
           <video id="srcVideo" controls playsinline preload="auto"></video>
           <div class="row between"><span id="srcInfo" class="muted small"></span><label class="btn seg" for="fileSource">Trocar vídeo</label></div>
         </div>
-        <div class="impsec">
-          <b>Speakers</b>
-          <p class="hint">Escolha no banco quem aparece no vídeo. O lettering de cada um entra na timeline no começo dos cortes em que ele fala.</p>
-          <div id="spkChips" class="chips"></div>
-          <div class="pick">
-            <input id="spkSearch" type="text" placeholder="Buscar no banco de letterings (nome, CRM…)" autocomplete="off" spellcheck="false" aria-label="Buscar speaker no banco">
-            <div id="spkList" class="picklist" hidden></div>
-          </div>
-        </div>
       </section>
       <section class="impcol">
         <div class="impsec">
           <b>Lista de cortes</b>
-          <p class="hint">Cole em qualquer formato. Cada linha com dois tempos vira um corte; o texto vira a descrição. Ex.: <code>1. 00:12–00:32 — Apresentação</code>, <code>01:14 - 01:42</code>, SRT.</p>
+          <p class="hint">Cole em qualquer formato. Cada linha com dois tempos vira um corte; o texto vira a descrição. Em cada corte, busque no banco o lettering de quem fala: ele entra no começo do corte. Campo vazio não adiciona nada. Ex.: <code>1. 00:12–00:32 — Apresentação</code>, <code>01:14 - 01:42</code>, SRT.</p>
           <textarea id="cutText" rows="7" spellcheck="false" placeholder="1. 00:12–00:32 — Remo apresenta…&#10;2. 01:14–01:42 — &quot;Fui aluno da primeira turma…&quot;&#10;3. 03:48–04:06 — &quot;Nas aulas a gente tinha aula com quem faz os trials…&quot;"></textarea>
           <div id="cutTable" class="cuttable" aria-live="polite"></div>
         </div>

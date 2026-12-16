@@ -79,8 +79,8 @@ document.addEventListener("keydown", e => {
 });
 let importBusy = false;
 function openImport(){
-  openModal("importDlg"); refreshCuts(); renderSpeakers();
-  if (!db.loaded) loadDB().then(() => renderSpeakers()).catch(() => {});
+  openModal("importDlg"); refreshCuts();
+  if (!db.loaded) loadDB().catch(() => {});
   setTimeout(() => (P.source ? $("cutText") : $("drop")).focus(), 30);
 }
 $("railImport").addEventListener("click", openImport);
@@ -161,10 +161,9 @@ function refreshCuts(){
         <span class="n">${i + 1}</span>
         <span class="t">${fmtTime(c.start, 1)} → ${fmtTime(c.end, 1)}</span>
         <span class="d">${c.end > c.start ? (c.end - c.start).toFixed(1) + "s" : "—"}</span>
-        <span class="l" title="${esc(c.label)}">${esc(c.label) || '<span class="muted">sem descrição</span>'}</span>
+        <span class="l pick" title="${esc(c.label)}"><input type="text" data-cl="${i}" value="${esc(cutLet[i] ? entryName(cutLet[i]) : "")}" placeholder="Lettering do speaker (buscar no banco)" autocomplete="off" spellcheck="false" aria-label="Lettering do speaker no corte ${i + 1}" ${c.ok ? "" : "disabled"}></span>
         <button class="seg" data-prev="${i}" ${c.ok && P.source ? "" : "disabled"} aria-label="Assistir corte ${i + 1}">▶</button>
         ${c.issues.length ? `<span class="iss">Linha ${c.line}: ${esc(c.issues.join(", "))}</span>` : ""}
-        ${c.ok && speakers.length > 1 ? `<label class="spk">Speaker <select data-spk="${i}"><option value="-1">— nenhum —</option>${speakers.map((sp, j) => `<option value="${j}"${spkOf(i) === j ? " selected" : ""}>${esc(entryName(sp))}</option>`).join("")}</select></label>` : ""}
       </div>`).join("") + parsed.problems.map(p => `<div class="empty">Linha ${p.line}: ${esc(p.msg)}</div>`).join("");
   }
   const okCount = parsed.cuts.filter(c => c.ok).length;
@@ -176,51 +175,38 @@ function refreshCuts(){
   }
 }
 $("cutText").addEventListener("input", refreshCuts);
-$("cutTable").addEventListener("change", e => { const s = e.target.closest("[data-spk]"); if (s) cutSpk[+s.dataset.spk] = +s.value; });
 
-/* ---------- speakers: letterings do banco que entram sozinhos na timeline ---------- */
-let speakers = [];                 // entradas do banco escolhidas para este vídeo
-let cutSpk = {};                   // corte → índice do speaker (-1 = nenhum); sem escolha = o primeiro
-const spkOf = i => cutSpk[i] ?? (speakers.length ? 0 : -1);
-function renderSpeakers(){
-  $("spkChips").innerHTML = speakers.map((sp, i) => `<span class="chip-s">${speakers.length > 1 ? `<i>${i + 1}</i>` : ""}${esc(entryName(sp))}<button data-rmspk="${i}" aria-label="Tirar ${esc(entryName(sp))}">×</button></span>`).join("");
-  refreshCuts();
-}
+
+/* ---------- lettering do speaker por corte: cada corte tem um campo de busca no banco; vazio = sem lettering ---------- */
+const cutLet = {};                 // número do corte na lista → entrada do banco escolhida
+const spkPop = document.createElement("div"); spkPop.className = "picklist"; spkPop.hidden = true;
+let spkFor = null;                 // campo que está com a lista aberta
 function renderSpkList(){
-  const q = $("spkSearch").value, list = $("spkList");
-  const res = searchDB(q).filter(e => !speakers.some(s => s.id === e.id)).slice(0, 30);
-  list.innerHTML = res.length ? res.map(e => `<button data-addspk="${esc(e.id)}"><b>${esc(entryName(e))}${e.local ? '<span class="tag">só neste navegador</span>' : ""}</b><span>${esc(String(e.L?.desc || "").split("\n")[0])}${e.L?.crmNum ? " · CRM " + esc(e.L.crmUF || "") + " " + esc(e.L.crmNum) : ""}</span></button>`).join("")
+  if (!spkFor) return;
+  const res = searchDB(spkFor.value).slice(0, 30);
+  spkPop.innerHTML = res.length ? res.map(e => `<button type="button" data-addspk="${esc(e.id)}"><b>${esc(entryName(e))}${e.local ? '<span class="tag">só neste navegador</span>' : ""}</b><span>${esc(String(e.L?.desc || "").split("\n")[0])}${e.L?.crmNum ? " · CRM " + esc(e.L.crmUF || "") + " " + esc(e.L.crmNum) : ""}</span></button>`).join("")
     : `<div class="none">${db.loaded ? (db.items.length ? "Nenhum lettering com esse nome." : "O banco ainda está vazio. Crie letterings na aba Lettering e clique em Salvar no banco.") : "Carregando o banco…"}</div>`;
-  list.hidden = false;
+  spkFor.parentElement.appendChild(spkPop); spkPop.hidden = false;
 }
-$("spkSearch").addEventListener("focus", () => { renderSpkList(); if (!db.loaded) loadDB().then(renderSpkList).catch(() => {}); });
-$("spkSearch").addEventListener("input", renderSpkList);
-$("spkSearch").addEventListener("blur", () => setTimeout(() => { $("spkList").hidden = true; }, 180));
-$("spkList").addEventListener("mousedown", e => e.preventDefault());
-$("spkList").addEventListener("click", e => {
-  const b = e.target.closest("[data-addspk]"); if (!b) return;
+$("cutTable").addEventListener("focusin", e => { const inp = e.target.closest("[data-cl]"); if (!inp) return; spkFor = inp; inp.select(); renderSpkList(); if (!db.loaded) loadDB().then(renderSpkList).catch(() => {}); });
+$("cutTable").addEventListener("input", e => { const inp = e.target.closest("[data-cl]"); if (!inp) return; spkFor = inp; if (!inp.value.trim()) delete cutLet[+inp.dataset.cl]; renderSpkList(); });
+$("cutTable").addEventListener("focusout", e => { const inp = e.target.closest("[data-cl]"); if (!inp) return;
+  setTimeout(() => { if (spkFor === inp){ spkPop.hidden = true; spkFor = null; } const en = cutLet[+inp.dataset.cl]; inp.value = en ? entryName(en) : ""; }, 180); });   // texto solto, sem escolher da lista, não adiciona nada
+spkPop.addEventListener("mousedown", e => e.preventDefault());
+spkPop.addEventListener("click", e => {
+  const b = e.target.closest("[data-addspk]"); if (!b || !spkFor) return;
   const en = db.items.find(x => x.id === b.dataset.addspk); if (!en) return;
-  speakers.push(en); $("spkSearch").value = ""; $("spkList").hidden = true; renderSpeakers();
+  cutLet[+spkFor.dataset.cl] = en; spkFor.value = entryName(en); spkPop.hidden = true; spkFor.blur();
 });
-$("spkChips").addEventListener("click", e => {
-  const b = e.target.closest("[data-rmspk]"); if (!b) return;
-  const i = +b.dataset.rmspk; speakers.splice(i, 1);
-  for (const k in cutSpk){ if (cutSpk[k] === i) cutSpk[k] = -1; else if (cutSpk[k] > i) cutSpk[k]--; }
-  renderSpeakers();
-});
-/* coloca o lettering de cada speaker no começo dos cortes em que ele passa a falar */
+/* coloca na timeline o lettering escolhido em cada corte, logo no começo dele */
 function placeSpeakers(cuts){
   P.overlays = P.overlays.filter(o => !o.speaker);
-  if (!speakers.length) return 0;
-  const starts = clipStarts(P), total = totalDuration(P); let prev = -2, n = 0;
+  const starts = clipStarts(P), total = clipsDuration(P); let n = 0;
   P.clips.forEach((c, i) => {
-    const k = cuts[i] ?? -1;
-    if (k >= 0 && k !== prev){
-      const sp = speakers[k], T = r3(starts[i] + Math.min(0.4, (c.out - c.in) / 4)), dur = r3(Math.max(MIN_CLIP, Math.min(5, total - T)));
-      P.overlays.push({ id: uid(), kind: "lettering", speaker: sp.id, start: T, dur, track: 0, rel: { rx: 0, ry: 0, rs: 1 }, L: { ...L_DEFAULTS, ...sp.L, exitOn: sp.L?.exitOn ?? true } });
-      n++;
-    }
-    prev = k;
+    const sp = cuts[i]; if (!sp) return;
+    const T = r3(starts[i] + Math.min(0.4, (c.out - c.in) / 4)), dur = r3(Math.max(MIN_CLIP, Math.min(5, total - T)));
+    P.overlays.push({ id: uid(), kind: "lettering", speaker: sp.id, start: T, dur, track: 0, rel: { rx: 0, ry: 0, rs: 1 }, L: { ...L_DEFAULTS, ...sp.L, exitOn: sp.L?.exitOn ?? true } });
+    n++;
   });
   return n;
 }
@@ -240,7 +226,7 @@ async function build(){
   const cuts = parsed.cuts.map((c, i) => ({ c, i })).filter(x => x.c.ok && Math.min(x.c.end, S.duration) - x.c.start >= MIN_CLIP);
   if (!cuts.length) return;
   P.clips = cuts.map(({ c }) => ({ id: uid(), in: r3(c.start), out: r3(Math.min(c.end, S.duration)), label: c.label || "", frames: { reels: defaultFrame("reels"), square: defaultFrame("square"), wide: defaultFrame("wide") } }));
-  const clipSpk = cuts.map(({ i }) => spkOf(i));
+  const clipSpk = cuts.map(({ i }) => cutLet[i] || null);
   if ($("autoZoom").checked) for (const c of P.clips) c.zoom = newZoom(c);
   importBusy = true;
   log("info", `montando timeline com ${P.clips.length} corte(s)`);
@@ -1257,6 +1243,7 @@ function renderTimeline(forceWaves){
     const vy = 20 + (1 - cv) * (ROW_H.video - 8 - 40), vl = el.querySelector(".vline"), vg = el.querySelector(".vol");
     vl.style.top = (vy + 6) + "px"; vg.style.top = vy + "px"; vg.style.left = "12px"; vg.style.right = "12px"; vl.classList.toggle("off", !!c.mute);
     el.classList.toggle("muted", !!c.mute); muteBtn(el, c, "clip");
+    el.style.setProperty("--fi", ((c.fadeIn || 0) * pps).toFixed(1) + "px"); el.style.setProperty("--fo", ((c.fadeOut || 0) * pps).toFixed(1) + "px");
     wave(el, mainPeaks, c.in, c.out, "#e7dcff", forceWaves);
     if (c.zoom){
       const zid = "z:" + c.id; seen.add(zid);
@@ -1500,18 +1487,25 @@ itemsLayer.addEventListener("pointerup", endDrag);
 itemsLayer.addEventListener("pointercancel", endDrag);
 
 /* ---- clicar na régua / fundo: mover o cursor ---- */
-let scrubbing = false, marq = null;
+let scrubbing = false, marq = null, scrubX = 0;
+/* arrastando o cursor: perto da borda visível da timeline ela rola junto (mais rápido quanto mais perto ou além da borda) */
+function scrubScroll(){
+  if (!scrubbing) return;
+  const r = scroll.getBoundingClientRect(), M = 48, over = scrubX > r.right - M ? scrubX - (r.right - M) : scrubX < r.left + M ? scrubX - (r.left + M) : 0;
+  if (over){ const before = scroll.scrollLeft; scroll.scrollLeft = before + clamp(over * 0.35, -40, 40); if (scroll.scrollLeft !== before) player.seek(timeAtX(scrubX)); }
+  requestAnimationFrame(scrubScroll);
+}
 const marqEl = document.createElement("div"); marqEl.className = "marquee"; marqEl.hidden = true; content.appendChild(marqEl);
 content.addEventListener("pointerdown", e => {
   if (e.target.closest(".item") || e.button !== 0) return;
   content.setPointerCapture(e.pointerId);
-  if (e.target.closest(".ruler")){ scrubbing = true; player.pause(); player.seek(timeAtX(e.clientX)); return; }
+  if (e.target.closest(".ruler")){ scrubbing = true; scrubX = e.clientX; player.pause(); player.seek(timeAtX(e.clientX)); requestAnimationFrame(scrubScroll); return; }
   // fundo da timeline: clique = mover o cursor; arrastar = caixa de seleção (como no Premiere)
   const r = content.getBoundingClientRect();
   marq = { x0: e.clientX - r.left, y0: e.clientY - r.top, add: e.shiftKey || e.ctrlKey || e.metaKey, base: e.shiftKey || e.ctrlKey || e.metaKey ? [...multi] : [], moved: false, cx: e.clientX };
 });
 content.addEventListener("pointermove", e => {
-  if (scrubbing){ player.seek(timeAtX(e.clientX)); return; }
+  if (scrubbing){ scrubX = e.clientX; player.seek(timeAtX(e.clientX)); return; }
   if (!marq) return;
   const r = content.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   if (!marq.moved && Math.hypot(x - marq.x0, y - marq.y0) < 4) return;
@@ -1600,7 +1594,8 @@ function normalize(){
   // projetos antigos: um enquadramento só (reels) e posições em px → enquadramento por formato e posições relativas
   for (const c of P.clips){ for (const fid of FORMAT_IDS) frameOf(c, fid); delete c.frame; }
   for (const o of P.overlays) if (o.kind !== "caption") relOf(o);
-  for (const c of P.clips){ c.in = clamp(c.in, 0, Math.max(0, sd - MIN_CLIP)); c.out = clamp(c.out, c.in + MIN_CLIP, sd); c.vol = clamp(c.vol ?? 1, 0, 1); }
+  for (const c of P.clips){ c.in = clamp(c.in, 0, Math.max(0, sd - MIN_CLIP)); c.out = clamp(c.out, c.in + MIN_CLIP, sd); c.vol = clamp(c.vol ?? 1, 0, 1);
+    const d = c.out - c.in; c.fadeIn = clamp(c.fadeIn ?? 0, 0, d / 2); c.fadeOut = clamp(c.fadeOut ?? 0, 0, d / 2); }
   const total = totalDuration(P), cend = clipsDuration(P);
   for (const o of P.overlays){
     // imagem ou vídeo pode começar até no fim do último corte e passar dele (o projeto estica); o resto fica dentro do projeto
@@ -1989,6 +1984,8 @@ function renderInspector(){
         ${timeIn("out", "Out (source)")}
         <div class="f"><span>Duration</span><b data-dur></b></div>
       </div>
+      <div class="sec"><b>Fade</b><div class="fields">${numIn("fadeIn", "Fade in (s)", 0, 30, 0.1)}${numIn("fadeOut", "Fade out (s)", 0, 30, 0.1)}</div>
+        <p class="hint" style="margin:0">Picture fades from/to black and the clip's sound fades with it.</p></div>
       <div class="sec"><b>Audio</b>${range("vol", "Volume", 0, 1, 0.01, "item", "%")}
         <div class="row"><button class="seg" id="clipMute" aria-pressed="${!!o.mute}">${o.mute ? "Unmute" : "Mute"}</button></div></div>
       <div class="sec"><b>Transform · ${FORMATS[fmt].label}</b>

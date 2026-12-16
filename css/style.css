@@ -435,3 +435,13 @@ button.x{width:36px;height:36px;padding:0;font-size:20px;background:transparent;
 .item.clip .vol:hover::after{background:rgba(255,255,255,.95)}
 .item.clip .mute{color:#fff;background:rgba(14,16,15,.35)}
 .item.clip.muted .wave{opacity:.35}
+
+/* lista de cortes: campo de busca do lettering do speaker em cada corte */
+.cut .l.pick{overflow:visible;position:relative}
+.cut .l.pick input{width:100%;padding:6px 11px;font-size:12.5px;border-radius:999px}
+.cut .l.pick .picklist{left:auto;right:0;width:min(420px,78vw);z-index:30}
+@media (max-width:560px){.cut .l.pick{display:block;grid-column:1/-1}}
+/* fade do corte do vídeo principal: cantos escurecidos na largura do fade */
+.item.clip::before,.item.clip::after{content:"";position:absolute;top:0;bottom:0;pointer-events:none;z-index:2}
+.item.clip::before{left:0;width:var(--fi,0px);background:linear-gradient(90deg,rgba(0,0,0,.6),transparent);border-radius:inherit}
+.item.clip::after{right:0;width:var(--fo,0px);background:linear-gradient(270deg,rgba(0,0,0,.6),transparent);border-radius:inherit}
