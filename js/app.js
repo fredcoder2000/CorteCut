@@ -5,7 +5,7 @@
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
 import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, ZOOM_DEFAULTS, zoomAt, mediaIdOf, fitOf } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
-import { decodeFile, computePeaks, drawPeaks } from "./audio.js";
+import { decodeFile, computePeaks, drawPeaks, musicSegs } from "./audio.js";
 import { openMainAudio, fillPeaks } from "./mainaudio.js";
 import { Player } from "./player.js";
 import { exportMp4, exportSupported } from "./export.js";
@@ -683,7 +683,8 @@ function liftLetterings(o){
 }
 function setMusic(m, start = 0){
   const total = totalDuration(P);
-  P.music = { mediaId: m.id, start: r3(start), in: 0, dur: r3(Math.max(MIN_CLIP, Math.min(m.duration || total, total - start))), vol: 0.35, fadeIn: 0.5, fadeOut: 2 };
+  P.musicMore = [];
+  P.music = { id: uid(), mediaId: m.id, start: r3(start), in: 0, dur: r3(Math.max(MIN_CLIP, Math.min(m.duration || total, total - start))), vol: 0.35, fadeIn: 0.5, fadeOut: 2 };
   player.setMusic(m.url); normalize(); commit();
   select({ type: "music", id: m.id }); renderTimeline();
 }
@@ -1120,19 +1121,25 @@ function renderTimeline(forceWaves){
     el.querySelector(".lbl").textContent = (offl ? "⚠ offline · " : "") + name;
     el.querySelector(".sub").textContent = o.dur.toFixed(1) + "s";
   }
-  if (P.music){
-    const m = media.get(P.music.mediaId), id = "music";
+  for (const mu of musicSegs(P)){
+    const m = media.get(mu.mediaId), id = mu.id;
     seen.add(id);
     const el = itemEl(id, "music", "music");
-    const mu = P.music; place(el, mu.start, mu.dur, "music");
+    place(el, mu.start, mu.dur, "music");
     el.classList.toggle("offline", !!m?.offline);
     el.querySelector(".lbl").textContent = (m?.offline ? "⚠ offline · " : "♪ ") + (m?.name || "Music");
     el.querySelector(".sub").textContent = `vol ${Math.round(mu.vol * 100)}%`;
     wave(el, m?.peaks, mu.in, mu.in + mu.dur, "#0e100f", forceWaves);
     const w = mu.dur * pps, fi = Math.min(w, mu.fadeIn * pps), fo = Math.min(w, mu.fadeOut * pps), hgt = ROW_H.music - 8;
-    el.querySelector("svg.fades").innerHTML = `<path d="M0 ${hgt} L${fi} 1 L${w - fo} 1 L${w} ${hgt}" fill="none" stroke="#fff" stroke-width="1.5" opacity=".85"/>`;
-    el.querySelector(".fi").style.left = (fi - 6) + "px";
-    el.querySelector(".fo").style.left = (w - fo - 6) + "px";
+    // envelope: sobe no fade in até a linha de volume e desce no fade out
+    const vy = 2 + (1 - mu.vol) * (hgt - 14);
+    el.querySelector("svg.fades").innerHTML = `<path d="M0 ${hgt} L${fi} ${vy} L${w - fo} ${vy} L${w} ${hgt}" fill="rgba(14,16,15,.16)" stroke="#fff" stroke-width="1.5"/>`;
+    // alças de fade: sempre um pouco para dentro da borda, para não disputar com o trim
+    const fiX = clamp(fi, 9, Math.max(9, w / 2 - 9)), foX = clamp(w - fo, Math.min(w - 9, w / 2 + 9), w - 9);
+    const fiE = el.querySelector(".fi"), foE = el.querySelector(".fo"), vE = el.querySelector(".vol");
+    fiE.style.left = (fiX - 9) + "px"; fiE.style.top = (vy - 9) + "px"; fiE.hidden = w < 44;
+    foE.style.left = (foX - 9) + "px"; foE.style.top = (vy - 9) + "px"; foE.hidden = w < 44;
+    vE.style.left = (fiX + 12) + "px"; vE.style.width = Math.max(0, foX - fiX - 24) + "px"; vE.style.top = (vy - 7) + "px";
   }
   for (const [id, el] of itemEls) if (!seen.has(id)){ el.remove(); itemEls.delete(id); }
   syncSelClasses();
@@ -1146,7 +1153,7 @@ function itemEl(id, type, kind){
     el = document.createElement("div");
     el.className = "item " + kind; el.dataset.id = id; el.dataset.type = type; el.dataset.kind = kind;
     el.style.pointerEvents = "auto";
-    el.innerHTML = `${type !== "ov" && type !== "zoom" ? '<canvas class="wave"></canvas>' : ""}${type === "music" ? '<svg class="fades"></svg><span class="fade fi" title="Fade in"></span><span class="fade fo" title="Fade out"></span>' : ""}<span class="lbl"></span><span class="sub"></span><span class="h h-l" title="Trim in"></span><span class="h h-r" title="Trim out"></span>`;
+    el.innerHTML = `${type !== "ov" && type !== "zoom" ? '<canvas class="wave"></canvas>' : ""}${type === "music" ? '<svg class="fades"></svg><span class="fade fi" title="Fade in"></span><span class="fade fo" title="Fade out"></span><span class="vol" title="Volume: drag up or down"></span>' : ""}<span class="lbl"></span><span class="sub"></span><span class="h h-l" title="Trim in"></span><span class="h h-r" title="Trim out"></span>`;
     itemsLayer.appendChild(el); itemEls.set(id, el);
   }
   return el;
@@ -1189,7 +1196,7 @@ function snapPoints(exclude){
   const pts = [0, totalDuration(P), player.T];             // cursor no instante em que o arraste começou
   let t = 0; for (const c of P.clips){ t += c.out - c.in; if (c.id !== exclude) pts.push(t); }
   for (const o of P.overlays) if (o.id !== exclude) pts.push(o.start, o.start + o.dur);
-  if (P.music && exclude !== "music") pts.push(P.music.start, P.music.start + P.music.dur);
+  for (const m of musicSegs(P)) if (m.id !== exclude) pts.push(m.start, m.start + m.dur);
   return pts;
 }
 function snapT(t, pts){ if (!snapOn) return null; const th = 8 / pps; let best = null; for (const p of pts) if (Math.abs(p - t) < th && (best == null || Math.abs(p - t) < Math.abs(best - t))) best = p; return best; }
@@ -1210,19 +1217,19 @@ itemsLayer.addEventListener("pointerdown", e => {
   }
   if (tool === "razor"){
     const T = timeAtX(e.clientX);
-    if (type === "clip") splitClipAt(T); else if (type === "ov") splitOverlayAt(P.overlays.find(o => o.id === id), T); else toast("Music can't be split: trim it by the edges.");
+    if (type === "clip") splitClipAt(T); else if (type === "ov") splitOverlayAt(P.overlays.find(o => o.id === id), T); else splitMusicAt(musicSegs(P).find(m => m.id === id), T);
     return;
   }
-  const sObj = { type, id: type === "music" ? P.music.mediaId : id };
+  const sObj = { type, id };
   if (e.shiftKey || e.ctrlKey || e.metaKey){ select(sObj, "toggle"); return; }
   if (multi.length > 1 && isSelKey(keyOf(sObj))) select(sObj, "keep"); else select(sObj);
   if (type === "clip" && multi.length < 2){ const i = P.clips.findIndex(c => c.id === id), st = clipStarts(P)[i], d = P.clips[i].out - P.clips[i].in; if (player.T < st || player.T >= st + d) player.seek(st + 0.001); }
   const cl = e.target.classList;
-  const part = cl.contains("h-l") ? "l" : cl.contains("h-r") ? "r" : cl.contains("fi") ? "fi" : cl.contains("fo") ? "fo" : "move";
-  const obj = type === "clip" ? P.clips.find(c => c.id === id) : type === "ov" ? P.overlays.find(o => o.id === id) : P.music;
+  const part = cl.contains("h-l") ? "l" : cl.contains("h-r") ? "r" : cl.contains("fi") ? "fi" : cl.contains("fo") ? "fo" : cl.contains("vol") ? "vol" : "move";
+  const obj = type === "clip" ? P.clips.find(c => c.id === id) : type === "ov" ? P.overlays.find(o => o.id === id) : musicSegs(P).find(m => m.id === id);
   // mover em grupo: as outras sobreposições/trilha selecionadas andam junto
   const group = part === "move" && type !== "clip" ? selItems().filter(x => x.type !== "clip" && x.o !== obj).map(x => ({ o: x.o, start: x.o.start })) : [];
-  drag = { type, id, part, obj, group, mod: e.shiftKey || e.ctrlKey || e.metaKey, x0: e.clientX, y0: e.clientY, orig: JSON.parse(JSON.stringify(obj)), moved: false, el: it, pts: snapPoints(type === "music" ? "music" : id) };
+  drag = { type, id, part, obj, group, mod: e.shiftKey || e.ctrlKey || e.metaKey, x0: e.clientX, y0: e.clientY, orig: JSON.parse(JSON.stringify(obj)), moved: false, el: it, pts: snapPoints(id) };
   it.setPointerCapture(e.pointerId);
 });
 itemsLayer.addEventListener("pointermove", e => {
@@ -1288,6 +1295,7 @@ itemsLayer.addEventListener("pointermove", e => {
       o.dur = r3(end - o.start);
     } else if (drag.part === "fi") o.fadeIn = r3(clamp(g.fadeIn + dt, 0, o.dur - o.fadeOut));
     else if (drag.part === "fo") o.fadeOut = r3(clamp(g.fadeOut - dt, 0, o.dur - o.fadeIn));
+    else if (drag.part === "vol"){ o.vol = +clamp(g.vol - (e.clientY - drag.y0) / (ROW_H.music - 22), 0, 1).toFixed(2); showSnap(null); }
   }
   if (drag.group?.length){ const d = drag.obj.start - drag.orig.start; for (const g of drag.group) g.o.start = r3(Math.max(0, g.start + d)); }
   showSnap(snapped);
@@ -1306,7 +1314,7 @@ function endDrag(){
   if (d.moved){ normalize(); commit(); renderTimeline(); player.seek(player.T); renderInspector(); }
   // clique simples numa mídia (sem arrastar): abre as versões por formato
   else if (d.type === "ov" && d.part === "move" && (d.obj.kind === "image" || d.obj.kind === "video") && !d.mod && multi.length <= 1 && tool === "select" && media.get(mediaIdOf(d.obj, fmt))?.offline) relinkPick(mediaIdOf(d.obj, fmt));
-  else if (d.type === "music" && d.part === "move" && !d.mod && media.get(P.music?.mediaId)?.offline) relinkPick(P.music.mediaId);
+  else if (d.type === "music" && d.part === "move" && !d.mod && media.get(d.obj.mediaId)?.offline) relinkPick(d.obj.mediaId);
   else if (d.type === "ov" && d.part === "move" && (d.obj.kind === "image" || d.obj.kind === "video") && !d.obj.footer && !d.mod && multi.length <= 1 && tool === "select") openVariants(d.obj);
 }
 itemsLayer.addEventListener("pointerup", endDrag);
@@ -1335,7 +1343,7 @@ content.addEventListener("pointermove", e => {
   for (const [id, el] of itemEls){
     const a = el.offsetLeft, b = el.offsetTop, c = a + el.offsetWidth, d = b + el.offsetHeight;
     if (c > L && a < L + Wd && d > T && b < T + Hd){
-      const type = el.dataset.type; hits.push({ type, id: type === "music" ? P.music.mediaId : type === "zoom" ? el.dataset.sid : id });
+      const type = el.dataset.type; hits.push({ type, id: type === "zoom" ? el.dataset.sid : id });
     }
   }
   multi = [...marq.base.filter(m => !hits.some(h => keyOf(h) === keyOf(m))), ...hits];
@@ -1380,11 +1388,11 @@ function selObj(){
   if (!sel) return null;
   if (sel.type === "clip") return P.clips.find(c => c.id === sel.id) || null;
   if (sel.type === "ov") return P.overlays.find(o => o.id === sel.id) || null;
-  if (sel.type === "music") return P.music;
+  if (sel.type === "music") return musicSegs(P).find(m => m.id === sel.id) || null;
   if (sel.type === "zoom") return P.clips.find(c => c.id === sel.id)?.zoom || null;
   return null;
 }
-const keyOf = s => s.type === "music" ? "music" : s.type === "zoom" ? "z:" + s.id : s.id;
+const keyOf = s => s.type === "zoom" ? "z:" + s.id : s.id;
 const isSelKey = k => multi.some(m => keyOf(m) === k);
 function syncSelClasses(){ for (const [id, el] of itemEls) el.classList.toggle("sel", isSelKey(id)); }
 /* mode: undefined = só este · "toggle" = soma/tira da seleção · "keep" = mantém a seleção múltipla e muda o principal */
@@ -1402,7 +1410,7 @@ function select(s, mode){
 }
 /* objetos da seleção múltipla */
 function selItems(){
-  return multi.map(m => ({ type: m.type, o: m.type === "clip" ? P.clips.find(c => c.id === m.id) : m.type === "ov" ? P.overlays.find(o => o.id === m.id) : m.type === "zoom" ? P.clips.find(c => c.id === m.id)?.zoom : P.music })).filter(x => x.o);
+  return multi.map(m => ({ type: m.type, o: m.type === "clip" ? P.clips.find(c => c.id === m.id) : m.type === "ov" ? P.overlays.find(o => o.id === m.id) : m.type === "zoom" ? P.clips.find(c => c.id === m.id)?.zoom : musicSegs(P).find(x => x.id === m.id) })).filter(x => x.o);
 }
 
 /* Mantém tudo dentro dos limites depois de qualquer edição. */
@@ -1420,8 +1428,10 @@ function normalize(){
     if (o.kind === "caption"){ o.fadeIn = o.fadeOut = 0; continue; }
     o.fadeIn = clamp(o.fadeIn ?? 0, 0, o.dur / 2); o.fadeOut = clamp(o.fadeOut ?? 0, 0, o.dur / 2);
   }
-  const m = P.music;
-  if (m){
+  if (!P.music && P.musicMore?.length) P.music = P.musicMore.shift();
+  if (!P.music) P.musicMore = [];
+  for (const m of musicSegs(P)){
+    if (!m.id) m.id = uid();
     const len = media.get(m.mediaId)?.duration || 3600;
     m.in = clamp(m.in, 0, Math.max(0, len - MIN_CLIP)); m.start = Math.max(0, m.start);
     m.dur = clamp(m.dur, MIN_CLIP, len - m.in);
@@ -1431,12 +1441,12 @@ function normalize(){
 }
 
 let hist = [], fut = [];
-const snapshot = () => JSON.stringify({ clips: P.clips, overlays: P.overlays, music: P.music, origVol: P.origVol, origMute: P.origMute, capStyle: P.capStyle });
+const snapshot = () => JSON.stringify({ clips: P.clips, overlays: P.overlays, music: P.music, musicMore: P.musicMore || [], origVol: P.origVol, origMute: P.origMute, capStyle: P.capStyle });
 function commit(){ schedulePeaks(); scheduleAutosave(); const s = snapshot(); if (hist.at(-1) === s) return; hist.push(s); if (hist.length > 150) hist.shift(); fut = []; syncUndo(); }
 function restore(s){
   Object.assign(P, JSON.parse(s));
   if (sel && !selObj()) sel = null;
-  multi = multi.filter(m => m.type === "clip" ? P.clips.some(c => c.id === m.id) : m.type === "ov" ? P.overlays.some(o => o.id === m.id) : !!P.music);
+  multi = multi.filter(m => m.type === "clip" ? P.clips.some(c => c.id === m.id) : m.type === "ov" ? P.overlays.some(o => o.id === m.id) : m.type === "music" ? musicSegs(P).some(x => x.id === m.id) : true);
   player.setMusic(P.music ? media.get(P.music.mediaId)?.url : null);
   renderTimeline(); renderInspector(); player.seek(player.T); syncUndo();
 }
@@ -1464,9 +1474,23 @@ function splitOverlayAt(o, T){
   commit(); renderTimeline(); renderInspector(); player.invalidate(); return true;
 }
 /* Ctrl/Cmd+K: divide o item selecionado (ou o corte de vídeo) no cursor. Com Shift: todas as faixas. */
+/* corta a trilha em duas no instante T (sem fade no ponto do corte: continua tocando igual) */
+function splitMusicAt(m, T){
+  if (!m || T <= m.start + MIN_CLIP || T >= m.start + m.dur - MIN_CLIP){ if (m) toast("Too close to the edge to split."); return false; }
+  const cut = r3(T - m.start), b = { ...m, id: uid(), start: r3(T), in: r3(m.in + cut), dur: r3(m.dur - cut), fadeIn: 0 };
+  m.dur = cut; m.fadeOut = 0; m.fadeIn = Math.min(m.fadeIn, cut); b.fadeOut = Math.min(b.fadeOut, b.dur);
+  (P.musicMore = P.musicMore || []).push(b);
+  commit(); renderTimeline(); renderInspector(); return true;
+}
+function removeMusic(m){
+  if (!m) return;
+  if (P.music === m) P.music = (P.musicMore || []).shift() || null; else P.musicMore = (P.musicMore || []).filter(x => x !== m);
+  if (!P.music) player.setMusic(null);
+}
 function splitAtPlayhead(all){
   const T = player.T, o = selObj();
-  if (all){ for (const x of P.overlays.filter(x => isActive(x, T))) splitOverlayAt(x, T); splitClipAt(T); return; }
+  if (sel?.type === "music" && !all){ splitMusicAt(o, T); return; }
+  if (all){ for (const m of musicSegs(P).filter(m => T > m.start && T < m.start + m.dur)) splitMusicAt(m, T); for (const x of P.overlays.filter(x => isActive(x, T))) splitOverlayAt(x, T); splitClipAt(T); return; }
   if (sel?.type === "ov" && o && splitOverlayAt(o, T)) return;
   splitClipAt(T);
 }
@@ -1479,7 +1503,7 @@ function deleteSelected(ripple){
     P.clips = P.clips.filter(c => !clipIds.has(c.id));
     const ovIds = new Set(items.filter(x => x.type === "ov").map(x => x.o.id));
     P.overlays = P.overlays.filter(o => !ovIds.has(o.id));
-    if (items.some(x => x.type === "music")){ P.music = null; player.setMusic(null); }
+    for (const x of items) if (x.type === "music") removeMusic(x.o);
     for (const m of multi) if (m.type === "zoom"){ const c = P.clips.find(x => x.id === m.id); if (c) c.zoom = null; }
     multi = []; sel = null; normalize(); commit(); renderTimeline(); renderInspector(); player.seek(player.T); return;
   }
@@ -1489,7 +1513,7 @@ function deleteSelected(ripple){
   }
   if (sel.type === "clip"){ if (P.clips.length < 2){ toast("The reel needs at least one clip."); return; } P.clips = P.clips.filter(c => c.id !== sel.id); }
   else if (sel.type === "ov") P.overlays = P.overlays.filter(o => o.id !== sel.id);
-  else if (sel.type === "music"){ P.music = null; player.setMusic(null); }
+  else if (sel.type === "music") removeMusic(selObj());
   else if (sel.type === "zoom"){ const c = P.clips.find(x => x.id === sel.id); if (c) c.zoom = null; }
   sel = null; multi = []; normalize(); commit(); renderTimeline(); renderInspector(); player.seek(player.T);
 }
@@ -1513,7 +1537,7 @@ function editPoints(){
   const pts = new Set([0, totalDuration(P)]); let t = 0;
   for (const c of P.clips){ t += c.out - c.in; pts.add(r3(t)); }
   for (const o of P.overlays){ pts.add(r3(o.start)); pts.add(r3(o.start + o.dur)); }
-  if (P.music){ pts.add(r3(P.music.start)); pts.add(r3(P.music.start + P.music.dur)); }
+  for (const m of musicSegs(P)){ pts.add(r3(m.start)); pts.add(r3(m.start + m.dur)); }
   return [...pts].sort((a, b) => a - b);
 }
 // Q: apara o início do corte sob o cursor até o cursor · W: apara o fim
@@ -1554,7 +1578,7 @@ document.addEventListener("keydown", e => {
     if (k === "z"){ e.preventDefault(); e.shiftKey ? redo() : undo(); }
     else if (k === "y"){ e.preventDefault(); redo(); }
     else if (k === "k"){ e.preventDefault(); splitAtPlayhead(e.shiftKey); }
-    else if (k === "a"){ e.preventDefault(); if (e.shiftKey) select(null); else { multi = [...P.clips.map(c => ({ type: "clip", id: c.id })), ...P.overlays.map(o => ({ type: "ov", id: o.id })), ...(P.music ? [{ type: "music", id: P.music.mediaId }] : [])]; sel = multi.at(-1) || null; syncSelClasses(); renderInspector(); } }
+    else if (k === "a"){ e.preventDefault(); if (e.shiftKey) select(null); else { multi = [...P.clips.map(c => ({ type: "clip", id: c.id })), ...P.overlays.map(o => ({ type: "ov", id: o.id })), ...musicSegs(P).map(m => ({ type: "music", id: m.id }))]; sel = multi.at(-1) || null; syncSelClasses(); renderInspector(); } }
     else if (k === "c"){ if (copySel()) e.preventDefault(); }
     else if (k === "x"){ if (copySel()){ e.preventDefault(); deleteSelected(false); } }
     else if (k === "v"){ if (clipboard){ e.preventDefault(); paste(); } }
@@ -1877,8 +1901,8 @@ function renderInspector(){
       ${range("vol", "Volume", 0, 1, 0.01, "item", "%")}
       <div class="fields">${numIn("fadeIn", "Fade in (s)", 0, 30, 0.1)}${numIn("fadeOut", "Fade out (s)", 0, 30, 0.1)}
         ${timeIn("start", "Start")}${timeIn("in", "Source in")}${timeIn("dur", "Duration")}</div>
-      <div class="row"><button class="seg" id="musicFit">Extend to end</button><button class="seg" id="musicSwap">Replace music</button></div>
-      <p class="hint" style="margin:0">On the timeline: drag the edges to trim, the middle to move and the white dots to set the fades.</p>
+      <div class="row"><button class="seg" id="musicSplit">Split at playhead</button><button class="seg" id="musicFit">Extend to end</button><button class="seg" id="musicSwap">Replace music</button></div>
+      <p class="hint" style="margin:0">On the timeline: drag the lower edges to trim, the middle to move, the white dots to set the fades and the white line up or down for volume. The razor (C) or Split cuts the music.</p>
       ${audioSec()}`;
   }
   insp.innerHTML = html;
@@ -1918,7 +1942,8 @@ function bindExtras(o){
   on("centerOv", () => { const t = relEdit(selObj()); t.rx = 0.5; t.ry = 0.5; commit(); player.invalidate(); });
   insp.querySelectorAll("[data-scope]").forEach(b => b.addEventListener("click", () => { scope = b.dataset.scope; renderInspector(); }));
   on("resetFmt", () => { const x = selObj(); if (x.custom) delete x.custom[fmt]; commit(); renderInspector(); player.invalidate(); });
-  on("musicFit", () => { const m = P.music, len = media.get(m.mediaId)?.duration || 3600; m.dur = r3(Math.min(totalDuration(P) - m.start, len - m.in)); normalize(); commit(); renderTimeline(); fillInspector(); });
+  on("musicSplit", () => splitMusicAt(selObj(), player.T));
+  on("musicFit", () => { const m = selObj(), len = media.get(m.mediaId)?.duration || 3600; m.dur = r3(Math.min(totalDuration(P) - m.start, len - m.in)); normalize(); commit(); renderTimeline(); fillInspector(); });
   on("musicSwap", () => $("fileMusic").click());
   on("clipZoom", () => { const c = selObj(); if (!c.zoom) c.zoom = newZoom(c); commit(); renderTimeline(); select({ type: "zoom", id: c.id }); });
   insp.querySelectorAll("[data-zfollow]").forEach(b => b.addEventListener("click", () => { const z = selObj(); z.follow = b.dataset.zfollow; commit(); renderTimeline(); renderInspector(); player.invalidate(); }));
@@ -2127,7 +2152,7 @@ function projectJSON(withSrc){
     format: FORMAT, version: VERSION, name: $("projName").value.trim() || "Projeto", savedAt: new Date().toISOString(),
     cutText: $("cutText").value,
     source: { name: P.source.name, size: k.size, lastModified: k.lastModified, type: P.source.file?.type ?? P.source.type ?? "", duration: P.source.duration, w: P.source.w, h: P.source.h, path: withSrc ? "source/" + safeName(P.source.name) : null },
-    clips: P.clips, overlays: P.overlays, music: P.music, origVol: P.origVol, origMute: P.origMute, capStyle: P.capStyle,
+    clips: P.clips, overlays: P.overlays, music: P.music, musicMore: P.musicMore || [], origVol: P.origVol, origMute: P.origMute, capStyle: P.capStyle,
     media: [...media.values()].map(metaOf),
     transcripts: getTranscripts(k),
     settings: { capModel: $("capModel").value },
@@ -2284,7 +2309,7 @@ function applyProject(json, srcFile, id, off = pendingOff){
     putTranscripts(srcKeyFile(), json.transcripts);
     $("drop").hidden = false; $("srcBox").hidden = true; setStatus($("s1Status"), "");
   }
-  P.clips = json.clips || []; P.overlays = json.overlays || []; P.music = json.music || null;
+  P.clips = json.clips || []; P.overlays = json.overlays || []; P.music = json.music || null; P.musicMore = json.musicMore || [];
   P.origVol = json.origVol ?? 1; P.origMute = !!json.origMute; P.capStyle = { ...CAP_DEFAULTS, ...(json.capStyle || {}) };
   normalize();
   setBuilt(true); sel = null;

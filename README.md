@@ -39,7 +39,11 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 - **Barra da esquerda, grupo de mídias** (abaixo do banco): **+** importa imagens, vídeos e áudio; **Aa** adiciona lettering; **CC** adiciona legenda; **▭** abre o rodapé; **♪** adiciona trilha. As mídias importadas aparecem logo abaixo, na mesma barra: arraste para a timeline ou dê dois cliques para colocar no cursor.
 - **Lettering:** o **Aa** pergunta se é para **criar um novo** (abre a aba Lettering, com o [Gerador de Lettering](https://github.com/rafaelrriva/GeradorLettering) completo) ou **pegar do banco**. Na aba Lettering, **Adicionar ao vídeo** coloca no cursor e **Salvar no banco** deixa disponível para a equipe. Um lettering já na timeline também tem **Save to database** no painel.
 - **Mídias:** também dá para arrastar imagens e vídeos do computador direto para a timeline. As camadas de cima ficam na frente. No preview, arraste para mover e use o quadrado do canto para redimensionar.
-- **Trilha:** use o ♪ da barra da esquerda. Na timeline, arraste as bordas para cortar e as bolinhas brancas para ajustar o fade in e o fade out. O volume fica no painel.
+- **Trilha:** use o ♪ da barra da esquerda. Na faixa da música:
+  - **Fades:** as duas bolinhas brancas, grandes, no alto do item (arraste para os lados). Elas ficam sempre um pouco para dentro da borda, então não se confundem com o trim.
+  - **Trim:** as bordas, na metade de baixo do item.
+  - **Volume:** a linha branca entre as bolinhas (arraste para cima ou para baixo). O desenho do envelope mostra o volume e os fades.
+  - **Cortar:** a navalha (C) num ponto da música, ou **Split** / **Split at playhead** com a música selecionada. Cada pedaço pode ser movido, aparado, ter volume e fades próprios, ou ser apagado.
 - **Fit + background:** o vídeo aparece inteiro, e o fundo pode ser o próprio vídeo desfocado (com intensidade ajustável) ou uma cor sólida (preto por padrão), com controle de escurecimento.
 - **Enquadramento com gizmo:** ao selecionar um corte, aparecem o contorno do vídeo com alças nos cantos (zoom), o vídeo fora do quadro em transparência e uma barra vertical de zoom.
 - **Captions:** ficam numa faixa própria, por cima de tudo, e não acompanham o zoom nem o enquadramento do vídeo. As opções são **Auto captions** (transcrição), **From cut list quotes** (usa o texto entre aspas da lista) ou **+ Caption** para escrever à mão. Há três animações de entrada (Pop, Fade up e Word by word, com a palavra falada em destaque) e o estilo vale para todas as legendas.

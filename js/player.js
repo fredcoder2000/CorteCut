@@ -4,7 +4,7 @@
    desenhados/sincronizados por cima a cada quadro. */
 
 import { W, H, drawFrame, drawSafeZones, clipAt, totalDuration, isActive, useFormat, mediaIdOf, FORMAT_IDS } from "./compose.js";
-import { musicGain } from "./audio.js";
+import { musicGain, musicSegs } from "./audio.js";
 
 export class Player {
   constructor(canvas, getProject, getMedia){
@@ -119,9 +119,10 @@ export class Player {
       const [id, mid] = key.split("|"), o = p.overlays.find(x => x.id === id);
       if (!o || !FORMAT_IDS.some(f => mediaIdOf(o, f) === mid)){ v.pause(); v.removeAttribute("src"); this.ovVideos.delete(key); }
     }
-    const m = p.music, a = this.music;
-    if (m && a.src){
-      const inside = this.T >= m.start && this.T < m.start + m.dur;
+    const a = this.music, m = musicSegs(p).find(x => this.T >= x.start && this.T < x.start + x.dur);   // trecho da trilha sob o cursor
+    if (!m){ if (!a.paused) a.pause(); }
+    else if (a.src){
+      const inside = true;
       if (this.playing && inside){
         const target = m.in + this.T - m.start;
         if (Math.abs(a.currentTime - target) > 0.2 * this.rate) a.currentTime = target;

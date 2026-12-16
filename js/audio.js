@@ -48,6 +48,8 @@ export function drawPeaks(canvas, peaks, from, to, color){
   }
 }
 
+/* trechos da trilha: o primeiro (p.music) e os que nasceram de cortes (p.musicMore) */
+export const musicSegs = p => p.music ? [p.music, ...(p.musicMore || [])] : [];
 /* Volume da trilha no instante t (segundos da timeline), com fade in e fade out. */
 export function musicGain(m, T){
   const t = T - m.start; if (t < 0 || t > m.dur) return 0;
@@ -76,8 +78,7 @@ export async function mixdown(p, mainAudio, musicBuf){
       s.start(t0, Math.max(0, c.in - r.start), d);
     }
   }
-  const m = p.music;
-  if (m && musicBuf){
+  for (const m of musicBuf ? musicSegs(p) : []){
     const end = Math.min(m.start + m.dur, dur);
     if (end > m.start){
       const s = ctx.createBufferSource(); s.buffer = musicBuf;

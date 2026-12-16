@@ -185,19 +185,20 @@ async function premiereOne(p, media, { fps, includeSource, name, fid, onProgress
   }
 
   // ---- trilha ----
-  const mu = p.music, mm0 = mu && media.get(mu.mediaId), mm = mm0?.offline ? null : mm0;
-  if (mu && mm){
+  const mm0 = p.music && media.get(p.music.mediaId), mm = mm0?.offline ? null : mm0;
+  const mItems = [];
+  if (mm) pkgFiles.push({ name: `media/${mm.id}-${safeName(mm.name)}`, blob: mm.file });
+  for (const mu of mm ? [p.music, ...(p.musicMore || [])].sort((a, b) => a.start - b.start) : []){
     const nm = `media/${mm.id}-${safeName(mm.name)}`;
-    pkgFiles.push({ name: nm, blob: mm.file });
     const s = fr(mu.start), e = fr(Math.min(total, mu.start + mu.dur));
     if (e > s){
-      const items = [];
+      const items = mItems;
       if (mu.fadeIn > 0.04) items.push(afade(s, s + Math.max(1, fr(mu.fadeIn)), "start-black"));
       items.push(`<clipitem id="${id("clipitem")}"><name>${x(mm.name)}</name><enabled>TRUE</enabled><duration>${fr(mm.duration)}</duration>${rate}<start>${s}</start><end>${e}</end><in>${fr(mu.in)}</in><out>${fr(mu.in) + e - s}</out>${fileXml("file-music", nm.split("/").pop(), fr(mm.duration), "audio", 0, 0)}<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>${level(mu.vol)}</clipitem>`);
       if (mu.fadeOut > 0.04) items.push(afade(e - Math.max(1, fr(mu.fadeOut)), e, "end-black"));
-      aTracks.push(items.join("\n"));
     }
   }
+  if (mItems.length) aTracks.push(mItems.join("\n"));
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE xmeml>
