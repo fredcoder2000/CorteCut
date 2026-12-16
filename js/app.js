@@ -245,7 +245,6 @@ function refreshCuts(){
   $("build").disabled = !P.source;                           // sempre ligado com um vídeo: sem cortes válidos, usa o vídeo todo
   const nTxt = okCount ? `${okCount} corte${okCount === 1 ? "" : "s"}` : "vídeo todo";
   $("build").textContent = built && P.clips.length ? `Atualizar a timeline (${nTxt}) →` : `Importar para a timeline (${nTxt}) →`;
-  if (P.source && !okCount && !parsed.problems.length && !$("cutText").value.trim()) setStatus($("s1Status"), `Sem lista de cortes: o vídeo todo (${fmtTime(P.source.duration, 1)}) entra como um corte só.`);
   if (P.source && okCount){
     const total = parsed.cuts.filter(c => c.ok).reduce((a, c) => a + Math.min(c.end, P.source.duration) - c.start, 0);
     setStatus($("s1Status"), `Duração do reels: ${fmtTime(total, 1)}${total > 90 ? " (o Reels aceita até 3 min, mas vídeos curtos performam melhor)" : ""}`);

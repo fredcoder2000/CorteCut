@@ -179,12 +179,10 @@
       <section class="impcol">
         <div class="impsec">
           <b>Lista de cortes</b>
-          <p class="hint">Cole em qualquer formato. Cada linha com dois tempos vira um corte; o texto vira a descrição. <b>Lista vazia = o vídeo todo</b> entra como um corte só. Em cada corte, busque no banco o lettering de quem fala: ele entra no começo do corte. Campo vazio não adiciona nada. Ex.: <code>1. 00:12–00:32 — Apresentação</code>, <code>01:14 - 01:42</code>, SRT.</p>
           <textarea id="cutText" rows="7" spellcheck="false" placeholder="1. 00:12–00:32 — Remo apresenta…&#10;2. 01:14–01:42 — &quot;Fui aluno da primeira turma…&quot;&#10;3. 03:48–04:06 — &quot;Nas aulas a gente tinha aula com quem faz os trials…&quot;"></textarea>
           <div id="cutTable" class="cuttable" aria-live="polite"></div>
         </div>
         <div class="impsec">
-          <b>Automático</b>
           <label class="check"><input id="autoFace" type="checkbox" checked> Enquadrar no rosto</label>
           <div class="row">
             <label class="check"><input id="autoZoom" type="checkbox" checked> Zoom in leve em cada corte, entrando no rosto</label>
