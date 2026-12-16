@@ -1428,6 +1428,18 @@ function snapPoints(exclude){
 function snapT(t, pts){ if (!snapOn) return null; const th = 8 / pps; let best = null; for (const p of pts) if (Math.abs(p - t) < th && (best == null || Math.abs(p - t) < Math.abs(best - t))) best = p; return best; }
 function showSnap(t){ if (t == null){ snapLine.hidden = true; return; } snapLine.hidden = false; snapLine.style.left = (t * pps) + "px"; }
 
+/* Legendas não ficam uma em cima da outra: a legenda arrastada para nas vizinhas.
+   Se a borda arrastada está encostada na vizinha, as duas durações deslizam juntas (a emenda anda). */
+function capNeighbors(o, group = []){
+  const skip = new Set(group.map(g => g.o)), end = o.start + o.dur, TOUCH = 0.045;
+  const caps = P.overlays.filter(x => x.kind === "caption" && x !== o && !skip.has(x));
+  const prev = caps.filter(x => x.start + x.dur <= o.start + TOUCH).sort((a, b) => (b.start + b.dur) - (a.start + a.dur))[0] || null;
+  const next = caps.filter(x => x.start >= end - TOUCH).sort((a, b) => a.start - b.start)[0] || null;
+  const snap = x => x && { o: x, start: x.start, dur: x.dur, words: x.words ? JSON.parse(JSON.stringify(x.words)) : null };
+  return { prev: snap(prev), next: snap(next), rollPrev: !!prev && Math.abs(prev.start + prev.dur - o.start) <= TOUCH, rollNext: !!next && Math.abs(next.start - end) <= TOUCH, words: o.words ? JSON.parse(JSON.stringify(o.words)) : null };
+}
+/* o começo da legenda mudou: os tempos por palavra (contados do começo) acompanham, para a fala continuar no mesmo lugar */
+function shiftWords(o, words0, delta){ if (words0) o.words = words0.map(w => ({ ...w, t: r3(Math.max(0, w.t - delta)) })); }
 /* ---- arrastar itens ---- */
 let drag = null;
 itemsLayer.addEventListener("pointerdown", e => {
@@ -1472,6 +1484,7 @@ itemsLayer.addEventListener("pointerdown", e => {
   // mover em grupo: as outras sobreposições/trilha selecionadas andam junto
   const group = part === "move" && type !== "clip" ? selItems().filter(x => x.type !== "clip" && x.o !== obj).map(x => ({ o: x.o, start: x.o.start })) : [];
   drag = { type, id, part, obj, group, mod: e.shiftKey || e.ctrlKey || e.metaKey, x0: e.clientX, y0: e.clientY, orig: JSON.parse(JSON.stringify(obj)), moved: false, el: it, pts: snapPoints(id) };
+  if (type === "ov" && obj.kind === "caption") drag.cap = capNeighbors(obj, group);
   it.setPointerCapture(e.pointerId);
 });
 itemsLayer.addEventListener("pointermove", e => {
@@ -1514,6 +1527,11 @@ itemsLayer.addEventListener("pointermove", e => {
       let s = Math.max(0, g.start + dt);
       const a = snapT(s, drag.pts), b = snapT(s + o.dur, drag.pts);
       if (a != null && (b == null || Math.abs(a - s) <= Math.abs(b - s - o.dur))){ s = a; snapped = a; } else if (b != null){ s = b - o.dur; snapped = b; }
+      if (drag.cap){                                             // legenda: fica no espaço entre as vizinhas
+        const lo = drag.cap.prev ? drag.cap.prev.start + drag.cap.prev.dur : 0, hi = drag.cap.next ? drag.cap.next.start - o.dur : Infinity;
+        if (s < lo || s > hi) snapped = null;
+        s = Math.min(Math.max(s, lo), Math.max(lo, hi));
+      }
       o.start = r3(Math.max(0, s));
       const row = rowAtY(yInContent(e.clientY));
       if (row && row.track != null && o.kind !== "caption") o.track = row.track;
@@ -1522,11 +1540,24 @@ itemsLayer.addEventListener("pointermove", e => {
       const minStart = o.kind === "video" ? g.start - (g.in || 0) : 0;
       let s = clamp(g.start + dt, Math.max(0, minStart), g.start + g.dur - MIN_CLIP);
       const sn = snapT(s, drag.pts); if (sn != null && sn >= Math.max(0, minStart) && sn <= g.start + g.dur - MIN_CLIP){ s = sn; snapped = sn; }
+      if (drag.cap?.prev){
+        const pv = drag.cap.prev;
+        if (drag.cap.rollPrev){ s = Math.max(s, pv.start + MIN_CLIP); pv.o.dur = r3(s - pv.start); }      // emenda: a anterior estica ou encolhe junto
+        else s = Math.max(s, pv.start + pv.dur);
+        if (s !== sn) snapped = null;
+      }
       o.start = r3(s); o.dur = r3(g.start + g.dur - s); if (o.kind === "video") o.in = r3((g.in || 0) + (s - g.start));
+      if (drag.cap) shiftWords(o, drag.cap.words, o.start - g.start);
       previewT = o.start + 0.01;
     } else if (drag.part === "r"){
       let end = clamp(g.start + g.dur + dt, g.start + MIN_CLIP, g.start + maxLen - (o.in || 0));
       const sn = snapT(end, drag.pts); if (sn != null && sn > g.start + MIN_CLIP){ end = sn; snapped = sn; }
+      if (drag.cap?.next){
+        const nx = drag.cap.next, nEnd = nx.start + nx.dur;
+        if (drag.cap.rollNext){ end = Math.min(end, nEnd - MIN_CLIP); nx.o.start = r3(end); nx.o.dur = r3(nEnd - end); shiftWords(nx.o, nx.words, end - nx.start); }   // emenda: a seguinte começa onde esta termina
+        else end = Math.min(end, nx.start);
+        if (end !== sn) snapped = null;
+      }
       o.dur = r3(end - o.start); previewT = end - 0.02;
     }
   } else if (drag.type === "music"){
