@@ -95,7 +95,7 @@ export class Player {
       else { v.clipId = at.clip.id; v.currentTime = at.src; }
       force = true;
     } else if (force || Math.abs(v.currentTime - at.src) > 0.3){ if (!v.seeking) v.currentTime = at.src; }
-    v.volume = p.origMute ? 0 : Math.min(1, p.origVol); v.muted = !!p.origMute;
+    v.volume = p.origMute || at.clip.mute ? 0 : Math.min(1, p.origVol * (at.clip.vol ?? 1)); v.muted = !!(p.origMute || at.clip.mute);
     if (this.rate < 0) return;
     if (v.playbackRate !== this.rate) v.playbackRate = this.rate;
     if (v.paused) v.play().catch(() => {});

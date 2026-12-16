@@ -1251,7 +1251,12 @@ function renderTimeline(forceWaves){
     const el = itemEl(c.id, "clip", "clip");
     place(el, starts[i], c.out - c.in, "video");
     el.querySelector(".lbl").textContent = `${i + 1}. ${c.label || "Clip"}`;
-    el.querySelector(".sub").textContent = `${fmtTime(c.in, 1)}–${fmtTime(c.out, 1)}`;
+    const cv = c.vol ?? 1;
+    el.querySelector(".sub").textContent = `${fmtTime(c.in, 1)}–${fmtTime(c.out, 1)} · ${c.mute ? "muted" : "vol " + Math.round(cv * 100) + "%"}`;
+    // linha de volume do corte (arraste para cima ou para baixo) e alto-falante de mudo
+    const vy = 20 + (1 - cv) * (ROW_H.video - 8 - 40), vl = el.querySelector(".vline"), vg = el.querySelector(".vol");
+    vl.style.top = (vy + 6) + "px"; vg.style.top = vy + "px"; vg.style.left = "12px"; vg.style.right = "12px"; vl.classList.toggle("off", !!c.mute);
+    el.classList.toggle("muted", !!c.mute); muteBtn(el, c, "clip");
     wave(el, mainPeaks, c.in, c.out, "#e7dcff", forceWaves);
     if (c.zoom){
       const zid = "z:" + c.id; seen.add(zid);
@@ -1300,14 +1305,14 @@ function renderTimeline(forceWaves){
 }
 /* alto-falante no canto do item: liga e desliga o som (no vídeo extra, age no som linkado a ele) */
 const SPK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3l5-4v13l-5-4H4z"/>', SPK_ON = SPK + '<path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/></svg>', SPK_OFF = SPK + '<path d="m16 9.5 5 5M21 9.5l-5 5"/></svg>';
-function muteBtn(el, seg){
+function muteBtn(el, seg, kind = "seg"){
   const b = el.querySelector(".mute"); if (!b) return;
   b.hidden = !seg; if (!seg) return;
   const st = seg.mute ? "off" : "on"; if (b.dataset.st !== st){ b.dataset.st = st; b.innerHTML = seg.mute ? SPK_OFF : SPK_ON; }
-  b.dataset.seg = seg.id; b.classList.toggle("on", !!seg.mute); b.title = seg.mute ? "Unmute" : "Mute"; b.setAttribute("aria-label", b.title); b.setAttribute("aria-pressed", String(!!seg.mute));
+  b.dataset[kind] = seg.id; b.classList.toggle("on", !!seg.mute); b.title = seg.mute ? "Unmute" : "Mute"; b.setAttribute("aria-label", b.title); b.setAttribute("aria-pressed", String(!!seg.mute));
 }
-function toggleMute(segId){
-  const seg = musicSegs(P).find(x => x.id === segId); if (!seg) return;
+function toggleMute(segId, clipId){
+  const seg = clipId ? P.clips.find(c => c.id === clipId) : musicSegs(P).find(x => x.id === segId); if (!seg) return;
   if (seg.mute) delete seg.mute; else seg.mute = true;
   commit(); renderTimeline(); renderInspector();
 }
@@ -1318,7 +1323,7 @@ function itemEl(id, type, kind){
     el = document.createElement("div");
     el.className = "item " + kind; el.dataset.id = id; el.dataset.type = type; el.dataset.kind = kind;
     el.style.pointerEvents = "auto";
-    el.innerHTML = `${type !== "ov" && type !== "zoom" ? '<canvas class="wave"></canvas>' : ""}${type === "music" ? '<svg class="fades"></svg><span class="fade fi" title="Fade in"></span><span class="fade fo" title="Fade out"></span><span class="vol" title="Volume: drag up or down"></span>' : ""}<span class="lbl"></span><span class="sub"></span>${type === "music" || kind === "video" ? '<button class="mute" type="button" hidden></button>' : ""}<span class="h h-l" title="Trim in"></span><span class="h h-r" title="Trim out"></span>`;
+    el.innerHTML = `${type !== "ov" && type !== "zoom" ? '<canvas class="wave"></canvas>' : ""}${type === "music" ? '<svg class="fades"></svg><span class="fade fi" title="Fade in"></span><span class="fade fo" title="Fade out"></span><span class="vol" title="Volume: drag up or down"></span>' : ""}<span class="lbl"></span><span class="sub"></span>${type === "clip" ? '<span class="vline"></span><span class="vol" title="Volume: drag up or down"></span>' : ""}${type === "music" || kind === "video" || type === "clip" ? '<button class="mute" type="button" hidden></button>' : ""}<span class="h h-l" title="Trim in"></span><span class="h h-r" title="Trim out"></span>`;
     itemsLayer.appendChild(el); itemEls.set(id, el);
   }
   return el;
@@ -1371,7 +1376,7 @@ function showSnap(t){ if (t == null){ snapLine.hidden = true; return; } snapLine
 let drag = null;
 itemsLayer.addEventListener("pointerdown", e => {
   let it = e.target.closest(".item"); if (!it || e.button !== 0) return;
-  const mb = e.target.closest(".mute"); if (mb){ e.preventDefault(); e.stopPropagation(); toggleMute(mb.dataset.seg); return; }
+  const mb = e.target.closest(".mute"); if (mb){ e.preventDefault(); e.stopPropagation(); toggleMute(mb.dataset.seg, mb.dataset.clip); player.seek(player.T); return; }
   // som linkado a um vídeo: mover, aparar ou cortar age no vídeo (o som acompanha); fades e volume continuam no som
   if (it.dataset.type === "music" && !e.target.closest(".fade, .vol")){
     const lk = musicSegs(P).find(m => m.id === it.dataset.id)?.link, ovEl = lk && itemEls.get(lk);
@@ -1412,6 +1417,7 @@ itemsLayer.addEventListener("pointermove", e => {
   let snapped = null, previewT = null;
   if (drag.type === "clip"){
     const src = P.source.duration, starts = clipStarts(P), idx = P.clips.indexOf(o);
+    if (drag.part === "vol"){ o.vol = +clamp((g.vol ?? 1) - (e.clientY - drag.y0) / (ROW_H.video - 48), 0, 1).toFixed(2); showSnap(null); renderTimeline(); fillInspector(); player.seek(player.T); return; }
     if (drag.part === "l"){ o.in = r3(clamp(g.in + dt, 0, o.out - MIN_CLIP)); previewT = starts[idx] + 0.001; }
     else if (drag.part === "r"){
       let out = clamp(g.out + dt, o.in + MIN_CLIP, src);
@@ -1594,7 +1600,7 @@ function normalize(){
   // projetos antigos: um enquadramento só (reels) e posições em px → enquadramento por formato e posições relativas
   for (const c of P.clips){ for (const fid of FORMAT_IDS) frameOf(c, fid); delete c.frame; }
   for (const o of P.overlays) if (o.kind !== "caption") relOf(o);
-  for (const c of P.clips){ c.in = clamp(c.in, 0, Math.max(0, sd - MIN_CLIP)); c.out = clamp(c.out, c.in + MIN_CLIP, sd); }
+  for (const c of P.clips){ c.in = clamp(c.in, 0, Math.max(0, sd - MIN_CLIP)); c.out = clamp(c.out, c.in + MIN_CLIP, sd); c.vol = clamp(c.vol ?? 1, 0, 1); }
   const total = totalDuration(P), cend = clipsDuration(P);
   for (const o of P.overlays){
     // imagem ou vídeo pode começar até no fim do último corte e passar dele (o projeto estica); o resto fica dentro do projeto
@@ -1983,6 +1989,8 @@ function renderInspector(){
         ${timeIn("out", "Out (source)")}
         <div class="f"><span>Duration</span><b data-dur></b></div>
       </div>
+      <div class="sec"><b>Audio</b>${range("vol", "Volume", 0, 1, 0.01, "item", "%")}
+        <div class="row"><button class="seg" id="clipMute" aria-pressed="${!!o.mute}">${o.mute ? "Unmute" : "Mute"}</button></div></div>
       <div class="sec"><b>Transform · ${FORMATS[fmt].label}</b>
         <div class="row"><button class="seg" data-mode="fill">Fill</button><button class="seg" data-mode="fit">Fit + background</button></div>
         ${F(o).mode === "fit" ? `<div class="fitbg">
@@ -2122,6 +2130,7 @@ function bindExtras(o){
   on("ovUnlink", () => unlinkAudio(selObj()));
   on("musicUnlink", () => unlinkAudio(null, selObj()));
   on("musicMute", () => toggleMute(selObj().id));
+  on("clipMute", () => { toggleMute(null, selObj().id); player.seek(player.T); });
   on("ovRelink", () => relinkPick(mediaIdOf(selObj(), fmt)));
   on("centerOv", () => { const t = relEdit(selObj()); t.rx = 0.5; t.ry = 0.5; commit(); player.invalidate(); });
   insp.querySelectorAll("[data-scope]").forEach(b => b.addEventListener("click", () => { scope = b.dataset.scope; renderInspector(); }));

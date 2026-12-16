@@ -427,3 +427,11 @@ button.x{width:36px;height:36px;padding:0;font-size:20px;background:transparent;
 .item .mute.on{background:#0e100f;color:#ff6b6b}
 .item.music .mute{top:auto;bottom:4px}
 .item.music.muted{opacity:.5}
+
+/* volume do corte do vídeo principal: linha fina sempre visível + faixa de arraste */
+.item.clip .vline{position:absolute;left:12px;right:12px;height:2px;border-radius:1px;background:rgba(255,255,255,.75);pointer-events:none;z-index:3}
+.item.clip .vline.off{background:rgba(255,107,107,.9)}
+.item.clip .vol{z-index:5}
+.item.clip .vol:hover::after{background:rgba(255,255,255,.95)}
+.item.clip .mute{color:#fff;background:rgba(14,16,15,.35)}
+.item.clip.muted .wave{opacity:.35}

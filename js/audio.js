@@ -70,12 +70,13 @@ export async function mixdown(p, mainAudio, musicBufs){
   if (mainBuf && !p.origMute && p.origVol > 0){
     const starts = clipStarts(p);
     for (let i = 0; i < p.clips.length; i++){
-      const c = p.clips[i], d = c.out - c.in, t0 = starts[i];
+      const c = p.clips[i], d = c.out - c.in, t0 = starts[i], vol = c.mute ? 0 : p.origVol * (c.vol ?? 1);   // volume do corte × volume geral
+      if (vol <= 0) continue;
       const r = await mainAudio.getRange(Math.max(0, c.in - 0.05), c.out + 0.05);
       const s = ctx.createBufferSource(); s.buffer = r.buffer;
       const g = ctx.createGain(); s.connect(g).connect(ctx.destination);
-      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(p.origVol, t0 + X);
-      g.gain.setValueAtTime(p.origVol, Math.max(t0 + X, t0 + d - X)); g.gain.linearRampToValueAtTime(0, t0 + d);
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol, t0 + X);
+      g.gain.setValueAtTime(vol, Math.max(t0 + X, t0 + d - X)); g.gain.linearRampToValueAtTime(0, t0 + d);
       s.start(t0, Math.max(0, c.in - r.start), d);
     }
   }
