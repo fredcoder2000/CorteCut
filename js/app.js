@@ -2284,7 +2284,7 @@ function renderInspector(){
         <div class="f"><label>Word by word: highlight</label><div class="row"><button class="seg" data-capset="hiMode:color">Color</button><button class="seg" data-capset="hiMode:box">Box</button><button class="seg" data-capset="hiMode:scale">Grow</button></div></div>
         ${colorF("hi", "Highlight color")}
         ${colorF("hiText", "Text on highlight box")}
-        ${check("reveal", "Word by word: reveal words one at a time (off = all visible, only the highlight moves)", "cap")}
+        ${check("reveal", "Animation word by word", "cap")}
       </details>
       <details class="sec capsec" open><summary>Font</summary>
         <div class="fields">
