@@ -62,7 +62,7 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 - **Salvar projeto** (ícone à esquerda) gera um pacote `.zip` com a edição inteira: cortes, letterings, legendas, mídias, trilha e as transcrições já feitas. O vídeo original é opcional, já que costuma ser grande.
 - **Abrir projeto** (ícone à esquerda, ou soltar o `.zip` no preview) restaura tudo. Se o vídeo original não estiver no pacote, o app pede para escolher o vídeo de novo.
 
-**3. Exportar** (botão brilhante no canto superior direito: **segure meio segundo**; o botão enche, um som sobe de tom e o popup abre no fim. Soltar antes cancela. No teclado, segure Enter ou Espaço.)
+**3. Exportar** (botão brilhante no canto superior direito: **segure 0,3 s**; o botão enche, um som sobe de tom e o popup abre no fim. Soltar antes cancela. No teclado, segure Enter ou Espaço.)
 - Escolha os formatos (um, dois ou os três) e gere um MP4 (H.264) de cada, com o áudio dos cortes mixado com a trilha. Cada formato aparece com o próprio botão de baixar.
 - **Exportar para o Premiere** gera um `.zip` com uma sequência por formato em XML (Final Cut Pro 7, que o Premiere importa) com cortes, enquadramento, mídias, opacidade, fades e trilha. Vão junto os letterings renderizados em `.mov` com transparência, as legendas em `legendas.srt` e um `LEIA-ME.txt`. No Premiere, use Arquivo › Importar no `.xml` e "Vincular mídia" apontando para a pasta descompactada.
 - Use o **Chrome ou o Edge no computador**. No Windows e no Mac o áudio sai em AAC. Em navegadores sem AAC, sai em Opus.

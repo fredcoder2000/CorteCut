@@ -2039,9 +2039,9 @@ $("prSrc").addEventListener("change", () => { $("prSrc").dataset.touched = "1"; 
 function openExport(){ if (!built) return; if (needSource()){ $("fileSrcRelink").click(); return; }
   const offs = [...media.values()].filter(m => m.offline && (musicSegs(P).some(x => x.mediaId === m.id) || P.overlays.some(o => FORMAT_IDS.some(f => mediaIdOf(o, f) === m.id))));
   if (offs.length) toast(`Atenção: ${offs.length} mídia(s) offline ficam fora da exportação (${offs.map(m => m.name).join(", ")}).`, "warn"); $("expName").value = $("expName").value || safeName($("projName").value.trim() || baseName()); renderSummary(); openModal("exportDlg"); }
-/* Exportar: segurar meio segundo. O botão enche e um som sobe de tom; ao completar abre o popup.
+/* Exportar: segurar 0,3 s. O botão enche e um som sobe de tom; ao completar abre o popup.
    Soltar antes cancela (o enchimento volta) e mostra "Segure para exportar". Teclado: segurar Enter ou Espaço. */
-const HOLD_MS = 500, exBtn = $("openExport");
+const HOLD_MS = 300, exBtn = $("openExport");
 let hold = null, actx = null, hintT = 0;
 function holdTone(){
   try {
