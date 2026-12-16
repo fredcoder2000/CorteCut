@@ -261,6 +261,12 @@ export const CAP_Y = { reels: 0.7, square: 0.8, wide: 0.83 };
 export function capY(cs, fid = FMT){ return cs.yBy?.[fid] ?? (fid === "reels" && cs.y != null ? cs.y : CAP_Y[fid]); }
 /* tamanho e largura da legenda são de cada formato (não sincronizam): no wide a linha é mais larga e a letra menor */
 export const CAP_SIZE = { reels: 62, square: 56, wide: 50 }, CAP_MAXW = { reels: 0.84, square: 0.84, wide: 1.3 };
+/* Posição do centro da legenda (0 a 1), no formato atual.
+   Normal: a posição é da camada (todas as legendas da camada andam juntas). Com posição própria (o.pos), a legenda fica onde foi posta. */
+export function capPos(o, cs, fid = FMT){
+  const own = o?.pos?.[fid];
+  return own ? { x: own.x, y: own.y, own: true } : { x: cs?.xBy?.[fid] ?? 0.5, y: capY(cs || CAP_DEFAULTS, fid), own: false };
+}
 /* cada camada de legenda tem o seu estilo e a sua posição; a camada é o "track" da legenda */
 export function capStyleFor(p, o){ return p.capLayers?.[o?.track || 0] || p.capLayers?.[0] || p.capStyle || CAP_DEFAULTS; }
 /* estilo antigo (um só entre caixa, contorno e sombra) → três chaves independentes; completa o que faltar com o padrão */
@@ -330,12 +336,13 @@ export function captionBox(o, cs = CAP_DEFAULTS, avoid = []){
   const lines = capLines(o, cs); capCtx.font = captionFont(cs); setSpacing(capCtx, cs);
   const lh = cs.size * (cs.lineH || 1.28), h = lines.length * lh, w = Math.max(40, ...lines.map(l => capCtx.measureText(l).width));
   const pad = cs.size * (cs.boxPad ?? 0.32);
-  let cy = capY(cs) * H;
+  const ps = capPos(o, cs), cx = ps.x * W;
+  let cy = ps.y * H;
   for (const a of avoid){
     const top = cy - h / 2 - pad, bot = cy + h / 2 + pad;
-    if (bot > a.y - 10 && top < a.y + a.h + 10 && (W - w) / 2 - pad < a.x + a.w && (W + w) / 2 + pad > a.x) cy = a.y - 24 - h / 2 - pad;
+    if (bot > a.y - 10 && top < a.y + a.h + 10 && cx - w / 2 - pad < a.x + a.w && cx + w / 2 + pad > a.x && !ps.own) cy = a.y - 24 - h / 2 - pad;   // posição própria não desvia do lettering
   }
-  return { x: (W - w) / 2 - pad, y: cy - h / 2 - pad * 0.6, w: w + pad * 2, h: h + pad * 1.2, lines, lh };
+  return { x: cx - w / 2 - pad, y: cy - h / 2 - pad * 0.6, w: w + pad * 2, h: h + pad * 1.2, lines, lh, cx };
 }
 /* Animações de entrada da legenda: "pop" (cresce com leve quique), "fade" (sobe aparecendo),
    "words" (palavra por palavra, com a palavra falada em destaque) e "none".
@@ -377,7 +384,7 @@ function drawCaption(ctx, o, cs, T, avoid = []){
   else if (oa === "up"){ const p = clamp01(tr / 0.26); dy -= (1 - p) ** 2 * cs.size * 1.8; alpha *= clamp01(tr / 0.14); }
   else if (oa === "zoom"){ const p = clamp01(tr / 0.2); sc *= 1 + 0.3 * (1 - p); alpha *= p; }
   if (alpha <= 0.001) return;
-  const cx = W / 2, cyc = b.y + b.h / 2;
+  const cx = b.cx, cyc = b.y + b.h / 2;
   ctx.save();
   ctx.translate(cx, cyc + dy); ctx.scale(sc, sc); ctx.translate(-cx, -cyc);
   ctx.font = captionFont(cs); setSpacing(ctx, cs); ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.textAlign = "left";
@@ -403,11 +410,11 @@ function drawCaption(ctx, o, cs, T, avoid = []){
   const boxIn = anim === "typefade" ? clamp01(ta / 0.16) : 1;       // na escrita suave o fundo entra num fade curto
   if (cs.box && cs.boxMode === "block" && (anim !== "type" || shown > 0)){
     ctx.globalAlpha = cs.boxAlpha * alpha * boxIn; ctx.fillStyle = cs.boxColor;
-    rr(W / 2 - maxW / 2 - pad, top - pad * 0.45, maxW + pad * 2, b.lines.length * b.lh + pad * 0.9, rad);
+    rr(cx - maxW / 2 - pad, top - pad * 0.45, maxW + pad * 2, b.lines.length * b.lh + pad * 0.9, rad);
   }
   let wi = 0;
   b.lines.forEach((full, i) => {
-    const cy = top + b.lh * (i + 0.5), x0 = W / 2 - widths[i] / 2;
+    const cy = top + b.lh * (i + 0.5), x0 = cx - widths[i] / 2;
     let l = full;
     if (anim === "type"){ l = full.slice(0, Math.max(0, shown)); shown -= full.length; if (!l) return; }
     if (cs.box && cs.boxMode !== "block"){
@@ -449,14 +456,14 @@ function drawCaption(ctx, o, cs, T, avoid = []){
 /* miniatura de um estilo de legenda (presets e prévia das animações): desenha a legenda de exemplo no instante t, ajustada ao canvas */
 export function captionThumb(cv, style, text = "Sua legenda aqui", t = 1.3, dur = 2.6){
   const ctx = cv.getContext("2d"), cw = cv.width, ch = cv.height;
-  const cs = { ...capMigrate(style), by: { [FMT]: { size: 62, maxW: 0.84 } }, yBy: null };
+  const cs = { ...capMigrate(style), by: { [FMT]: { size: 62, maxW: 0.84 } }, yBy: null, xBy: null };
   const o = { kind: "caption", text, start: 0, dur };
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const g = ctx.createLinearGradient(0, 0, cw, ch); g.addColorStop(0, "#5b6470"); g.addColorStop(1, "#2f343b"); ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
   const b = captionBox(o, cs, []); if (!b.lines.length) return;
   const k = Math.min(cw / (b.w * 1.14), ch / (b.h * 1.5));
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, cw, ch); ctx.clip();
-  ctx.setTransform(k, 0, 0, k, cw / 2 - (W / 2) * k, ch / 2 - (b.y + b.h / 2) * k);
+  ctx.setTransform(k, 0, 0, k, cw / 2 - b.cx * k, ch / 2 - (b.y + b.h / 2) * k);
   if (t >= 0 && t < dur) drawCaption(ctx, o, cs, t, []);
   ctx.restore(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
 }

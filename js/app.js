@@ -4,7 +4,7 @@
 
 import { probeVideo, convertVideo, outSize } from "./convert.js";
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
-import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, capMigrate, capStyleFor, CAP_FONTS, ensureCapFont, captionThumb, ZOOM_DEFAULTS, zoomAt, mediaIdOf, fitOf } from "./compose.js";
+import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, capMigrate, capStyleFor, capPos, CAP_FONTS, ensureCapFont, captionThumb, ZOOM_DEFAULTS, zoomAt, mediaIdOf, fitOf } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
 import { decodeFile, computePeaks, drawPeaks, musicSegs } from "./audio.js";
 import { openMainAudio, fillPeaks } from "./mainaudio.js";
@@ -29,6 +29,13 @@ function capLayer(n){
     P.capLayers[i] = st;
   }
   return P.capLayers[n];
+}
+/* grava a posição da legenda no formato atual: na própria legenda (posição independente) ou na camada (todas juntas) */
+function setCapPos(o, x, y){
+  if (o.pos){ o.pos = { ...o.pos, [fmt]: { x, y } }; return; }
+  const cs = capLayer(o.track || 0);
+  cs.yBy = { ...CAP_Y, ...(cs.y != null && !cs.yBy ? { reels: cs.y } : {}), ...(cs.yBy || {}), [fmt]: y };
+  cs.xBy = { ...(cs.xBy || {}), [fmt]: x };
 }
 const capActive = () => { const o = sel?.type === "ov" ? P.overlays.find(x => x.id === sel.id) : null; return o?.kind === "caption" ? (o.track || 0) : 0; };
 Object.defineProperty(P, "capStyle", { get(){ return capLayer(capActive()); }, set(v){ P.capLayers[capActive()] = v; }, enumerable: false });
@@ -586,16 +593,16 @@ function overlayBounds(o){
 function canvasPoint(e){ useFormat(fmt); const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
 let pdrag = null;
 canvas.addEventListener("pointerdown", e => {
-  if (!P.clips.length) return;
+  if (!built) return;                                          // vale também para projeto sem vídeo principal
   const pt = canvasPoint(e), T = player.T;
   if (sel?.type === "zoom" && zoomInfo()){ pdrag = { mode: "zpt" }; canvas.setPointerCapture(e.pointerId); moveZoomTarget(pt); return; }
-  // legendas ficam por cima de tudo: arrastar muda a altura (vale para todas)
-  for (const o of P.overlays){
+  // legendas ficam por cima de tudo: arrastar move (todas as da camada, ou só esta se tiver posição própria)
+  for (const o of [...P.overlays].sort((a, b) => (b.track || 0) - (a.track || 0))){
     if (o.kind !== "caption" || !isActive(o, T)) continue;
     const b = captionBox(o, capStyleFor(P, o), captionAvoid(P, T));
     if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h){
       select({ type: "ov", id: o.id });
-      pdrag = { mode: "capy", p0: pt, origY: capY(P.capStyle, fmt) }; canvas.setPointerCapture(e.pointerId); return;
+      pdrag = { mode: "cap", o, p0: pt, orig: capPos(o, capStyleFor(P, o), fmt) }; canvas.setPointerCapture(e.pointerId); return;
     }
   }
   // de cima para baixo: a sobreposição mais alta ganha o clique
@@ -618,12 +625,17 @@ canvas.addEventListener("pointerdown", e => {
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener("pointermove", e => {
-  if (!pdrag){ const o = selObj(); canvas.style.cursor = o && sel.type === "ov" && isActive(o, player.T) ? (o.kind === "caption" ? "ns-resize" : "move") : "grab"; return; }
+  if (!pdrag){ const o = selObj(); canvas.style.cursor = o && sel.type === "ov" && isActive(o, player.T) ? "move" : "grab"; return; }
   const pt = canvasPoint(e);
   if (pdrag.mode === "zpt"){ moveZoomTarget(pt); player.invalidate(); return; }
   const dx = pt.x - pdrag.p0.x, dy = pt.y - pdrag.p0.y;
   pdrag.moved = true;
-  if (pdrag.mode === "capy"){ P.capStyle.yBy = { ...CAP_Y, ...(P.capStyle.yBy || {}) }; P.capStyle.yBy[fmt] = r3(clamp(pdrag.origY + dy / H, 0.08, 0.95)); }
+  if (pdrag.mode === "cap"){
+    let x = clamp(pdrag.orig.x + dx / W, 0.05, 0.95), y = clamp(pdrag.orig.y + dy / H, 0.05, 0.95);
+    if (Math.abs(x - 0.5) < 0.012) x = 0.5;                    // gruda no centro
+    if (e.shiftKey){ if (Math.abs(dx) > Math.abs(dy)) y = pdrag.orig.y; else x = pdrag.orig.x; }   // Shift: só num eixo
+    setCapPos(pdrag.o, r3(x), r3(y));
+  }
   else if (pdrag.mode === "pan"){
     const f = F(pdrag.clip), r = pdrag.r;
     if (Math.abs(W - r.w) > 1) f.x = r3(clamp(pdrag.orig.x + dx / (W - r.w), 0, 1));
@@ -2042,7 +2054,7 @@ async function loadGoogleFontList(){
 const BRAND_COLORS = [["Branco", "#ffffff"], ["Preto", "#0e100f"], ["TribeMD roxo", "#563f99"], ["TribeMD lilás", "#b58fff"], ["TribeMD Academy laranja", "#f39200"], ["Oncologia Brasil azul", "#144c6f"], ["Hemomeeting vermelho", "#dc2828"], ["Bipp amarelo", "#fbb500"], ["Propor Health laranja", "#f0502d"], ["Amarelo destaque", "#ffe066"]];
 const colorF = (k, label) => `<div class="f full colorf"><label>${label}</label><div class="row"><input type="color" data-obj="cap" data-k="${k}" data-t="text"><span class="swrow" role="group" aria-label="${label}: cores das marcas">${BRAND_COLORS.map(([n, h]) => `<button type="button" class="sw" data-capcolor="${k}:${h}" title="${n}" aria-label="${n}" style="background:${h}"></button>`).join("")}</span></div></div>`;
 /* presets: os do app, os do site (Assets, gravados pelo administrador) e os deste navegador */
-const CAP_KEEP = ["by", "yBy", "y", "size", "maxW"];                 // tamanho e posição são de cada formato: não entram no preset
+const CAP_KEEP = ["by", "yBy", "xBy", "y", "size", "maxW"];                 // tamanho e posição são de cada formato: não entram no preset
 function capStyleOnly(cs){ const o = { ...capMigrate(cs) }; for (const k of CAP_KEEP) delete o[k]; delete o.style; delete o.out; return o; }
 function capPresetList(){
   return [...Object.entries(CAP_PRESETS).map(([n, style]) => ({ key: "b:" + n, name: n, style })),
@@ -2102,6 +2114,11 @@ function objFor(name){
   if (name === "capy"){ P.capStyle.yBy = { ...CAP_Y, ...(P.capStyle.y != null && !P.capStyle.yBy ? { reels: P.capStyle.y } : {}), ...(P.capStyle.yBy || {}) }; return P.capStyle.yBy; }
   if (name === "rel") return o && sel?.type === "ov" ? relOf(o, fmt) : null;
   if (name === "capf") return capFmt();
+  if (name === "cappos"){                                      // posição em edição: objeto ligado à legenda (própria) ou à camada
+    const c = selObj(); if (c?.kind !== "caption") return null;
+    const p = capPos(c, capStyleFor(P, c), fmt);
+    return { get x(){ return p.x; }, get y(){ return p.y; }, set x(v){ p.x = v; setCapPos(c, v, p.y); }, set y(v){ p.y = v; setCapPos(c, p.x, v); } };
+  }
   if (name === "lka") return musicSegs(P).find(m => m.id === selObj()?.audio) || null;
   if (name === "zoom") return sel?.type === "zoom" ? selObj() : null;
   return { item: o, frame: o && sel?.type === "clip" ? F(o) : null, L: o?.L, proj: P, cap: P.capStyle }[name];
@@ -2378,9 +2395,12 @@ function renderInspector(){
         ${range("shY", "Offset down", 0, 0.3, 0.005, "cap")}
       </details>
       <details class="sec capsec" open><summary>Position · ${FORMATS[fmt].short}</summary>
-        ${range(fmt, `Vertical position (${FORMATS[fmt].short})`, 0.08, 0.95, 0.001, "capy", "%")}
+        <div class="f"><label>Position of this caption</label><div class="row"><button class="seg" data-cappos="layer" aria-pressed="${!o.pos}">Same as the layer</button><button class="seg" data-cappos="own" aria-pressed="${!!o.pos}">Independent</button></div></div>
+        ${range("x", `Horizontal position (${FORMATS[fmt].short})`, 0.05, 0.95, 0.001, "cappos", "%")}
+        ${range("y", `Vertical position (${FORMATS[fmt].short})`, 0.05, 0.95, 0.001, "cappos", "%")}
+        <div class="row"><button class="seg" id="capCenter">Center horizontally</button></div>
         ${range("maxW", `Max width (${FORMATS[fmt].short})`, 0.4, 1.6, 0.01, "capf", "%")}
-        <p class="hint" style="margin:0">Captions live on their own layer: they don't follow the video scale or framing. Drag a caption in the preview to move all of them up or down.</p>
+        <p class="hint" style="margin:0">Drag a caption in the preview to move it in any direction (Shift = one axis). With <b>Same as the layer</b>, all captions of the layer move together; with <b>Independent</b>, only this one moves.</p>
       </details>
       <div class="sec"><b>Generate</b>${capGen}</div>`;
   } else if (sel.type === "ov" && o.kind === "lettering"){
@@ -2493,6 +2513,13 @@ function bindExtras(o){
   on("capFromLabels", captionsFromLabels);
   on("capAuto", runAutoCaptions);
   insp.querySelectorAll("[data-capanim]").forEach(b => b.addEventListener("click", () => { P.capStyle.anim = b.dataset.capanim; commit(); fillInspector(); capPlay(); }));
+  insp.querySelectorAll("[data-cappos]").forEach(b => b.addEventListener("click", () => {
+    const c = selObj(); if (c?.kind !== "caption") return;
+    if (b.dataset.cappos === "own"){ if (!c.pos){ const p = capPos(c, capStyleFor(P, c), fmt); c.pos = Object.fromEntries(FORMAT_IDS.map(f => { const q = capPos(c, capStyleFor(P, c), f); return [f, { x: q.x, y: q.y }]; })); } }   // começa onde já está
+    else delete c.pos;
+    commit(); renderInspector(); player.invalidate();
+  }));
+  on("capCenter", () => { const c = selObj(), p = capPos(c, capStyleFor(P, c), fmt); setCapPos(c, 0.5, p.y); commit(); fillInspector(); player.invalidate(); });
   on("capNext", () => { const c = selObj(); addCaption(c.start + c.dur, undefined, c.track || 0); });
   insp.querySelectorAll("[data-caplayer]").forEach(b => b.addEventListener("click", () => {
     const c = selObj(); if (c?.kind !== "caption") return;
