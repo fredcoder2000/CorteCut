@@ -54,6 +54,28 @@
     "wide": "assets/transicoes/stinger-cortecut-wide.webm"
    },
    "quadrado": "wide"
+  },
+  {
+   "id": "stinger-academy",
+   "nome": "Stinger laranja (TribeMD Academy)",
+   "cor": "#f39200",
+   "capa": 0.6,
+   "arquivos": {
+    "reels": "assets/transicoes/stinger-academy-reels.webm",
+    "wide": "assets/transicoes/stinger-academy-wide.webm"
+   },
+   "quadrado": "wide"
+  },
+  {
+   "id": "stinger-propor",
+   "nome": "Stinger laranja (Propor Health)",
+   "cor": "#fe5131",
+   "capa": 0.6,
+   "arquivos": {
+    "reels": "assets/transicoes/stinger-propor-reels.webm",
+    "wide": "assets/transicoes/stinger-propor-wide.webm"
+   },
+   "quadrado": "wide"
   }
  ],
  "midias": [
