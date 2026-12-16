@@ -20,7 +20,7 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 - **Legendas automáticas** (animação Pop): a fala de cada corte é transcrita logo depois da importação, no navegador (Whisper; na primeira vez baixa 80 a 250 MB) ou pela Groq (veja abaixo). As transcrições ficam guardadas, então remontar ou aparar não transcreve de novo.
 - **Enquadrar no rosto:** o app acha o rosto de quem fala em cada corte (detector de ~15 MB, baixado na primeira vez). No **Square** o vídeo centraliza e aproxima no rosto (até 1,8×, com o rosto ocupando uns 30% da altura e os olhos um pouco acima do meio); no **Reels** centraliza sem aproximar; o **Wide** continua mostrando o vídeo inteiro. Funciona com vídeos horizontais e verticais, e o botão **Reframe on face** refaz um corte.
 - **Zoom in leve em cada corte** (ligado por padrão): cria a camada **Zoom** com um zoom lento em cada corte inteiro, entrando no rosto. Escolha a intensidade na importação (5%, 8%, 12% ou 20%).
-- **Importar para a timeline** fecha a janela e monta tudo. Para mudar a lista depois, use o ícone de vídeo e cortes, à esquerda.
+- **Importar para a timeline** fecha a janela e monta tudo. Para mudar a lista depois, use o ícone verde **Vídeo principal**, à esquerda.
 
 **2. Edit** (os termos da edição ficam em inglês, como no Premiere)
 - **Três formatos ao mesmo tempo:** Reels 9:16, Square 1:1 e Wide 16:9 compartilham a mesma timeline (cortes, tempos, legendas, mídias e trilha). As miniaturas acima do preview mostram os três ao vivo; clique numa delas para ver e ajustar aquele formato.
@@ -32,6 +32,8 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 - **Barra de ferramentas:** só ícones (seleção, navalha, snap, dividir, apagar, desfazer, refazer, zoom e ajustar a timeline); o nome e o atalho aparecem ao passar o mouse.
 - **Zoom do preview:** os botões **− / +** ao lado do play, ou Ctrl + rolagem do mouse em cima do preview (aproxima no ponto do cursor). Com zoom, a rolagem move a imagem; **Fit** volta ao normal. É só visualização: não muda o vídeo.
 - **Mídias do projeto:** o ícone de pilha na barra da esquerda, logo abaixo de Assets (com a contagem), abre um carrossel vertical com todas as mídias. Clique para pôr no cursor ou arraste para a timeline. Mídias com versão por formato mostram um selo no canto, e já entram com o arquivo certo em cada formato. Cada arquivo aparece uma vez só, mesmo usado em vários pontos da timeline ou importado de novo.
+- **Vídeo extra:** o vídeo dos cortes é o **vídeo principal** (ícone verde da barra). Qualquer outro vídeo importado pelo **+** entra como mídia extra numa camada, e pode ser movido, aparado e cortado na timeline como uma imagem. O som dele entra numa camada de áudio nova, só dele.
+- **Mudo:** o alto-falante no canto do item liga e desliga o som: no canto de cima à direita do vídeo extra e no canto de baixo à direita de cada item de áudio (ou **Mute** no painel). O mudo vale no preview e no MP4.
 - **Som linkado:** ao pôr na timeline um vídeo que tem som (uma vinheta, por exemplo), o som entra numa camada de áudio com 🔗 e anda junto com o vídeo: mover, aparar ou cortar um vale para o outro, e apagar o vídeo apaga o som. Volume e fades ficam no item de som (ou no painel do vídeo). **Unlink audio** separa os dois.
 - **Camada Zoom:** faixa laranja logo acima do vídeo, um item por corte, que acompanha o corte quando você apara, divide ou muda a ordem. Clique num item para ajustar:
   - **Zoom amount:** quanto aproxima até o fim do corte (0 a 50%).

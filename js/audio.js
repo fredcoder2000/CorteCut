@@ -52,7 +52,7 @@ export function drawPeaks(canvas, peaks, from, to, color){
 export const musicSegs = p => p.music ? [p.music, ...(p.musicMore || [])] : [];
 /* Volume da trilha no instante t (segundos da timeline), com fade in e fade out. */
 export function musicGain(m, T){
-  const t = T - m.start; if (t < 0 || t > m.dur) return 0;
+  const t = T - m.start; if (m.mute || t < 0 || t > m.dur) return 0;
   let g = 1;
   if (m.fadeIn > 0) g = Math.min(g, t / m.fadeIn);
   if (m.fadeOut > 0) g = Math.min(g, (m.dur - t) / m.fadeOut);

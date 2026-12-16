@@ -417,3 +417,13 @@ button.x{width:36px;height:36px;padding:0;font-size:20px;background:transparent;
 .dk svg.ic.let,.dk svg.ic.cap,.dk svg.ic.musadd,.dk svg.ic.sfxadd{width:22px;height:22px;stroke-width:1.9}
 .ri .cnt{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--fg);color:#0e100f;font:800 10px/18px var(--font);text-align:center}
 .ri[aria-expanded="true"]{background:var(--s3);outline:1px solid var(--line2)}
+
+/* vídeo principal: mesmo verde do + */
+.ri.main{background:var(--green);color:#0e100f}.ri.main:hover{background:var(--green);filter:brightness(1.08)}
+/* mudo: alto-falante no canto do item (vídeo extra: em cima à direita; áudio: embaixo, para não disputar com a alça de fade) */
+.item .mute{position:absolute;right:12px;top:4px;width:22px;height:22px;padding:0;border:0;border-radius:7px;display:grid;place-items:center;background:rgba(14,16,15,.28);color:#0e100f;cursor:pointer;z-index:6}
+.item .mute:hover{background:rgba(14,16,15,.45);transform:none}
+.item .mute svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.item .mute.on{background:#0e100f;color:#ff6b6b}
+.item.music .mute{top:auto;bottom:4px}
+.item.music.muted{opacity:.5}

@@ -746,7 +746,7 @@ async function audioTwin(m){
 async function linkAudio(o, m){
   try {
     const a = await audioTwin(m); if (!a || !P.overlays.includes(o) || o.audio) return;
-    const segs = musicSegs(P); let tr = 0; while (segs.some(x => (x.track || 0) === tr && x.start < o.start + o.dur && o.start < x.start + x.dur)) tr++;
+    const segs = musicSegs(P); let tr = 0; while (segs.some(x => (x.track || 0) === tr)) tr++;   // camada de áudio nova, só dele
     const seg = { id: uid(), track: tr, mediaId: a.id, start: o.start, in: o.in || 0, dur: o.dur, vol: 1, fadeIn: 0, fadeOut: 0.03, link: o.id };
     o.audio = seg.id; setSegs([...segs, seg]);
     normalize(); commit(); renderTimeline(); renderInspector();
@@ -1270,6 +1270,7 @@ function renderTimeline(forceWaves){
     el.classList.toggle("offline", offl);
     el.querySelector(".lbl").textContent = (offl ? "⚠ offline · " : o.audio ? "🔗 " : "") + name;
     el.querySelector(".sub").textContent = o.dur.toFixed(1) + "s";
+    if (o.kind === "video") muteBtn(el, o.audio ? musicSegs(P).find(x => x.id === o.audio) : null);
   }
   for (const mu of musicSegs(P)){
     const m = media.get(mu.mediaId), id = mu.id;
@@ -1278,7 +1279,8 @@ function renderTimeline(forceWaves){
     place(el, mu.start, mu.dur, "au:" + (mu.track || 0));
     el.classList.toggle("offline", !!m?.offline);
     el.querySelector(".lbl").textContent = (m?.offline ? "⚠ offline · " : mu.link ? "🔗 " : "♪ ") + (m?.name || "Audio");
-    el.querySelector(".sub").textContent = `vol ${Math.round(mu.vol * 100)}%`;
+    el.querySelector(".sub").textContent = mu.mute ? "muted" : `vol ${Math.round(mu.vol * 100)}%`;
+    el.classList.toggle("muted", !!mu.mute); muteBtn(el, mu);
     wave(el, m?.peaks, mu.in, mu.in + mu.dur, "#0e100f", forceWaves);
     const w = mu.dur * pps, fi = Math.min(w, mu.fadeIn * pps), fo = Math.min(w, mu.fadeOut * pps), hgt = ROW_H.music - 8;
     // envelope: sobe no fade in até a linha de volume e desce no fade out
@@ -1296,6 +1298,19 @@ function renderTimeline(forceWaves){
   updatePlayhead(false);
   $("tcTotal").textContent = fmtTime(total, 1);
 }
+/* alto-falante no canto do item: liga e desliga o som (no vídeo extra, age no som linkado a ele) */
+const SPK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3l5-4v13l-5-4H4z"/>', SPK_ON = SPK + '<path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/></svg>', SPK_OFF = SPK + '<path d="m16 9.5 5 5M21 9.5l-5 5"/></svg>';
+function muteBtn(el, seg){
+  const b = el.querySelector(".mute"); if (!b) return;
+  b.hidden = !seg; if (!seg) return;
+  const st = seg.mute ? "off" : "on"; if (b.dataset.st !== st){ b.dataset.st = st; b.innerHTML = seg.mute ? SPK_OFF : SPK_ON; }
+  b.dataset.seg = seg.id; b.classList.toggle("on", !!seg.mute); b.title = seg.mute ? "Unmute" : "Mute"; b.setAttribute("aria-label", b.title); b.setAttribute("aria-pressed", String(!!seg.mute));
+}
+function toggleMute(segId){
+  const seg = musicSegs(P).find(x => x.id === segId); if (!seg) return;
+  if (seg.mute) delete seg.mute; else seg.mute = true;
+  commit(); renderTimeline(); renderInspector();
+}
 function itemEl(id, type, kind){
   let el = itemEls.get(id);
   if (!el || el.dataset.kind !== kind){
@@ -1303,7 +1318,7 @@ function itemEl(id, type, kind){
     el = document.createElement("div");
     el.className = "item " + kind; el.dataset.id = id; el.dataset.type = type; el.dataset.kind = kind;
     el.style.pointerEvents = "auto";
-    el.innerHTML = `${type !== "ov" && type !== "zoom" ? '<canvas class="wave"></canvas>' : ""}${type === "music" ? '<svg class="fades"></svg><span class="fade fi" title="Fade in"></span><span class="fade fo" title="Fade out"></span><span class="vol" title="Volume: drag up or down"></span>' : ""}<span class="lbl"></span><span class="sub"></span><span class="h h-l" title="Trim in"></span><span class="h h-r" title="Trim out"></span>`;
+    el.innerHTML = `${type !== "ov" && type !== "zoom" ? '<canvas class="wave"></canvas>' : ""}${type === "music" ? '<svg class="fades"></svg><span class="fade fi" title="Fade in"></span><span class="fade fo" title="Fade out"></span><span class="vol" title="Volume: drag up or down"></span>' : ""}<span class="lbl"></span><span class="sub"></span>${type === "music" || kind === "video" ? '<button class="mute" type="button" hidden></button>' : ""}<span class="h h-l" title="Trim in"></span><span class="h h-r" title="Trim out"></span>`;
     itemsLayer.appendChild(el); itemEls.set(id, el);
   }
   return el;
@@ -1356,6 +1371,7 @@ function showSnap(t){ if (t == null){ snapLine.hidden = true; return; } snapLine
 let drag = null;
 itemsLayer.addEventListener("pointerdown", e => {
   let it = e.target.closest(".item"); if (!it || e.button !== 0) return;
+  const mb = e.target.closest(".mute"); if (mb){ e.preventDefault(); e.stopPropagation(); toggleMute(mb.dataset.seg); return; }
   // som linkado a um vídeo: mover, aparar ou cortar age no vídeo (o som acompanha); fades e volume continuam no som
   if (it.dataset.type === "music" && !e.target.closest(".fade, .vol")){
     const lk = musicSegs(P).find(m => m.id === it.dataset.id)?.link, ovEl = lk && itemEls.get(lk);
@@ -2065,7 +2081,7 @@ function renderInspector(){
       ${range("vol", "Volume", 0, 1, 0.01, "item", "%")}
       <div class="fields">${numIn("fadeIn", "Fade in (s)", 0, 30, 0.1)}${numIn("fadeOut", "Fade out (s)", 0, 30, 0.1)}
         ${timeIn("start", "Start")}${timeIn("in", "Source in")}${timeIn("dur", "Duration")}</div>
-      <div class="row">${o.link ? `<button class="seg" id="musicUnlink">Unlink from video</button>` : ""}<button class="seg" id="musicSplit">Split at playhead</button><button class="seg" id="musicFit">Extend to end</button>${o.link ? "" : `<button class="seg" id="musicSwap">Replace file</button>`}</div>
+      <div class="row">${o.link ? `<button class="seg" id="musicUnlink">Unlink from video</button>` : ""}<button class="seg" id="musicMute" aria-pressed="${!!o.mute}">${o.mute ? "Unmute" : "Mute"}</button><button class="seg" id="musicSplit">Split at playhead</button><button class="seg" id="musicFit">Extend to end</button>${o.link ? "" : `<button class="seg" id="musicSwap">Replace file</button>`}</div>
       <p class="hint" style="margin:0">On the timeline: drag the lower edges to trim, the middle to move, the white dots to set the fades and the white line up or down for volume. The razor (C) or Split cuts the audio.</p>
       ${audioSec()}`;
   }
@@ -2104,6 +2120,7 @@ function bindExtras(o){
   on("ovVariants", () => openVariants(selObj()));
   on("ovUnlink", () => unlinkAudio(selObj()));
   on("musicUnlink", () => unlinkAudio(null, selObj()));
+  on("musicMute", () => toggleMute(selObj().id));
   on("ovRelink", () => relinkPick(mediaIdOf(selObj(), fmt)));
   on("centerOv", () => { const t = relEdit(selObj()); t.rx = 0.5; t.ry = 0.5; commit(); player.invalidate(); });
   insp.querySelectorAll("[data-scope]").forEach(b => b.addEventListener("click", () => { scope = b.dataset.scope; renderInspector(); }));
