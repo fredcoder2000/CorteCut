@@ -676,7 +676,7 @@ document.addEventListener("pointerdown", e => { if (!mpanel.hidden && !e.target.
 /* ---------- Mídias e itens da timeline (barra da esquerda): clique ou arraste para a timeline ---------- */
 const dock = $("dock");
 function renderDock(){
-  const items = [`<button class="dk add" data-act="media" aria-label="Import media"><span class="ic">+</span><span class="tip">Import media (images, videos, music, sound effects)</span></button>`,
+  const items = [`<button class="dk add" data-act="media" aria-label="Import media"><span class="ic">+</span><span class="tip">Import media (images, videos, audio)</span></button>`,
     `<div class="dk" draggable="true" data-lettering="1" tabindex="0" role="button" aria-label="Lettering"><svg class="ic let" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg><span class="tip">Lettering (new or from the database)</span></div>`,
     `<div class="dk" draggable="true" data-caption="1" tabindex="0" role="button" aria-label="Caption"><svg class="ic cap" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.6 10.4a2.3 2.3 0 1 0 0 3.2M17 10.4a2.3 2.3 0 1 0 0 3.2"/></svg><span class="tip">Caption</span></div>`,
     `<button class="dk" data-act="footer" aria-label="Footer"><svg class="ic foot" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="5.5" y="13.5" width="13" height="4.5" rx="1.2" fill="currentColor"/><path d="M7.5 15.75h5" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></svg><span class="tip">Footer (opens the Rodapé tab)</span></button>`];
@@ -731,7 +731,7 @@ function placeMedia(m, T, track){
   P.overlays.push(o); liftLetterings(o); normalize(); commit();
   select({ type: "ov", id: o.id }); renderTimeline(); player.seek(o.start + 0.01);
 }
-/* ---------- som linkado: o áudio de um vídeo sobreposto entra numa camada SFX e anda junto com ele ---------- */
+/* ---------- som linkado: o áudio de um vídeo sobreposto entra numa camada de áudio e anda junto com ele ---------- */
 /* mídia de áudio "gêmea" do vídeo (mesmo arquivo); null se o vídeo não tem som */
 async function audioTwin(m){
   if (m.noAudio || !m.file || m.file.size > 400e6) return null;
@@ -746,7 +746,7 @@ async function audioTwin(m){
 async function linkAudio(o, m){
   try {
     const a = await audioTwin(m); if (!a || !P.overlays.includes(o) || o.audio) return;
-    const segs = musicSegs(P); let tr = 1; while (segs.some(x => (x.track || 0) === tr && x.start < o.start + o.dur && o.start < x.start + x.dur)) tr++;
+    const segs = musicSegs(P); let tr = 0; while (segs.some(x => (x.track || 0) === tr && x.start < o.start + o.dur && o.start < x.start + x.dur)) tr++;
     const seg = { id: uid(), track: tr, mediaId: a.id, start: o.start, in: o.in || 0, dur: o.dur, vol: 1, fadeIn: 0, fadeOut: 0.03, link: o.id };
     o.audio = seg.id; setSegs([...segs, seg]);
     normalize(); commit(); renderTimeline(); renderInspector();
@@ -783,23 +783,22 @@ function liftLetterings(o){
   }
 }
 const setSegs = list => { P.music = list[0] || null; P.musicMore = list.slice(1); };
-/* trilha (camada Music): troca a música inteira */
+/* troca tudo o que está na camada Audio 1 por este áudio */
 function setMusic(m, start = 0){
   const total = totalDuration(P);
-  const seg = { id: uid(), track: 0, mediaId: m.id, start: r3(start), in: 0, dur: r3(Math.max(MIN_CLIP, Math.min(m.duration || total, total - start))), vol: 0.35, fadeIn: 0.5, fadeOut: 2 };
+  const seg = { id: uid(), track: 0, mediaId: m.id, start: r3(start), in: 0, dur: r3(Math.max(MIN_CLIP, Math.min(m.duration || total, total - start))), vol: 0.8, fadeIn: 0, fadeOut: 0.05 };
   setSegs([seg, ...musicSegs(P).filter(x => (x.track || 0) !== 0)]);
   normalize(); commit(); select({ type: "music", id: seg.id }); renderTimeline();
 }
-/* áudio na timeline: track 0 = Music; 1+ = efeitos sonoros (SFX). Sem camada definida: vira a música se ainda
-   não há uma e o arquivo é longo; senão entra como efeito na primeira camada SFX livre naquele instante. */
+/* áudio na timeline: todas as camadas são iguais (Audio 1, Audio 2…). Sem camada definida, entra no cursor,
+   na primeira camada livre naquele instante. */
 function addAudio(m, T, track = null, sfx = false){
   const total = totalDuration(P), segs = musicSegs(P), dur0 = m.duration || 3;
-  if (track == null && !sfx && !segs.some(x => !(x.track || 0)) && dur0 > 20) return setMusic(m, 0);
   T = clamp(T, 0, Math.max(0, total - MIN_CLIP));
   const dur = r3(Math.max(MIN_CLIP, Math.min(dur0, total - T)));
   const busy = t => segs.some(x => (x.track || 0) === t && x.start < T + dur && T < x.start + x.dur);
-  if (track == null || busy(track)){ track = 1; while (busy(track)) track++; }
-  const seg = { id: uid(), track, mediaId: m.id, start: r3(T), in: 0, dur, vol: track ? 0.8 : 0.35, fadeIn: track ? 0 : 0.5, fadeOut: track ? 0.05 : 2 };
+  if (track == null || busy(track)){ track = 0; while (busy(track)) track++; }
+  const seg = { id: uid(), track, mediaId: m.id, start: r3(T), in: 0, dur, vol: 0.8, fadeIn: 0, fadeOut: 0.05 };
   setSegs([...segs, seg]);
   normalize(); commit(); select({ type: "music", id: seg.id }); renderTimeline();
 }
@@ -1185,7 +1184,10 @@ $("fileMedia").addEventListener("change", async e => {
   e.target.value = "";
 });
 $("fileSfx").addEventListener("change", async e => { const fs = [...e.target.files]; e.target.value = ""; let T = player.T; for (const f of fs){ const m = await addMediaFile(f, true); if (m){ addAudio(m, T, null, true); T += 0; } } });
-$("fileMusic").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; const m = await addMediaFile(f, true); if (m) setMusic(m, 0); });
+$("fileMusic").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; const m = await addMediaFile(f, true); if (!m) return;
+  const seg = sel?.type === "music" ? selObj() : null; if (!seg || seg.link){ addAudio(m, player.T); return; }
+  seg.mediaId = m.id; seg.in = 0; if (m.duration) seg.dur = r3(Math.max(MIN_CLIP, Math.min(seg.dur, m.duration)));   // mesmo lugar, volume e fades; só muda o arquivo
+  normalize(); commit(); renderTimeline(); renderInspector(); });
 
 /* ================= timeline ================= */
 const tl = $("tl"), heads = $("tlHeads"), scroll = $("tlScroll"), content = $("tlContent");
@@ -1205,10 +1207,10 @@ function rowsDesc(){
   const n = Math.max(1, maxT + 1);
   const rows = [{ key: "cap", cls: "cap", label: "Captions" }, { key: "ov:" + n, cls: "ov newrow", track: n, label: "" }];
   for (let t = n - 1; t >= 0; t--) rows.push({ key: "ov:" + t, cls: "ov", track: t, label: `Layer ${t + 1}` });
-  rows.push({ key: "zoom", cls: "zoom", label: "Zoom" }, { key: "video", cls: "video", label: "Video" }, { key: "au:0", cls: "music", atrack: 0, label: "Music" });
-  // camadas de áudio para efeitos sonoros: as usadas e mais uma vazia para soltar
-  const nA = Math.max(0, ...musicSegs(P).map(m => m.track || 0));
-  for (let t = 1; t <= nA + 1; t++) rows.push({ key: "au:" + t, cls: "music", atrack: t, label: `SFX ${t}` });
+  rows.push({ key: "zoom", cls: "zoom", label: "Zoom" }, { key: "video", cls: "video", label: "Video" });
+  // camadas de áudio, todas iguais: as usadas e mais uma vazia para soltar
+  const nA = Math.max(-1, ...musicSegs(P).map(m => m.track || 0));
+  for (let t = 0; t <= nA + 1; t++) rows.push({ key: "au:" + t, cls: "music", atrack: t, label: `Audio ${t + 1}` });
   let y = RULER;
   for (const r of rows){ r.h = ROW_H[r.cls.includes("newrow") ? "newrow" : r.cls]; r.y = y; y += r.h; }
   return rows;
@@ -1275,7 +1277,7 @@ function renderTimeline(forceWaves){
     const el = itemEl(id, "music", "music");
     place(el, mu.start, mu.dur, "au:" + (mu.track || 0));
     el.classList.toggle("offline", !!m?.offline);
-    el.querySelector(".lbl").textContent = (m?.offline ? "⚠ offline · " : mu.link ? "🔗 " : mu.track ? "🔊 " : "♪ ") + (m?.name || "Music");
+    el.querySelector(".lbl").textContent = (m?.offline ? "⚠ offline · " : mu.link ? "🔗 " : "♪ ") + (m?.name || "Audio");
     el.querySelector(".sub").textContent = `vol ${Math.round(mu.vol * 100)}%`;
     wave(el, m?.peaks, mu.in, mu.in + mu.dur, "#0e100f", forceWaves);
     const w = mu.dur * pps, fi = Math.min(w, mu.fadeIn * pps), fo = Math.min(w, mu.fadeOut * pps), hgt = ROW_H.music - 8;
@@ -1880,7 +1882,7 @@ function setMulti(key, v){
 }
 function renderMulti(){
   const G = multiGroups(), n = G.items.length;
-  const cnt = [[G.zoom, "zoom"], [G.clip, "clip"], [G.lett, "lettering"], [G.media, "media"], [G.cap, "caption"], [G.mus, "music"]].filter(([a]) => a.length).map(([a, l]) => `${a.length} ${l}${a.length > 1 && l !== "media" && l !== "music" ? "s" : ""}`).join(" · ");
+  const cnt = [[G.zoom, "zoom"], [G.clip, "clip"], [G.lett, "lettering"], [G.media, "media"], [G.cap, "caption"], [G.mus, "audio"]].filter(([a]) => a.length).map(([a, l]) => `${a.length} ${l}${a.length > 1 && l !== "media" && l !== "audio" ? "s" : ""}`).join(" · ");
   const mr = (key, label, min, max, step, fmtv = "") => `<div class="f"><label>${label} <output data-mo="${key}" data-fmt="${fmtv}"></output></label><input type="range" data-m="${key}" data-t="num" min="${min}" max="${max}" step="${step}"></div>`;
   const mb = (key, v, label) => `<button class="seg" data-mset="${key}" data-v="${v}">${label}</button>`;
   let h = `<h3>${n} items selected</h3><p class="hint" style="margin:0">${cnt}. Changes below apply to all of them.</p>`;
@@ -1907,7 +1909,7 @@ function renderMulti(){
       <div class="row">${mb("cap.style", "box", "Box")}${mb("cap.style", "outline", "Outline")}${mb("cap.style", "shadow", "Shadow")}</div>${mr("cap.size", `Size (${FORMATS[fmt].short}, px)`, 24, 130, 1)}</div>`;
   if (G.zoom.length) h += `<div class="sec"><b>Zoom (${G.zoom.length})</b>${mr("zoom.amount", "Zoom amount", 1, 1.5, 0.005, "zoom%")}
       <div class="row">${mb("zoom.follow", "face", "Face")}${mb("zoom.follow", "center", "Center")}</div><div class="row">${mb("zoom.ease", "smooth", "Smooth")}${mb("zoom.ease", "linear", "Linear")}</div></div>`;
-  if (G.mus.length) h += `<div class="sec"><b>Music</b>${mr("mus.vol", "Volume", 0, 1, 0.01, "%")}</div>`;
+  if (G.mus.length) h += `<div class="sec"><b>Audio</b>${mr("mus.vol", "Volume", 0, 1, 0.01, "%")}</div>`;
   h += `<div class="row"><button class="seg" id="mDel">Delete selected</button><button class="seg" id="mNone">Deselect</button></div>`;
   insp.innerHTML = h;
   const fill = () => {
@@ -1946,13 +1948,13 @@ function renderInspector(){
   if (!o){
     const total = totalDuration(P), nc = P.overlays.filter(x => x.kind === "caption").length;
     html = `<h3>Project</h3>
-      <p class="hint" style="margin:0">${P.clips.length} clip${P.clips.length === 1 ? "" : "s"} · ${fmtTime(total, 1)} · ${P.overlays.length - nc} overlay${P.overlays.length - nc === 1 ? "" : "s"} · ${nc} caption${nc === 1 ? "" : "s"}${P.music ? " · music" : ""}</p>
+      <p class="hint" style="margin:0">${P.clips.length} clip${P.clips.length === 1 ? "" : "s"} · ${fmtTime(total, 1)} · ${P.overlays.length - nc} overlay${P.overlays.length - nc === 1 ? "" : "s"} · ${nc} caption${nc === 1 ? "" : "s"}${P.music ? " · audio" : ""}</p>
       ${audioSec()}
       <div class="sec"><b>Captions</b>${capGen}
         <p class="hint" style="margin:0">Auto captions transcribe the speech of every clip in the browser. Results are saved, so rebuilding or trimming reuses them.</p>
       </div>
       <div class="sec"><b>How to edit</b>
-        <p class="hint" style="margin:0">Click an item on the timeline to edit it. Drag clip edges to trim (you can extend past the cut list: the original is never cut). Drag the middle of a clip to reorder.<br><br>Use the left bar (<b>+</b>, <b>Aa</b>, <b>CC</b>, footer, music) or drop images/videos from your computer onto the timeline. In the preview, drag to move and use the corner handles to scale.</p>
+        <p class="hint" style="margin:0">Click an item on the timeline to edit it. Drag clip edges to trim (you can extend past the cut list: the original is never cut). Drag the middle of a clip to reorder.<br><br>Use the left bar (<b>+</b>, <b>Aa</b>, <b>CC</b>, footer) or drop images/videos from your computer onto the timeline. In the preview, drag to move and use the corner handles to scale.</p>
       </div>`;
   } else if (sel.type === "clip"){
     const i = P.clips.indexOf(o) + 1;
@@ -2053,18 +2055,18 @@ function renderInspector(){
         ${fitOf(o, fmt) === "free" ? range("rs", `Size (${FORMATS[fmt].short})`, 0.04, 3, 0.01, "rel", "%") : ""}
         ${range("opacity", "Opacity", 0, 1, 0.01, "item", "%")}
         <div class="fields">${numIn("fadeIn", "Fade in (s)", 0, 10, 0.05)}${numIn("fadeOut", "Fade out (s)", 0, 10, 0.05)}</div>
-        <p class="hint" style="margin:0">In Free mode, drag in the preview to move and use the corner handles to scale.${o.kind === "video" ? " Its sound (if any) is the linked audio item on an SFX layer." : ""}</p>
+        <p class="hint" style="margin:0">In Free mode, drag in the preview to move and use the corner handles to scale.${o.kind === "video" ? " Its sound (if any) is the linked audio item on an Audio layer." : ""}</p>
       </div>`;
   } else if (sel.type === "music"){
     const m = media.get(o.mediaId);
-    html = `<h3><i style="background:var(--mus)"></i>${o.link ? "🔗 Linked audio" : o.track ? `Sound effect · SFX ${o.track}` : "Music"}</h3>
+    html = `<h3><i style="background:var(--mus)"></i>${o.link ? "🔗 Linked audio" : `Audio · Audio ${(o.track || 0) + 1}`}</h3>
       ${o.link ? `<p class="hint" style="margin:0">Linked to its video: it moves, trims and splits together with it. Volume and fades are set here.</p>` : ""}
       <p class="hint" style="margin:0">${esc(m?.name || "")}${m?.duration ? " · " + fmtTime(m.duration) : ""}</p>
       ${range("vol", "Volume", 0, 1, 0.01, "item", "%")}
       <div class="fields">${numIn("fadeIn", "Fade in (s)", 0, 30, 0.1)}${numIn("fadeOut", "Fade out (s)", 0, 30, 0.1)}
         ${timeIn("start", "Start")}${timeIn("in", "Source in")}${timeIn("dur", "Duration")}</div>
-      <div class="row">${o.link ? `<button class="seg" id="musicUnlink">Unlink from video</button>` : ""}<button class="seg" id="musicSplit">Split at playhead</button><button class="seg" id="musicFit">Extend to end</button>${o.track ? "" : `<button class="seg" id="musicSwap">Replace music</button>`}</div>
-      <p class="hint" style="margin:0">On the timeline: drag the lower edges to trim, the middle to move, the white dots to set the fades and the white line up or down for volume. The razor (C) or Split cuts the music.</p>
+      <div class="row">${o.link ? `<button class="seg" id="musicUnlink">Unlink from video</button>` : ""}<button class="seg" id="musicSplit">Split at playhead</button><button class="seg" id="musicFit">Extend to end</button>${o.link ? "" : `<button class="seg" id="musicSwap">Replace file</button>`}</div>
+      <p class="hint" style="margin:0">On the timeline: drag the lower edges to trim, the middle to move, the white dots to set the fades and the white line up or down for volume. The razor (C) or Split cuts the audio.</p>
       ${audioSec()}`;
   }
   insp.innerHTML = html;
@@ -2170,7 +2172,7 @@ function renderSummary(){
   $("summary").innerHTML = P.clips.map((c, i) => `<div class="li"><b>${fmtTime(s[i], 1)} · ${(c.out - c.in).toFixed(1)}s</b><span>${esc(c.label || `Corte ${i + 1}`)}</span></div>`).join("")
     + `<div class="li"><b>Total</b><span>${fmtTime(totalDuration(P), 1)}</span></div>`
     + `<div class="li"><b>Sobreposições</b><span>${P.overlays.filter(o => o.kind === "lettering").length} lettering(s), ${P.overlays.filter(o => o.kind === "image" || o.kind === "video").length} mídia(s), ${P.overlays.filter(o => o.kind === "caption").length} legenda(s)</span></div>`
-    + `<div class="li"><b>Trilha</b><span>${P.music ? esc(media.get(P.music.mediaId)?.name || "") : "nenhuma"}</span></div>`;
+    + `<div class="li"><b>Áudio</b><span>${(n => n ? `${n} item(ns)` : "nenhum")(musicSegs(P).length)}</span></div>`;
   if (P.source){ const sz = srcKeyFile().size; $("prSrcSize").textContent = `(${(sz / 1e6).toFixed(sz > 1e8 ? 0 : 1)} MB)`; if (!$("prSrc").dataset.touched) $("prSrc").checked = sz < 300e6; }
   if (!exportSupported()) setStatus($("expStatus"), "Este navegador não exporta vídeo. Use o Chrome ou o Edge atualizados no computador.", "err");
 }
@@ -2574,13 +2576,13 @@ async function useSiteMedia(t, btn){
     P.overlays.push(o);
     if (t.audio && t.arquivos[t.audio]){                       // o som da vinheta entra numa camada SFX, no mesmo instante
       const am = await siteMedia(t.arquivos[t.audio], null, true);
-      if (am){ const segs = musicSegs(P); let tr = 1; while (segs.some(x => (x.track || 0) === tr && x.start < start + dur && start < x.start + x.dur)) tr++;
+      if (am){ const segs = musicSegs(P); let tr = 0; while (segs.some(x => (x.track || 0) === tr && x.start < start + dur && start < x.start + x.dur)) tr++;
         am.aux = true; am.twinOf = base.id;
         const sid = uid(); o.audio = sid;
         setSegs([...segs, { id: sid, link: o.id, track: tr, mediaId: am.id, start, in: 0, dur: r3(Math.min(am.duration || dur, dur)), vol: 1, fadeIn: 0, fadeOut: 0.05 }]); }
     }
     normalize(); commit(); closeModal("dbDlg"); setView(2); select({ type: "ov", id: o.id }); renderTimeline(); player.seek(start + 0.01);
-    toast(`${t.nome} no cursor${t.audio ? ", com o som numa camada SFX" : ""}.`, "ok");
+    toast(`${t.nome} no cursor${t.audio ? ", com o som numa camada de áudio" : ""}.`, "ok");
   } catch (err){ log("erro", "mídia do site:", err); toast("Não deu para usar: " + (err.message || err), "warn"); }
   if (btn) btn.disabled = false;
 }

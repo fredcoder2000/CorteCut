@@ -415,6 +415,5 @@ button.x{width:36px;height:36px;padding:0;font-size:20px;background:transparent;
 
 /* ícones da barra em contorno (como o do rodapé), com as cores de cada item */
 .dk svg.ic.let,.dk svg.ic.cap,.dk svg.ic.musadd,.dk svg.ic.sfxadd{width:22px;height:22px;stroke-width:1.9}
-.dk:has(.sfxadd){background:#2c6443}.dk .ic.sfxadd{color:#7dffa6}
 .ri .cnt{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--fg);color:#0e100f;font:800 10px/18px var(--font);text-align:center}
 .ri[aria-expanded="true"]{background:var(--s3);outline:1px solid var(--line2)}
