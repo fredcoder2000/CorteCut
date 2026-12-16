@@ -1874,23 +1874,51 @@ function rippleTrim(which){
 }
 let clipboard = null;
 function copySel(){
-  const o = selObj(); if (!o || sel.type === "music") return false;
-  clipboard = { type: sel.type, data: JSON.parse(JSON.stringify(o)) };
+  const o = selObj(); if (!o || sel.type === "zoom") return false;
+  clipboard = { type: sel.type, data: JSON.parse(JSON.stringify(o)), anchor: o.id };
   toast("Copied.", "ok"); return true;
 }
+/* primeiro instante, a partir de "from", em que um bloco de duração "dur" cabe sem ficar em cima de outro da mesma faixa */
+function freeSlot(items, from, dur){
+  let t = from;
+  for (let guard = 0; guard < 500; guard++){
+    const hit = items.find(x => x.start < t + dur - 1e-4 && t < x.start + x.dur - 1e-4);
+    if (!hit) return r3(t);
+    t = hit.start + hit.dur;
+  }
+  return r3(t);
+}
+/* Colar: o bloco entra logo depois do bloco copiado, na mesma faixa, nunca em cima dele.
+   Se já há outro bloco ali, entra depois dele. Colar de novo continua a fila para a frente. */
 function paste(){
   if (!clipboard) return;
   const d = JSON.parse(JSON.stringify(clipboard.data)); d.id = uid();
   if (clipboard.type === "ov"){
-    d.start = r3(player.T);
-    if (d.kind !== "caption") d.track = freeTrack(d.start, d.dur);
-    P.overlays.push(d); normalize(); commit(); select({ type: "ov", id: d.id });
+    const live = P.overlays.find(o => o.id === clipboard.anchor), src = live || clipboard.data;
+    const cap = d.kind === "caption"; if (!cap) d.track = src.track ?? d.track;
+    const row = P.overlays.filter(o => cap ? o.kind === "caption" : o.kind !== "caption" && o.track === d.track);
+    d.start = freeSlot(row, live ? src.start + src.dur : player.T, d.dur);   // recortado (o original não existe mais): entra no cursor
+    delete d.audio; delete d.speaker;                           // o som linkado é criado de novo para a cópia
+    P.overlays.push(d);
+    if (d.kind === "video"){ const m = media.get(d.mediaId); if (m) linkAudio(d, m); }
+    normalize(); commit(); select({ type: "ov", id: d.id });
+  } else if (clipboard.type === "music"){
+    const segs = musicSegs(P), liveA = segs.find(m => m.id === clipboard.anchor), src = liveA || clipboard.data;
+    if (d.link){ delete d.link; }                               // cópia de um som linkado vira um áudio solto
+    d.track = src.track || 0;
+    d.start = freeSlot(segs.filter(m => (m.track || 0) === d.track), liveA ? src.start + src.dur : player.T, d.dur);
+    setSegs([...segs, d]); normalize(); commit(); select({ type: "music", id: d.id });
   } else {
-    // corte colado entra logo depois do corte sob o cursor (não sobrescreve nada)
-    const at = clipAt(P, player.T); P.clips.splice(at ? at.idx + 1 : P.clips.length, 0, d);
+    // corte: entra logo depois do corte copiado (empurra os seguintes, não sobrescreve nada)
+    let i = P.clips.findIndex(c => c.id === clipboard.anchor);
+    if (i < 0){ const at = clipAt(P, player.T); i = at ? at.idx : P.clips.length - 1; }
+    P.clips.splice(i + 1, 0, d);
     normalize(); commit(); select({ type: "clip", id: d.id });
   }
-  renderTimeline(); player.seek(player.T);
+  clipboard.anchor = d.id;                                      // o próximo colar entra depois deste
+  renderTimeline();
+  const o = selObj(), st = sel.type === "clip" ? clipStarts(P)[P.clips.indexOf(o)] : o?.start;
+  if (st != null) player.seek(st + 0.01);
 }
 function zoomTimeline(f){ const x = player.T * pps - scroll.scrollLeft; pps = clamp(pps * f, 8, 300); $("zoom").value = Math.round(pps); renderTimeline(true); scroll.scrollLeft = player.T * pps - x; }
 
