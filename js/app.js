@@ -542,14 +542,12 @@ function updateGizmo(){
   capBar.hidden = !capSel;
   if (capSel){
     capBar.querySelectorAll("[data-capbar]").forEach(x => x.setAttribute("aria-pressed", String((x.dataset.capbar === "own") === !!capSel.pos)));
-    const bw = capBar.offsetWidth || 190, bh = capBar.offsetHeight || 30, top = m.oy + b.y * m.k - bh - 8, cxm = m.ox + (b.x + b.w / 2) * m.k;
-    capBar.style.left = clamp(cxm - bw / 2, 6, m.sw - bw - 6) + "px";
-    capBar.style.top = (top < 6 ? m.oy + (b.y + b.h) * m.k + 8 : top) + "px";
   }
-  // centralizada ao arrastar: linha-guia no meio da tela
-  const guide = $("capGuide"), gOn = !!(capSel && pdrag?.mode === "cap" && pdrag.snapX);
-  guide.hidden = !gOn;
-  if (gOn) Object.assign(guide.style, { left: (m.ox + W / 2 * m.k - 1) + "px", top: m.oy + "px", height: (H * m.k) + "px" });
+  // ao arrastar: guias leves no centro horizontal e no centro vertical da tela, acesas enquanto a legenda está presa nelas
+  const dragging = !!(capSel && pdrag?.mode === "cap"), gv = $("capGuide"), gH = $("capGuideH");
+  gv.hidden = !(dragging && pdrag.snapX); gH.hidden = !(dragging && pdrag.snapY);
+  if (!gv.hidden) Object.assign(gv.style, { left: (m.ox + W / 2 * m.k - 0.5) + "px", top: m.oy + "px", height: (H * m.k) + "px", width: "" });
+  if (!gH.hidden) Object.assign(gH.style, { top: (m.oy + H / 2 * m.k - 0.5) + "px", left: m.ox + "px", width: (W * m.k) + "px", height: "" });
   // quando o vídeo é maior que a área do preview, o contorno é recortado na borda para as alças ficarem sempre à mão
   const x0 = m.ox + b.x * m.k, y0 = m.oy + b.y * m.k, x1 = x0 + b.w * m.k, y1 = y0 + b.h * m.k;
   const cx0 = Math.max(8, x0), cy0 = Math.max(8, y0), cx1 = Math.min(m.sw - 8, x1), cy1 = Math.min(m.sh - 8, y1);
@@ -653,7 +651,16 @@ canvas.addEventListener("pointermove", e => {
   pdrag.moved = true;
   if (pdrag.mode === "cap"){
     let x = clamp(pdrag.orig.x + dx / W, 0.05, 0.95), y = clamp(pdrag.orig.y + dy / H, 0.05, 0.95);
-    pdrag.snapX = snapOn && !e.altKey && Math.abs(x - 0.5) < 0.025; if (pdrag.snapX) x = 0.5;   // gruda no centro horizontal (Alt solta; segue o botão de snap)
+    // snap no centro (horizontal e vertical): ao passar pelo meio a legenda prende ali por um instante e a guia dá uma brilhada.
+    // Alt solta; segue o botão de snap da timeline.
+    const now = performance.now(), on = snapOn && !e.altKey;
+    for (const [ax, v] of [["X", x], ["Y", y]]){
+      const last = pdrag["raw" + ax], crossed = last != null && (last - 0.5) * (v - 0.5) < 0, near = Math.abs(v - 0.5) < 0.022, was = pdrag["snap" + ax];
+      if (on && (near || crossed) && !was){ pdrag["hold" + ax] = now + 260; flashGuide(ax); }        // entrou no centro: trava e brilha
+      pdrag["snap" + ax] = on && (near || now < (pdrag["hold" + ax] || 0));
+      pdrag["raw" + ax] = v;
+    }
+    if (pdrag.snapX) x = 0.5; if (pdrag.snapY) y = 0.5;
     if (e.shiftKey){ if (Math.abs(dx) > Math.abs(dy)) y = pdrag.orig.y; else x = pdrag.orig.x; }   // Shift: só num eixo
     setCapPos(pdrag.o, r3(x), r3(y));
   }
@@ -670,6 +677,8 @@ canvas.addEventListener("pointermove", e => {
 canvas.addEventListener("pointerup", () => { const zp = pdrag?.mode === "zpt"; if (pdrag?.moved || zp){ commit(); if (zp){ renderTimeline(); renderInspector(); } } pdrag = null; player.invalidate(); });
 $("capBar").addEventListener("pointerdown", e => e.stopPropagation());
 $("capBar").addEventListener("click", e => { const b = e.target.closest("[data-capbar]"); if (b) setCapOwn(selObj(), b.dataset.capbar === "own"); });
+/* brilho da guia no instante em que a legenda prende no centro */
+function flashGuide(ax){ const g = $(ax === "X" ? "capGuide" : "capGuideH"); g.classList.remove("flash"); void g.offsetWidth; g.classList.add("flash"); }
 /* ponto clicado no preview → ponto do vídeo original (desfazendo o zoom que está na tela) */
 function moveZoomTarget(pt){
   const zi = zoomInfo(); if (!zi) return;
