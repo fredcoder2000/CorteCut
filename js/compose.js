@@ -336,6 +336,19 @@ function wordTimes(o, n){
   const step = Math.min(0.35, (o.dur * 0.8) / Math.max(1, n));
   return Array.from({ length: n }, (_, i) => i * step);
 }
+/* quando termina a última palavra falada: a duração dela na transcrição ou, sem isso, o ritmo das outras palavras.
+   Se a legenda fica na tela depois disso, o destaque sai e o texto volta ao normal. */
+function lastWordEnd(o, wt){
+  const n = wt.length, last = wt[n - 1];
+  let d = Array.isArray(o.words) && o.words.length === n ? o.words[n - 1].d : null;
+  if (!(d > 0)){ const gaps = []; for (let i = 1; i < n; i++) gaps.push(wt[i] - wt[i - 1]); gaps.sort((a, b) => a - b); d = gaps.length ? Math.min(0.7, Math.max(0.22, gaps[gaps.length >> 1])) : 0.45; }
+  return Math.min(o.dur, last + d);
+}
+function mixHex(a, b, k){
+  const pa = /^#?([0-9a-f]{6})$/i.exec(a || ""), pb = /^#?([0-9a-f]{6})$/i.exec(b || ""); if (!pa || !pb) return k >= 0.5 ? b : a;
+  const x = parseInt(pa[1], 16), y = parseInt(pb[1], 16), ch = s => Math.round(((x >> s) & 255) + (((y >> s) & 255) - ((x >> s) & 255)) * k);
+  return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+}
 function drawCaption(ctx, o, cs, T, avoid = []){
   const b = captionBox(o, cs, avoid); if (!b.lines.length) return;
   cs = capOf(cs);
@@ -369,6 +382,7 @@ function drawCaption(ctx, o, cs, T, avoid = []){
   };
   const widths = b.lines.map(l => ctx.measureText(l).width), maxW = Math.max(...widths);
   const words = anim === "words", wt = words ? wordTimes(o, b.lines.reduce((n, l) => n + l.split(" ").length, 0)) : null;
+  const wEnd = words ? lastWordEnd(o, wt) / sp : 0, HOUT = 0.22;          // fim da última palavra e tempo de saída do destaque
   // máquina de escrever: quantas letras já apareceram
   const nChars = b.lines.reduce((n, l) => n + l.length, 0);
   let shown = anim === "type" ? Math.floor(ta / Math.min(0.045, (o.dur * 0.6) / Math.max(1, nChars))) : Infinity;
@@ -403,17 +417,20 @@ function drawCaption(ctx, o, cs, T, avoid = []){
     const parts = l.split(" "); let prefix = "";
     for (const part of parts){
       const x = x0 + ctx.measureText(prefix).width, pw = ctx.measureText(part).width; prefix += part + " ";
-      const ts = wt[wi] / sp, te = wi + 1 < wt.length ? wt[wi + 1] / sp : o.dur; wi++;
+      const lastW = wi + 1 >= wt.length, ts = wt[wi] / sp, te = lastW ? wEnd : wt[wi + 1] / sp; wi++;
       const a = cs.reveal === false ? 1 : clamp01((t - ts) / 0.08); if (a <= 0) continue;
-      const cur = t >= ts && t < te;
-      if (cur && cs.hiMode === "box"){
-        ctx.globalAlpha = a * alpha; ctx.fillStyle = cs.hi; const px = cs.size * 0.14;
+      // força do destaque: 1 na palavra falada; na última, depois que ela termina, o destaque sai aos poucos e o texto fica normal
+      const h = t >= ts && t < te ? 1 : lastW && t >= te ? 1 - clamp01((t - te) / HOUT) : 0;
+      if (h <= 0){ text(part, x, cy, cs.color, a); continue; }
+      if (cs.hiMode === "box"){
+        if (h < 1) text(part, x, cy, cs.color, a);                // saindo: o texto normal por baixo, a caixa some por cima
+        ctx.globalAlpha = a * alpha * h; ctx.fillStyle = cs.hi; const px = cs.size * 0.14;
         rr(x - px, cy - cs.size * 0.62, pw + px * 2, cs.size * 1.24, cs.size * 0.2);
-        shadowOff(); ctx.globalAlpha = a * alpha; ctx.fillStyle = cs.hiText; ctx.fillText(part, x, cy);   // sobre a caixa: texto limpo, sem contorno nem sombra
-      } else if (cur && cs.hiMode === "scale"){
-        const k = 1 + 0.1 * Math.min(1, (t - ts) / 0.1);
-        ctx.save(); ctx.translate(x + pw / 2, cy); ctx.scale(k, k); ctx.translate(-(x + pw / 2), -cy); text(part, x, cy, cs.hi, a); ctx.restore();
-      } else text(part, x, cy, cur ? cs.hi : cs.color, a);
+        shadowOff(); ctx.globalAlpha = a * alpha * h; ctx.fillStyle = cs.hiText; ctx.fillText(part, x, cy);   // sobre a caixa: texto limpo, sem contorno nem sombra
+      } else if (cs.hiMode === "scale"){
+        const k = 1 + 0.1 * Math.min(1, (t - ts) / 0.1) * h;
+        ctx.save(); ctx.translate(x + pw / 2, cy); ctx.scale(k, k); ctx.translate(-(x + pw / 2), -cy); text(part, x, cy, mixHex(cs.color, cs.hi, h), a); ctx.restore();
+      } else text(part, x, cy, mixHex(cs.color, cs.hi, h), a);
     }
   });
   ctx.restore();

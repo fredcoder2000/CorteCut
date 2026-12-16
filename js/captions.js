@@ -169,7 +169,7 @@ export function groupWords(words, maxChars = 32){
     if (cur && /^[-,.;:!?…%)]/.test(x.w)){ cur.text += x.w; cur.words[cur.words.length - 1].w += x.w; cur.e = x.e; continue; }
     if (!cur) cur = { s: x.s, e: x.e, text: "", words: [] };
     cur.text = cur.text ? cur.text + " " + x.w : x.w;
-    cur.words.push({ w: x.w, t: +(x.s - cur.s).toFixed(3) });
+    cur.words.push({ w: x.w, t: +(x.s - cur.s).toFixed(3), d: +Math.max(0.05, x.e - x.s).toFixed(3) });   // d = quanto dura a palavra falada
     cur.e = x.e;
   }
   flush();
