@@ -29,7 +29,11 @@
     <button class="tab" data-view="4"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 15h18"/></svg>Rodapé</button>
     <button class="tab" data-view="5"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18 10 6l5 12M7 14h6M17 10v8M15 12.5c.5-1.6 4-2 4 .5V18"/></svg>Lettering</button>
   </nav>
-  <button id="openExport" class="shine" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>Exportar</button>
+  <!-- Exportar: segure meio segundo (o botão enche e toca um som que sobe); ao completar abre o popup -->
+  <div class="exwrap">
+    <button id="openExport" class="shine" disabled aria-describedby="holdHint"><i class="fill" aria-hidden="true"></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg><span>Exportar</span></button>
+    <span id="holdHint" class="holdhint" role="status">Segure para exportar</span>
+  </div>
 </header>
 
 <!-- ============ ÍCONES DA ESQUERDA: vídeo e cortes · abrir · salvar · banco de letterings · mídias ============ -->
@@ -265,6 +269,16 @@
     <div class="f"><label for="lpSearch">Ou escolha do banco</label><input id="lpSearch" type="text" placeholder="Buscar por nome, CRM ou descrição" autocomplete="off" spellcheck="false"></div>
     <div id="lpList" class="picklist static"></div>
     <p id="lpNote" class="hint"></p>
+  </div>
+</div>
+
+<!-- ============ POPUP: versões da mídia por formato (ex.: vinheta reels, square e wide) ============ -->
+<div id="varDlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="varTitle">
+  <div class="sheet wide">
+    <div class="row between"><h2 id="varTitle">Versões por formato</h2><button class="x" data-close aria-label="Fechar">×</button></div>
+    <p class="hint">Cada formato pode usar um arquivo próprio desta mídia (por exemplo, a vinheta em reels, square e wide). O tempo é o mesmo nas três timelines. Sem arquivo próprio, o formato usa o original. Clique em um card para carregar ou solte o arquivo nele.</p>
+    <div id="varGrid" class="vargrid"></div>
+    <input id="fileVariant" type="file" accept="image/*,video/*" hidden>
   </div>
 </div>
 

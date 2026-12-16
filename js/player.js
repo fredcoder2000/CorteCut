@@ -3,7 +3,7 @@
    no início do próximo corte) para as emendas ficarem sem engasgo. Letterings, mídias e trilha são
    desenhados/sincronizados por cima a cada quadro. */
 
-import { W, H, drawFrame, drawSafeZones, clipAt, totalDuration, isActive, useFormat } from "./compose.js";
+import { W, H, drawFrame, drawSafeZones, clipAt, totalDuration, isActive, useFormat, mediaIdOf, FORMAT_IDS } from "./compose.js";
 import { musicGain } from "./audio.js";
 
 export class Player {
@@ -68,16 +68,19 @@ export class Player {
     if (at){ const v = this.vids[this.cur]; v.clipId = at.clip.id; if (Math.abs(v.currentTime - at.src) > 0.001) v.currentTime = at.src; }
     for (const o of p.overlays){
       if (o.kind !== "video" || !isActive(o, this.T)) continue;
-      const v = this.ovVideo(o); if (v) v.currentTime = (o.in || 0) + this.T - o.start;
+      for (const v of this.ovVideosOf(o)) v.currentTime = Math.min((o.in || 0) + this.T - o.start, (v.duration || 1e9) - 0.01);
     }
   }
-  ovVideo(o){
-    let v = this.ovVideos.get(o.id);
-    const m = this.getMedia(o.mediaId); if (!m) return null;
+  /* um <video> por sobreposição e por arquivo (cada formato pode ter a sua versão) */
+  ovVideo(o, mid = mediaIdOf(o)){
+    const key = o.id + "|" + mid;
+    let v = this.ovVideos.get(key);
+    const m = this.getMedia(mid); if (!m || m.kind !== "video") return null;
     if (!v){ v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = m.url;
-      v.addEventListener("seeked", () => { this.dirty = true; }); this.ovVideos.set(o.id, v); }
+      v.addEventListener("seeked", () => { this.dirty = true; }); this.ovVideos.set(key, v); }
     return v;
   }
+  ovVideosOf(o){ return [...new Set(FORMAT_IDS.map(f => mediaIdOf(o, f)))].map(mid => this.ovVideo(o, mid)).filter(Boolean); }
 
   /* Tocando: garante que o <video> atual está no corte certo e prepara o próximo. */
   syncMain(force){
@@ -103,15 +106,19 @@ export class Player {
     if (this.rate < 0) return;
     for (const o of p.overlays){
       if (o.kind !== "video") continue;
-      const v = this.ovVideo(o); if (!v) continue;
-      if (this.playing && isActive(o, this.T)){
+      for (const v of this.ovVideosOf(o)){
         const target = (o.in || 0) + this.T - o.start;
-        if (Math.abs(v.currentTime - target) > 0.25 * this.rate) v.currentTime = target;
-        v.playbackRate = this.rate;
-        if (v.paused) v.play().catch(() => {});
-      } else if (!v.paused) v.pause();
+        if (this.playing && isActive(o, this.T) && target < (v.duration || 1e9)){
+          if (Math.abs(v.currentTime - target) > 0.25 * this.rate) v.currentTime = target;
+          v.playbackRate = this.rate;
+          if (v.paused) v.play().catch(() => {});
+        } else if (!v.paused) v.pause();
+      }
     }
-    for (const [id, v] of this.ovVideos) if (!p.overlays.some(o => o.id === id)){ v.pause(); v.removeAttribute("src"); this.ovVideos.delete(id); }
+    for (const [key, v] of this.ovVideos){
+      const [id, mid] = key.split("|"), o = p.overlays.find(x => x.id === id);
+      if (!o || !FORMAT_IDS.some(f => mediaIdOf(o, f) === mid)){ v.pause(); v.removeAttribute("src"); this.ovVideos.delete(key); }
+    }
     const m = p.music, a = this.music;
     if (m && a.src){
       const inside = this.T >= m.start && this.T < m.start + m.dur;
@@ -157,7 +164,7 @@ export class Player {
   get src(){
     return {
       main: () => { const v = this.vids[this.cur]; return v.readyState >= 2 ? v : null; },
-      media: o => o.kind === "video" ? this.ovVideo(o) : this.getMedia(o.mediaId)?.el,
+      media: o => o.kind === "video" ? this.ovVideo(o) : this.getMedia(mediaIdOf(o))?.el,
     };
   }
   render(){
@@ -165,7 +172,7 @@ export class Player {
     const p = this.getProject(), sc = this.canvas.width / W;
     const src = {
       main: () => { const v = this.vids[this.cur]; return v.readyState >= 2 ? v : null; },
-      media: o => o.kind === "video" ? this.ovVideo(o) : this.getMedia(o.mediaId)?.el,
+      media: o => o.kind === "video" ? this.ovVideo(o) : this.getMedia(mediaIdOf(o))?.el,
     };
     if (!p.clips.length){ this.ctx.setTransform(1,0,0,1,0,0); this.ctx.fillStyle = "#000"; this.ctx.fillRect(0,0,this.canvas.width,this.canvas.height); return; }
     drawFrame(this.ctx, p, this.T, src, sc, this.fmt);

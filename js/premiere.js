@@ -9,7 +9,7 @@
    Convenções do Premiere no FCP7 XML: escala = % do tamanho do próprio arquivo; centro = deslocamento em px
    do quadro dividido pelo tamanho do arquivo (0,0 = centro, y para baixo). */
 
-import { W, H, clipStarts, totalDuration, sourceRect, mediaRect, drawLettering, loadAllFonts, FIT_DEFAULTS, useFormat, frameOf, FORMATS } from "./compose.js";
+import { W, H, clipStarts, totalDuration, sourceRect, mediaRect, drawLettering, loadAllFonts, FIT_DEFAULTS, useFormat, frameOf, FORMATS, mediaIdOf } from "./compose.js";
 import { encodeQtrle, buildMov } from "./mov.js";
 import { buildZip, safeName } from "./project.js";
 
@@ -168,17 +168,17 @@ async function premiereOne(p, media, { fps, includeSource, name, fid, onProgress
         fileTag = fileXml(id("file"), nm, e - s, "image", W, H);   // vídeo sem áudio
         motionTag = motion(100, 0, 0);
       } else {
-        const m = media.get(o.mediaId); if (!m) continue;
+        const m = media.get(mediaIdOf(o, fid)); if (!m) continue;   // versão do arquivo deste formato
         nm = `media/${m.id}-${safeName(m.name)}`;
         if (!usedMedia.has(m.id)){ usedMedia.set(m.id, nm); pkgFiles.push({ name: nm, blob: m.file }); }
-        const fid = "file-" + m.id, mw = m.w, mh = m.h;
+        const fileId = "file-" + m.id, mw = m.w, mh = m.h;
         const dur = m.kind === "video" ? fr(m.duration) : Math.max(e - s, fr(total));
-        fileTag = fileXml(fid, nm.split("/").pop(), dur, m.kind === "video" ? "video" : "image", mw, mh);
+        fileTag = fileXml(fileId, nm.split("/").pop(), dur, m.kind === "video" ? "video" : "image", mw, mh);
         motionTag = transform(mediaRect(o, mw, mh), mw, mh) + ((o.opacity ?? 1) < 1 ? opacity(o.opacity) : "");
         inF = m.kind === "video" ? fr(o.in || 0) : 0;
       }
       if (o.kind !== "lettering" && o.fadeIn > 0.04) items.push(vfade(s, s + Math.max(1, fr(o.fadeIn)), "start-black"));
-      items.push(`<clipitem id="${id("clipitem")}"><name>${x(o.kind === "lettering" ? (o.L.title || "Lettering").split("\n")[0] : media.get(o.mediaId)?.name)}</name><enabled>TRUE</enabled><duration>${e - s + inF}</duration>${rate}<start>${s}</start><end>${e}</end><in>${inF}</in><out>${inF + e - s}</out>${fileTag}${motionTag}</clipitem>`);
+      items.push(`<clipitem id="${id("clipitem")}"><name>${x(o.kind === "lettering" ? (o.L.title || "Lettering").split("\n")[0] : media.get(mediaIdOf(o, fid))?.name)}</name><enabled>TRUE</enabled><duration>${e - s + inF}</duration>${rate}<start>${s}</start><end>${e}</end><in>${inF}</in><out>${inF + e - s}</out>${fileTag}${motionTag}</clipitem>`);
       if (o.kind !== "lettering" && o.fadeOut > 0.04) items.push(vfade(e - Math.max(1, fr(o.fadeOut)), e, "end-black"));
     }
     if (items.length) vTracks.push(items.join("\n"));

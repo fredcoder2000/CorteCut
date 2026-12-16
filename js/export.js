@@ -4,7 +4,7 @@
    3) o mp4-muxer junta vídeo e áudio num .mp4. */
 
 import { Muxer, ArrayBufferTarget } from "../lib/mp4-muxer.mjs";
-import { W, H, drawFrame, clipAt, totalDuration, isActive, loadAllFonts, useFormat } from "./compose.js";
+import { W, H, drawFrame, clipAt, totalDuration, isActive, loadAllFonts, useFormat, mediaIdOf } from "./compose.js";
 import { mixdown, RATE } from "./audio.js";
 
 export function exportSupported(){ return typeof VideoEncoder !== "undefined" && typeof VideoFrame !== "undefined"; }
@@ -95,7 +95,7 @@ export async function exportMp4(p, media, opts){
   const ovVideos = new Map();
   for (const o of p.overlays){
     if (o.kind !== "video") continue;
-    const m = media.get(o.mediaId); if (m) ovVideos.set(o.id, await makeVideo(m.url));
+    const m = media.get(mediaIdOf(o, fid)); if (m?.kind === "video") ovVideos.set(o.id, await makeVideo(m.url));   // versão deste formato
   }
   const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext("2d", { alpha: false });
@@ -104,7 +104,7 @@ export async function exportMp4(p, media, opts){
   venc.configure(vcfg);
   const src = {
     main: () => main,
-    media: o => o.kind === "video" ? ovVideos.get(o.id) : media.get(o.mediaId)?.el,
+    media: o => o.kind === "video" ? ovVideos.get(o.id) : media.get(mediaIdOf(o, fid))?.el,
   };
   const t0 = performance.now();
   for (let i = 0; i < N; i++){

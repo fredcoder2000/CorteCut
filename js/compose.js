@@ -166,8 +166,12 @@ function fadeMul(o, T){
   return Math.max(0, Math.min(1, m));
 }
 /* Retângulo de uma mídia sobreposta: "cover" ocupa a tela toda; "free" usa centro (cx, cy) e largura w. */
+/* mídia por formato: cada formato pode ter o seu arquivo (ex.: vinheta reels, square e wide) e o seu modo
+   (tela cheia ou livre). O tempo (início, duração, ponto de entrada) é o mesmo nos três. */
+export const mediaIdOf = (o, fid = FMT) => o.mediaBy?.[fid] || o.mediaId;
+export const fitOf = (o, fid = FMT) => o.fitBy?.[fid] || o.fit;
 export function mediaRect(o, ew, eh){
-  if (o.fit === "cover"){ const sc = cover(ew, eh); return { x: (W - ew * sc) / 2, y: (H - eh * sc) / 2, w: ew * sc, h: eh * sc }; }
+  if (fitOf(o) === "cover"){ const sc = cover(ew, eh); return { x: (W - ew * sc) / 2, y: (H - eh * sc) / 2, w: ew * sc, h: eh * sc }; }
   const r = relOf(o), w = r.rs * SHORT(), h = w * eh / ew, cx = r.rx * W, cy = r.ry * H;
   return { x: cx - w / 2, y: cy - h / 2, w, h };
 }

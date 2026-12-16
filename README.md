@@ -25,7 +25,8 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 **2. Edit** (os termos da edição ficam em inglês, como no Premiere)
 - **Três formatos ao mesmo tempo:** Reels 9:16, Square 1:1 e Wide 16:9 compartilham a mesma timeline (cortes, tempos, legendas, mídias e trilha). As miniaturas acima do preview mostram os três ao vivo; clique numa delas para ver e ajustar aquele formato.
   - Cada formato tem o próprio enquadramento por corte (zoom, posição, Fill/Fit). O Wide começa em "Fit + background" com o desfoque no máximo. O enquadramento no rosto é aplicado nos três.
-  - Mídias e rodapé guardam a posição relativa ao quadro e se ajustam sozinhos à largura de cada formato. Em "Position applies to" dá para ajustar só o formato atual (**1:1 only**, por exemplo) e depois voltar com "Match others".
+  - **Mídias, rodapé e lettering têm tamanho e posição próprios em cada formato:** mexer no Reels não muda o Square nem o Wide. O modo (**Full screen** ou **Free**) também é de cada formato.
+  - **Versões por formato:** clique numa mídia na timeline (sem arrastar) para abrir **Versões por formato**. Carregue ali o arquivo de cada formato, por exemplo a vinheta em reels, square e wide (clique no card ou solte o arquivo nele). O tempo é o mesmo nas três timelines; um formato sem arquivo próprio usa o original, e um arquivo com a proporção do formato entra em tela cheia. O botão **Versions per format** no painel faz o mesmo.
   - **Lettering e legendas não sincronizam o tamanho:** cada formato tem o seu. A legenda começa com 62 px no Reels, 56 px no Square e 50 px no Wide (com linha mais larga), e o tamanho, a largura e a altura ajustados num formato não mudam os outros. A escala e a posição do lettering também são de cada formato. Texto, tempos, estilo e animação continuam os mesmos nos três.
   - As legendas sobem sozinhas quando um lettering aparece embaixo delas.
 - **Camada Zoom:** faixa laranja logo acima do vídeo, um item por corte, que acompanha o corte quando você apara, divide ou muda a ordem. Clique num item para ajustar:
@@ -52,7 +53,7 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 - **Salvar projeto** (ícone à esquerda) gera um pacote `.zip` com a edição inteira: cortes, letterings, legendas, mídias, trilha e as transcrições já feitas. O vídeo original é opcional, já que costuma ser grande.
 - **Abrir projeto** (ícone à esquerda, ou soltar o `.zip` no preview) restaura tudo. Se o vídeo original não estiver no pacote, o app pede para escolher o vídeo de novo.
 
-**3. Exportar** (botão brilhante no canto superior direito)
+**3. Exportar** (botão brilhante no canto superior direito: **segure meio segundo**; o botão enche, um som sobe de tom e o popup abre no fim. Soltar antes cancela. No teclado, segure Enter ou Espaço.)
 - Escolha os formatos (um, dois ou os três) e gere um MP4 (H.264) de cada, com o áudio dos cortes mixado com a trilha. Cada formato aparece com o próprio botão de baixar.
 - **Exportar para o Premiere** gera um `.zip` com uma sequência por formato em XML (Final Cut Pro 7, que o Premiere importa) com cortes, enquadramento, mídias, opacidade, fades e trilha. Vão junto os letterings renderizados em `.mov` com transparência, as legendas em `legendas.srt` e um `LEIA-ME.txt`. No Premiere, use Arquivo › Importar no `.xml` e "Vincular mídia" apontando para a pasta descompactada.
 - Use o **Chrome ou o Edge no computador**. No Windows e no Mac o áudio sai em AAC. Em navegadores sem AAC, sai em Opus.
