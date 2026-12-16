@@ -260,6 +260,7 @@ export function capMigrate(cs){
     if (r.outline && cs?.outColor == null) r.outColor = r.boxColor;
   }
   r.box = !!r.box; r.outline = !!r.outline; r.shadow = !!r.shadow;
+  if (r.outAnim == null) r.outAnim = r.out ? "fade" : "none";            // antes a saída era só "fade no fim" (sim/não)
   return r;
 }
 export function capOf(cs, fid = FMT){
@@ -340,7 +341,13 @@ function drawCaption(ctx, o, cs, T, avoid = []){
   else if (anim === "fade"){ const p = 1 - (1 - clamp01(ta / 0.32)) ** 3; alpha = p; dy = (1 - p) * cs.size * 0.5; }
   else if (anim === "slide"){ const p = 1 - (1 - clamp01(ta / 0.34)) ** 4; alpha = clamp01(ta / 0.14); dy = (1 - p) * cs.size * 2.2; }
   else if (anim === "zoom"){ const p = 1 - (1 - clamp01(ta / 0.22)) ** 3; sc = 1.35 - 0.35 * p; alpha = p; }
-  if (cs.out) alpha *= clamp01((o.dur - t) / 0.18);
+  // saída: nos últimos instantes da legenda
+  const oa = cs.outAnim || "none", tr = (o.dur - t) * sp;
+  if (oa === "fade") alpha *= clamp01(tr / 0.18);
+  else if (oa === "pop"){ const p = clamp01(tr / 0.18); sc *= 0.7 + 0.3 * p; alpha *= clamp01(tr / 0.1); }
+  else if (oa === "down"){ const p = clamp01(tr / 0.26); dy += (1 - p) ** 2 * cs.size * 1.8; alpha *= clamp01(tr / 0.14); }
+  else if (oa === "up"){ const p = clamp01(tr / 0.26); dy -= (1 - p) ** 2 * cs.size * 1.8; alpha *= clamp01(tr / 0.14); }
+  else if (oa === "zoom"){ const p = clamp01(tr / 0.2); sc *= 1 + 0.3 * (1 - p); alpha *= p; }
   if (alpha <= 0.001) return;
   const cx = W / 2, cyc = b.y + b.h / 2;
   ctx.save();

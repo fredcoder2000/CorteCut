@@ -1886,8 +1886,9 @@ const CAP_PRESETS = {
   "Classic": { anim: "pop", font: "Montserrat", weight: 700, color: "#ffffff", box: true, boxColor: "#000000", boxAlpha: 0.62, boxMode: "line", outline: false, shadow: false },
   "Karaoke": { anim: "words", reveal: false, hiMode: "box", hi: "#ffe066", hiText: "#0e100f", font: "Poppins", weight: 800, color: "#ffffff", box: false, outline: true, outColor: "#000000", outW: 0.18, shadow: true, shAlpha: 0.5, shBlur: 0.2, shY: 0.05 },
   "Bold outline": { anim: "pop", font: "Anton", weight: 500, upper: true, color: "#ffffff", box: false, outline: true, outColor: "#000000", outW: 0.2, shadow: false, spacing: 0.02 },
-  "Soft shadow": { anim: "fade", font: "Inter Tight", weight: 700, color: "#ffffff", box: false, outline: false, shadow: true, shColor: "#000000", shAlpha: 0.8, shBlur: 0.35, shY: 0.05, out: true },
+  "Soft shadow": { anim: "fade", font: "Inter Tight", weight: 700, color: "#ffffff", box: false, outline: false, shadow: true, shColor: "#000000", shAlpha: 0.8, shBlur: 0.35, shY: 0.05, outAnim: "fade" },
   "Block": { anim: "slide", font: "Montserrat", weight: 800, color: "#0e100f", box: true, boxColor: "#ffffff", boxAlpha: 1, boxMode: "block", boxRadius: 0.3, boxPad: 0.42, outline: false, shadow: false },
+  "Propor": { anim: "words", reveal: false, hiMode: "color", hi: "#0e100f", font: "Montserrat", weight: 600, italic: true, color: "#ffffff", box: true, boxColor: "#f0502d", boxAlpha: 1, boxMode: "block", boxRadius: 0.34, boxPad: 0.5, outline: false, shadow: false, outAnim: "fade" },
   "Typewriter": { anim: "type", font: "DM Sans", weight: 700, color: "#ffffff", box: true, boxColor: "#000000", boxAlpha: 0.75, boxMode: "line", boxRadius: 0.06, outline: false, shadow: false },
 };
 /* baixa a fonte da legenda (se não for das que já vêm com a página) e redesenha quando chegar */
@@ -2131,7 +2132,7 @@ function renderInspector(){
       <details class="sec capsec" open><summary>Animation</summary>
         <div class="row"><button class="seg" data-capanim="pop">Pop</button><button class="seg" data-capanim="fade">Fade up</button><button class="seg" data-capanim="slide">Slide up</button><button class="seg" data-capanim="zoom">Zoom in</button><button class="seg" data-capanim="type">Typewriter</button><button class="seg" data-capanim="words">Word by word</button><button class="seg" data-capanim="none">None</button></div>
         ${range("speed", "Speed", 0.4, 2.5, 0.05, "cap", "x")}
-        ${check("out", "Fade out at the end", "cap")}
+        <div class="f"><label>Exit animation (end of each caption)</label><div class="row"><button class="seg" data-capset="outAnim:none">None</button><button class="seg" data-capset="outAnim:fade">Fade out</button><button class="seg" data-capset="outAnim:pop">Pop out</button><button class="seg" data-capset="outAnim:down">Slide down</button><button class="seg" data-capset="outAnim:up">Slide up</button><button class="seg" data-capset="outAnim:zoom">Zoom out</button></div></div>
         <div class="f"><label>Word by word: highlight</label><div class="row"><button class="seg" data-capset="hiMode:color">Color</button><button class="seg" data-capset="hiMode:box">Box</button><button class="seg" data-capset="hiMode:scale">Grow</button></div></div>
         <div class="fields">
           <div class="f"><label>Highlight color</label><input type="color" data-obj="cap" data-k="hi" data-t="text"></div>
@@ -2290,7 +2291,10 @@ function bindExtras(o){
   on("capNext", () => { const c = selObj(); addCaption(c.start + c.dur); });
   insp.querySelectorAll("[data-capstyle]").forEach(b => b.addEventListener("click", () => { P.capStyle.style = b.dataset.capstyle; commit(); renderInspector(); player.invalidate(); }));
   const capReplay = () => { const c = selObj(); if (c?.kind === "caption"){ player.seek(c.start); player.play(); } else player.invalidate(); };
-  insp.querySelectorAll("[data-capset]").forEach(b => b.addEventListener("click", () => { const [k, v] = b.dataset.capset.split(":"); P.capStyle[k] = v; commit(); fillInspector(); if (k === "hiMode") capReplay(); else player.invalidate(); }));
+  insp.querySelectorAll("[data-capset]").forEach(b => b.addEventListener("click", () => { const [k, v] = b.dataset.capset.split(":"); P.capStyle[k] = v; commit(); fillInspector();
+    if (k === "hiMode") capReplay();
+    else if (k === "outAnim"){ const c = selObj(); if (c?.kind === "caption" && v !== "none"){ player.seek(Math.max(c.start, c.start + c.dur - 0.7)); player.play(); } else player.invalidate(); }   // mostra a saída
+    else player.invalidate(); }));
   insp.querySelectorAll("[data-cappreset]").forEach(b => b.addEventListener("click", () => {
     const keep = { by: P.capStyle.by, yBy: P.capStyle.yBy, y: P.capStyle.y, size: P.capStyle.size, maxW: P.capStyle.maxW };   // o preset troca o visual; tamanho e posição de cada formato ficam
     P.capStyle = { ...capMigrate({}), ...CAP_PRESETS[b.dataset.cappreset], ...keep };
