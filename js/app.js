@@ -932,7 +932,7 @@ function renderDB(){
   if (adm){ $("admWho").textContent = "Conectado" + (db.admin.login ? " como " + db.admin.login : "") + "."; $("admWorkerUrl").value = db.workerUrl || ""; $("admPublish").hidden = !db.items.some(x => x.local); }
 }
 async function openDB(){
-  openModal("dbDlg"); renderDB(); if (!$("assetMed").hidden) renderBank();
+  openModal("dbDlg"); renderDB(); if (!$("assetMed").hidden){ renderBank(); renderSiteMedia(); }
   try { await loadDB(); } catch (e){ db.error = e.message; }
   renderDB();
 }
@@ -2300,7 +2300,7 @@ async function restoreMedia(json, getBlob){
   media.clear(); let off = 0;
   for (const m of json.media || []){
     let blob = await getBlob(m);
-    if (!blob && m.src && /^assets\//.test(m.src)){ try { const nm = await siteMedia(m.src, m.id); if (nm) continue; } catch (e) {} }   // mídia do próprio site: baixa de novo
+    if (!blob && m.src && /^assets\//.test(m.src)){ try { const nm = await siteMedia(m.src, m.id, m.kind === "audio"); if (nm) continue; } catch (e) {} }   // mídia do próprio site: baixa de novo
     if (!blob) blob = (await findInBank(m.name, m.size))?.blob;
     if (blob){
       const nm = await addMediaFile(new File([blob], m.name, { type: m.type || blob.type || "", lastModified: m.lastModified || Date.now() }), m.kind === "audio", { id: m.id });
@@ -2427,13 +2427,47 @@ async function loadAssetLib(){
   return assetLib;
 }
 /* mídia que vem de um arquivo do site: baixa uma vez e reaproveita; lembra o endereço para religar sozinha */
-async function siteMedia(path, id){
-  const have = [...media.values()].find(m => m.src === path && !m.offline); if (have) return have;
+async function siteMedia(path, id, audio = false){
+  const have = [...media.values()].find(m => m.src === path && !m.offline && (m.kind === "audio") === audio); if (have) return have;
   const r = await fetch(path); if (!r.ok) throw new Error("não baixou " + path);
   const blob = await r.blob(), f = new File([blob], path.split("/").pop(), { type: blob.type || "video/webm" });
-  const m = await addMediaFile(f, false, id ? { id } : {}); if (m) m.src = path;
+  const m = await addMediaFile(f, audio, id ? { id } : {}); if (m) m.src = path;
   return m;
 }
+/* Mídias do site (vinhetas etc.): um arquivo por formato e o som numa camada SFX */
+async function renderSiteMedia(){
+  const list = (await loadAssetLib()).midias || [];
+  $("siteGrid").innerHTML = list.map(t => `<div class="bk" data-sm="${esc(t.id)}">
+      <div class="th" style="${t.capa ? `background-image:url(${esc(t.capa)});background-size:cover` : ""}"></div><b>${esc(t.nome)}</b><span>${esc(t.tipo || "")} · ${Object.keys(t.arquivos).map(f => FORMATS[f]?.short || f).join(" · ")}</span>
+      <div class="row"><button class="seg" data-smact="use">Use</button></div></div>`).join("");
+}
+async function useSiteMedia(t, btn){
+  if (!built){ toast("Importe o vídeo primeiro: a mídia entra na timeline dele.", "warn"); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const by = {}; for (const f in t.arquivos) by[f] = await siteMedia(t.arquivos[f]);
+    // o arquivo mais longo é a base (define a duração); os outros formatos seguram o último quadro se forem mais curtos
+    const fb = Object.keys(by).filter(f => by[f]).sort((a, b) => (by[b].duration || 0) - (by[a].duration || 0))[0], base = by[fb]; if (!base) throw new Error("arquivo indisponível");
+    const sq = by.square || by[t.quadrado] || base, total = totalDuration(P);
+    const dur = r3(Math.min(base.duration || 3, total)), start = r3(clamp(player.T, 0, Math.max(0, total - dur)));
+    const top = Math.max(-1, ...P.overlays.filter(x => x.kind !== "caption" && x.start < start + dur && start < x.start + x.dur).map(x => x.track));
+    const o = { id: uid(), kind: "video", mediaId: base.id, mediaBy: Object.fromEntries([...Object.keys(by).map(f => [f, by[f].id]), ["square", sq.id]].filter(([f, id]) => id !== base.id)),
+      start, dur, in: 0, track: top + 1, fit: "cover", fitBy: { reels: "cover", square: "cover", wide: "cover" }, rel: { rx: 0.5, ry: 0.5, rs: 1 }, opacity: 1, fadeIn: 0, fadeOut: 0 };
+    P.overlays.push(o);
+    if (t.audio && t.arquivos[t.audio]){                       // o som da vinheta entra numa camada SFX, no mesmo instante
+      const am = await siteMedia(t.arquivos[t.audio], null, true);
+      if (am){ const segs = musicSegs(P); let tr = 1; while (segs.some(x => (x.track || 0) === tr && x.start < start + dur && start < x.start + x.dur)) tr++;
+        setSegs([...segs, { id: uid(), track: tr, mediaId: am.id, start, in: 0, dur: r3(Math.min(am.duration || dur, dur)), vol: 1, fadeIn: 0, fadeOut: 0.05 }]); }
+    }
+    normalize(); commit(); closeModal("dbDlg"); setView(2); select({ type: "ov", id: o.id }); renderTimeline(); player.seek(start + 0.01);
+    toast(`${t.nome} no cursor${t.audio ? ", com o som numa camada SFX" : ""}.`, "ok");
+  } catch (err){ log("erro", "mídia do site:", err); toast("Não deu para usar: " + (err.message || err), "warn"); }
+  if (btn) btn.disabled = false;
+}
+$("siteGrid").addEventListener("click", async e => {
+  const b = e.target.closest("[data-smact]"); if (!b) return;
+  const t = ((await loadAssetLib()).midias || []).find(x => x.id === b.closest("[data-sm]").dataset.sm); if (t) useSiteMedia(t, b);
+});
 async function renderTransitions(){
   const lib = await loadAssetLib(), list = lib.transicoes || [];
   $("traGrid").innerHTML = list.length ? list.map(t => `<div class="bk" data-tr="${esc(t.id)}">
@@ -2469,7 +2503,7 @@ function setAssetTab(t){
   $("assetLet").hidden = t !== "let"; $("assetMed").hidden = t !== "med"; $("assetTra").hidden = t !== "tra";
   if (t === "tra") renderTransitions();
   document.querySelectorAll("#assetTabs .tab").forEach(b => { if (b.dataset.atab === t) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
-  if (t === "med") renderBank();
+  if (t === "med"){ renderBank(); renderSiteMedia(); }
 }
 $("assetTabs").addEventListener("click", e => { const b = e.target.closest("[data-atab]"); if (b) setAssetTab(b.dataset.atab); });
 

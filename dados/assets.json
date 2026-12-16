@@ -1,7 +1,52 @@
 {
  "transicoes": [
-  { "id": "stinger", "nome": "Stinger TribeMD", "capa": 0.6,
-    "arquivos": { "reels": "assets/transicoes/stinger-reels.webm", "wide": "assets/transicoes/stinger-wide.webm" },
-    "quadrado": "wide" }
+  {
+   "id": "stinger",
+   "nome": "Stinger TribeMD",
+   "capa": 0.6,
+   "arquivos": {
+    "reels": "assets/transicoes/stinger-reels.webm",
+    "wide": "assets/transicoes/stinger-wide.webm"
+   },
+   "quadrado": "wide"
+  }
+ ],
+ "midias": [
+  {
+   "id": "vinheta-tribemd",
+   "nome": "Vinheta TribeMD",
+   "tipo": "Vinheta",
+   "arquivos": {
+    "reels": "assets/midias/vinheta-tribemd-reels.mp4",
+    "wide": "assets/midias/vinheta-tribemd-wide.mp4"
+   },
+   "quadrado": "wide",
+   "audio": "wide",
+   "capa": "assets/midias/vinheta-tribemd.jpg"
+  },
+  {
+   "id": "vinheta-obr",
+   "nome": "Vinheta Oncologia Brasil",
+   "tipo": "Vinheta",
+   "arquivos": {
+    "reels": "assets/midias/vinheta-obr-reels.mp4",
+    "wide": "assets/midias/vinheta-obr-wide.mp4"
+   },
+   "quadrado": "wide",
+   "audio": "wide",
+   "capa": "assets/midias/vinheta-obr.jpg"
+  },
+  {
+   "id": "vinheta-hemomeeting",
+   "nome": "Vinheta Hemomeeting",
+   "tipo": "Vinheta",
+   "arquivos": {
+    "reels": "assets/midias/vinheta-hemomeeting-reels.mp4",
+    "wide": "assets/midias/vinheta-hemomeeting-wide.mp4"
+   },
+   "quadrado": "wide",
+   "audio": "wide",
+   "capa": "assets/midias/vinheta-hemomeeting.jpg"
+  }
  ]
 }

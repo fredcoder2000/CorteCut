@@ -73,6 +73,7 @@ O ícone **Assets**, à esquerda, tem duas abas:
 
 - **Letterings:** o banco compartilhado, descrito abaixo.
 - **Transições:** transições prontas que vêm com o site (iguais para todos), com transparência e um arquivo por formato. **Use** coloca a transição por cima do corte mais próximo do cursor. Para incluir outra, ponha os arquivos em `assets/transicoes/` (WebM VP9 com transparência) e registre em `dados/assets.json`.
+- **Mídias do site:** no alto da aba Mídias ficam as mídias que vêm com o site, iguais para todos (hoje as vinhetas TribeMD, Oncologia Brasil e Hemomeeting). **Use** coloca a vinheta no cursor com o arquivo certo em cada formato e o som numa camada SFX. Para incluir outras, ponha os arquivos em `assets/midias/` e registre em `dados/assets.json`.
 - **Mídias:** um banco de mídias só seu, **salvo neste navegador** (não vai para o GitHub). Solte ou escolha vinhetas, logos e trilhas; elas ficam guardadas e **Use** coloca a mídia no projeto, no cursor da timeline. O espaço depende do navegador; se um arquivo não couber, o app avisa. Limpar os dados do navegador apaga o banco de mídias e os projetos recentes.
 
 ### Banco de letterings
