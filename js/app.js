@@ -589,7 +589,7 @@ $("fileRelink").addEventListener("change", async e => {
   if (kind !== old.kind){ toast(`Esse arquivo não é ${old.kind === "video" ? "um vídeo" : old.kind === "audio" ? "um áudio" : "uma imagem"}.`, "warn"); return; }
   await addMediaFile(f, old.kind === "audio", { id: old.id });
 });
-const metaOf = m => ({ id: m.id, kind: m.kind, name: m.name, type: m.file?.type ?? m.type ?? "", size: m.file?.size ?? m.size ?? 0, lastModified: m.file?.lastModified ?? m.lastModified ?? 0, w: m.w, h: m.h, duration: m.duration, path: `media/${m.id}-${safeName(m.name)}` });
+const metaOf = m => ({ id: m.id, kind: m.kind, name: m.name, type: m.file?.type ?? m.type ?? "", size: m.file?.size ?? m.size ?? 0, lastModified: m.file?.lastModified ?? m.lastModified ?? 0, w: m.w, h: m.h, duration: m.duration, src: m.src, path: `media/${m.id}-${safeName(m.name)}` });
 /* miniatura pequena que pode ser guardada (as de imagem normalmente apontam para o arquivo aberto) */
 function smallThumb(m){
   if (m.kind === "video") return m.thumb || "";
@@ -2300,10 +2300,11 @@ async function restoreMedia(json, getBlob){
   media.clear(); let off = 0;
   for (const m of json.media || []){
     let blob = await getBlob(m);
+    if (!blob && m.src && /^assets\//.test(m.src)){ try { const nm = await siteMedia(m.src, m.id); if (nm) continue; } catch (e) {} }   // mídia do próprio site: baixa de novo
     if (!blob) blob = (await findInBank(m.name, m.size))?.blob;
     if (blob){
       const nm = await addMediaFile(new File([blob], m.name, { type: m.type || blob.type || "", lastModified: m.lastModified || Date.now() }), m.kind === "audio", { id: m.id });
-      if (nm) continue;
+      if (nm){ if (m.src) nm.src = m.src; continue; }
     }
     offlineMedia(m); off++;
   }
@@ -2418,8 +2419,55 @@ $("bankGrid").addEventListener("click", async e => {
   if (built){ closeModal("dbDlg"); setView(2); placeMedia(m, player.T); }
   else toast(`"${x.name}" está nas mídias do projeto (barra da esquerda).`, "ok");
 });
+/* ---------- Assets › Transições: arquivos do próprio site (dados/assets.json), iguais para todos ---------- */
+let assetLib = null;
+async function loadAssetLib(){
+  if (assetLib) return assetLib;
+  try { assetLib = await (await fetch("dados/assets.json", { cache: "no-store" })).json(); } catch (e) { assetLib = { transicoes: [] }; }
+  return assetLib;
+}
+/* mídia que vem de um arquivo do site: baixa uma vez e reaproveita; lembra o endereço para religar sozinha */
+async function siteMedia(path, id){
+  const have = [...media.values()].find(m => m.src === path && !m.offline); if (have) return have;
+  const r = await fetch(path); if (!r.ok) throw new Error("não baixou " + path);
+  const blob = await r.blob(), f = new File([blob], path.split("/").pop(), { type: blob.type || "video/webm" });
+  const m = await addMediaFile(f, false, id ? { id } : {}); if (m) m.src = path;
+  return m;
+}
+async function renderTransitions(){
+  const lib = await loadAssetLib(), list = lib.transicoes || [];
+  $("traGrid").innerHTML = list.length ? list.map(t => `<div class="bk" data-tr="${esc(t.id)}">
+      <div class="th tr">⧉</div><b>${esc(t.nome)}</b><span>${Object.keys(t.arquivos).map(f => FORMATS[f]?.short || f).join(" · ")}</span>
+      <div class="row"><button class="seg" data-tract="use">Use</button></div></div>`).join("") : `<div class="recnone">Nenhuma transição no site ainda.</div>`;
+}
+async function useTransition(t, btn){
+  if (!built){ toast("Importe o vídeo primeiro: a transição entra por cima de um corte.", "warn"); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const by = {}; for (const f in t.arquivos) by[f] = await siteMedia(t.arquivos[f]);
+    const base = by.reels || Object.values(by)[0]; if (!base) throw new Error("arquivo da transição indisponível");
+    const sq = by.square || by[t.quadrado] || base;
+    // ponto em que a transição cobre a tela (capa) fica em cima do corte mais próximo do cursor
+    const starts = clipStarts(P).slice(1), total = totalDuration(P), capa = t.capa ?? base.duration / 2;
+    const cut = starts.length ? starts.reduce((a, b) => Math.abs(b - player.T) < Math.abs(a - player.T) ? b : a) : player.T + capa;
+    const dur = r3(Math.min(base.duration, total)), start = r3(clamp(cut - capa, 0, Math.max(0, total - dur)));
+    const o = { id: uid(), kind: "video", transition: t.id, mediaId: base.id, mediaBy: { ...(by.wide ? { wide: by.wide.id } : {}), ...(sq !== base ? { square: sq.id } : {}) },
+      start, dur, in: 0, track: freeTrack(start, dur), fit: "cover", fitBy: { reels: "cover", square: "cover", wide: "cover" }, rel: { rx: 0.5, ry: 0.5, rs: 1 }, opacity: 1, fadeIn: 0, fadeOut: 0 };
+    const top = Math.max(-1, ...P.overlays.filter(x => x.kind !== "caption" && x.start < start + dur && start < x.start + x.dur).map(x => x.track));
+    o.track = Math.max(o.track, top + 1);                       // por cima de tudo naquele trecho
+    P.overlays.push(o); normalize(); commit();
+    closeModal("dbDlg"); setView(2); select({ type: "ov", id: o.id }); renderTimeline(); player.seek(Math.max(0, cut - 0.01));
+    toast(starts.length ? `Transição no corte de ${fmtTime(cut, 1)}.` : "Transição no cursor (o projeto tem um corte só).", "ok");
+  } catch (err){ log("erro", "transição:", err); toast("Não deu para usar a transição: " + (err.message || err), "warn"); }
+  if (btn) btn.disabled = false;
+}
+$("traGrid").addEventListener("click", async e => {
+  const b = e.target.closest("[data-tract]"); if (!b) return;
+  const t = (await loadAssetLib()).transicoes.find(x => x.id === b.closest("[data-tr]").dataset.tr); if (t) useTransition(t, b);
+});
 function setAssetTab(t){
-  $("assetLet").hidden = t !== "let"; $("assetMed").hidden = t !== "med";
+  $("assetLet").hidden = t !== "let"; $("assetMed").hidden = t !== "med"; $("assetTra").hidden = t !== "tra";
+  if (t === "tra") renderTransitions();
   document.querySelectorAll("#assetTabs .tab").forEach(b => { if (b.dataset.atab === t) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   if (t === "med") renderBank();
 }

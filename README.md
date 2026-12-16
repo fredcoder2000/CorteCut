@@ -72,6 +72,7 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 O ícone **Assets**, à esquerda, tem duas abas:
 
 - **Letterings:** o banco compartilhado, descrito abaixo.
+- **Transições:** transições prontas que vêm com o site (iguais para todos), com transparência e um arquivo por formato. **Use** coloca a transição por cima do corte mais próximo do cursor. Para incluir outra, ponha os arquivos em `assets/transicoes/` (WebM VP9 com transparência) e registre em `dados/assets.json`.
 - **Mídias:** um banco de mídias só seu, **salvo neste navegador** (não vai para o GitHub). Solte ou escolha vinhetas, logos e trilhas; elas ficam guardadas e **Use** coloca a mídia no projeto, no cursor da timeline. O espaço depende do navegador; se um arquivo não couber, o app avisa. Limpar os dados do navegador apaga o banco de mídias e os projetos recentes.
 
 ### Banco de letterings

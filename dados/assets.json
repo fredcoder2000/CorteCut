@@ -1,0 +1,7 @@
+{
+ "transicoes": [
+  { "id": "stinger", "nome": "Stinger TribeMD", "capa": 0.6,
+    "arquivos": { "reels": "assets/transicoes/stinger-reels.webm", "wide": "assets/transicoes/stinger-wide.webm" },
+    "quadrado": "wide" }
+ ]
+}

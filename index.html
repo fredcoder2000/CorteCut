@@ -300,7 +300,11 @@
 <div id="dbDlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="dbTitle">
   <div class="sheet wide">
     <div class="row between"><h2 id="dbTitle">Assets</h2><button class="x" data-close aria-label="Fechar">×</button></div>
-    <div class="tabs atabs" id="assetTabs" role="tablist"><button class="tab" data-atab="let" role="tab" aria-current="page">Letterings</button><button class="tab" data-atab="med" role="tab">Mídias</button></div>
+    <div class="tabs atabs" id="assetTabs" role="tablist"><button class="tab" data-atab="let" role="tab" aria-current="page">Letterings</button><button class="tab" data-atab="med" role="tab">Mídias</button><button class="tab" data-atab="tra" role="tab">Transições</button></div>
+    <div id="assetTra" class="apane" hidden>
+      <p class="hint">Transições prontas, com transparência e uma versão para cada formato. <b>Use</b> coloca a transição por cima do corte mais próximo do cursor, já com o arquivo certo em Reels, Square e Wide.</p>
+      <div id="traGrid" class="bankgrid"></div>
+    </div>
     <div id="assetMed" class="apane" hidden>
       <p class="hint">Banco de mídias: vinhetas, logos, trilhas e outros arquivos que você usa sempre. Fica salvo <b>neste navegador</b>, neste computador (não vai para o GitHub nem para outras pessoas). Projetos recentes religam sozinhos as mídias que estiverem aqui.</p>
       <label id="bankDrop" class="drop slim" for="fileBank" tabindex="0"><strong>Solte mídias aqui</strong><span>ou clique para escolher (imagens, vídeos e áudio)</span></label>
