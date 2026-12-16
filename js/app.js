@@ -676,12 +676,10 @@ document.addEventListener("pointerdown", e => { if (!mpanel.hidden && !e.target.
 /* ---------- Mídias e itens da timeline (barra da esquerda): clique ou arraste para a timeline ---------- */
 const dock = $("dock");
 function renderDock(){
-  const items = [`<button class="dk add" data-act="media" aria-label="Import media"><span class="ic">+</span><span class="tip">Import media (images, videos, audio)</span></button>`,
+  const items = [`<button class="dk add" data-act="media" aria-label="Import media"><span class="ic">+</span><span class="tip">Import media (images, videos, music, sound effects)</span></button>`,
     `<div class="dk" draggable="true" data-lettering="1" tabindex="0" role="button" aria-label="Lettering"><svg class="ic let" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg><span class="tip">Lettering (new or from the database)</span></div>`,
     `<div class="dk" draggable="true" data-caption="1" tabindex="0" role="button" aria-label="Caption"><svg class="ic cap" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.6 10.4a2.3 2.3 0 1 0 0 3.2M17 10.4a2.3 2.3 0 1 0 0 3.2"/></svg><span class="tip">Caption</span></div>`,
-    `<button class="dk" data-act="footer" aria-label="Footer"><svg class="ic foot" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="5.5" y="13.5" width="13" height="4.5" rx="1.2" fill="currentColor"/><path d="M7.5 15.75h5" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></svg><span class="tip">Footer (opens the Rodapé tab)</span></button>`,
-    `<button class="dk" data-act="music" aria-label="Music"><svg class="ic musadd" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5.5l10-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg><span class="tip">Music</span></button>`,
-    `<button class="dk" data-act="sfx" aria-label="Sound effect"><svg class="ic sfxadd" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3l5-4v13l-5-4H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/></svg><span class="tip">Sound effect (SFX layers)</span></button>`];
+    `<button class="dk" data-act="footer" aria-label="Footer"><svg class="ic foot" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="5.5" y="13.5" width="13" height="4.5" rx="1.2" fill="currentColor"/><path d="M7.5 15.75h5" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></svg><span class="tip">Footer (opens the Rodapé tab)</span></button>`];
   // Project media fica na barra, logo abaixo de Assets
   const n = libMedia().length, lc = $("libCnt"); lc.hidden = !n; lc.textContent = n;
   dock.innerHTML = items.join("");
@@ -701,8 +699,6 @@ dock.addEventListener("click", e => {
   if (act === "media") return $("fileMedia").click();
   if (!built){ toast("Adicione o vídeo primeiro (botão + no centro).", "warn"); return; }
   if (act === "footer") openFooter();
-  else if (act === "music") $("fileMusic").click();
-  else if (act === "sfx") $("fileSfx").click();
   else if (c.dataset.lettering) openLetPick(player.T);
   else if (c.dataset.caption) addCaption(player.T);
 });
