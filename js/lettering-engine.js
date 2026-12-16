@@ -131,7 +131,7 @@ const rqeList = () => (Array.isArray(S.rqes) ? S.rqes : []).map(r => ({ esp: Str
 const crmText = () => {
   if (!S.crmShow) return "";
   const num = String(S.crmNum).trim().replace(/^crm[\s-]*[a-z]{0,2}[:\s]*/i,"").toLocaleUpperCase("pt-BR");
-  const crm = num ? `CRM-${S.crmUF}: ${num}` : "";
+  const crm = num ? `CRM${S.crmUF ? "-" + S.crmUF : ""}: ${num}` : "";   // sem UF informada: só "CRM: número"
   const rq = rqeList();
   if (rq.length === 1 && !rq[0].esp) return [crm, `RQE: ${rq[0].num}`].filter(Boolean).join(" | ");
   const linhas = rq.map(r => r.esp ? `${r.esp} – RQE ${r.num}` : `RQE: ${r.num}`);
