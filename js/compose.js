@@ -103,8 +103,10 @@ export function letteringFor(ov){
   return e;
 }
 export async function loadAllFonts(p){
-  const cs = capMigrate(p.capStyle);
-  try { await ensureCapFont(cs.font); await document.fonts.load(captionFont(cs), "Legenda ÁÇÕ"); } catch (e) {}
+  for (const st of p.capLayers?.length ? p.capLayers : [p.capStyle]){                 // uma fonte por camada de legenda
+    const cs = capMigrate(st);
+    try { await ensureCapFont(cs.font); await document.fonts.load(captionFont(cs), "Legenda ÁÇÕ"); } catch (e) {}
+  }
   await Promise.all(p.overlays.filter(o => o.kind === "lettering").map(o => letteringFor(o).eng.requestFonts()));
   for (const o of p.overlays) if (o.kind === "lettering"){ const e = letteringFor(o); e.L = e.eng.layout(W, H); }
   // a fonte pode ter carregado depois do layout dos outros formatos: força refazer
@@ -250,9 +252,8 @@ export function drawFrame(ctx, p, T, src, scale = 1, fid){
     ctx.globalAlpha = a; ctx.drawImage(el, r.x, r.y, r.w, r.h); ctx.globalAlpha = 1;
   }
   // legendas: camada própria, sempre por cima e em px do reels (não acompanham zoom nem enquadramento do vídeo)
-  const cs = { ...CAP_DEFAULTS, ...(p.capStyle || {}) };
   const avoid = captionAvoid(p, T);
-  for (const o of p.overlays) if (o.kind === "caption" && isActive(o, T)) drawCaption(ctx, o, cs, T, avoid);
+  for (const o of p.overlays) if (o.kind === "caption" && isActive(o, T)) drawCaption(ctx, o, capStyleFor(p, o), T, avoid);
 }
 
 /* ---------- legendas ---------- */
@@ -260,6 +261,8 @@ export const CAP_Y = { reels: 0.7, square: 0.8, wide: 0.83 };
 export function capY(cs, fid = FMT){ return cs.yBy?.[fid] ?? (fid === "reels" && cs.y != null ? cs.y : CAP_Y[fid]); }
 /* tamanho e largura da legenda são de cada formato (não sincronizam): no wide a linha é mais larga e a letra menor */
 export const CAP_SIZE = { reels: 62, square: 56, wide: 50 }, CAP_MAXW = { reels: 0.84, square: 0.84, wide: 1.3 };
+/* cada camada de legenda tem o seu estilo e a sua posição; a camada é o "track" da legenda */
+export function capStyleFor(p, o){ return p.capLayers?.[o?.track || 0] || p.capLayers?.[0] || p.capStyle || CAP_DEFAULTS; }
 /* estilo antigo (um só entre caixa, contorno e sombra) → três chaves independentes; completa o que faltar com o padrão */
 export function capMigrate(cs){
   const r = { ...CAP_DEFAULTS, ...cs };

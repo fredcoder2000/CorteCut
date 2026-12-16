@@ -4,7 +4,7 @@
 
 import { probeVideo, convertVideo, outSize } from "./convert.js";
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
-import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, capMigrate, CAP_FONTS, ensureCapFont, captionThumb, ZOOM_DEFAULTS, zoomAt, mediaIdOf, fitOf } from "./compose.js";
+import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, capMigrate, capStyleFor, CAP_FONTS, ensureCapFont, captionThumb, ZOOM_DEFAULTS, zoomAt, mediaIdOf, fitOf } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
 import { decodeFile, computePeaks, drawPeaks, musicSegs } from "./audio.js";
 import { openMainAudio, fillPeaks } from "./mainaudio.js";
@@ -19,7 +19,20 @@ import { listRecent, getRecent, saveRecent, deleteRecent, listBank, addBank, del
 import { capDB, loadCapPresets, saveCapPreset, removeCapPreset, db, loadDB, addToDB, searchDB, entryName, isAdmin, connectAdmin, disconnectAdmin, renameInDB, editInDB, removeFromDB, publishLocals, setWorkerUrl, cleanL } from "./letterdb.js";
 
 /* ================= estado ================= */
-const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capStyle: capMigrate({}) };
+const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capLayers: [capMigrate({})], capRows: 1 };
+/* Camadas de legenda: cada uma com o seu estilo e posição (P.capLayers[n]); a camada de uma legenda é o "track" dela.
+   P.capStyle é sempre o estilo da camada em edição: a da legenda selecionada, ou a primeira. O painel inteiro trabalha nele. */
+function capLayer(n){
+  for (let i = 1; i <= n; i++) if (!P.capLayers[i]){
+    const base = P.capLayers[0], st = JSON.parse(JSON.stringify(base));
+    st.yBy = {}; for (const f of FORMAT_IDS) st.yBy[f] = r3(clamp(capY(base, f) - 0.14 * i, 0.08, 0.95));   // nasce igual à primeira, um pouco acima
+    P.capLayers[i] = st;
+  }
+  return P.capLayers[n];
+}
+const capActive = () => { const o = sel?.type === "ov" ? P.overlays.find(x => x.id === sel.id) : null; return o?.kind === "caption" ? (o.track || 0) : 0; };
+Object.defineProperty(P, "capStyle", { get(){ return capLayer(capActive()); }, set(v){ P.capLayers[capActive()] = v; }, enumerable: false });
+const capRowCount = () => Math.max(1, P.capRows || 1, 1 + P.overlays.reduce((a, o) => o.kind === "caption" ? Math.max(a, o.track || 0) : a, 0));
 const media = new Map();          // id → { id, kind:"image"|"video"|"audio", name, file, url, el, w, h, duration, thumb, buf, peaks, bufPromise }
 let pendingProject = null;      // projeto aberto que ainda espera o vídeo original
 let mainBufPromise = null, mainPeaks = null;   // áudio do original (lido por trechos) e picos da forma de onda (100/s, preenchidos só onde há cortes)
@@ -494,7 +507,7 @@ function selBounds(){
     return { b: sourceRect(F(o), P.source.w, P.source.h), handles: true, clip: true };
   }
   if (sel.type === "ov" && isActive(o, player.T)){
-    if (o.kind === "caption") return { b: captionBox(o, P.capStyle, captionAvoid(P, player.T)), handles: false };
+    if (o.kind === "caption") return { b: captionBox(o, capStyleFor(P, o), captionAvoid(P, player.T)), handles: false };
     const b = overlayBounds(o); if (!b) return null;
     return { b, handles: !(o.kind !== "lettering" && fitOf(o, fmt) === "cover") };
   }
@@ -579,7 +592,7 @@ canvas.addEventListener("pointerdown", e => {
   // legendas ficam por cima de tudo: arrastar muda a altura (vale para todas)
   for (const o of P.overlays){
     if (o.kind !== "caption" || !isActive(o, T)) continue;
-    const b = captionBox(o, P.capStyle, captionAvoid(P, T));
+    const b = captionBox(o, capStyleFor(P, o), captionAvoid(P, T));
     if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h){
       select({ type: "ov", id: o.id });
       pdrag = { mode: "capy", p0: pt, origY: capY(P.capStyle, fmt) }; canvas.setPointerCapture(e.pointerId); return;
@@ -924,10 +937,15 @@ $("lpList").addEventListener("click", e => {
 });
 
 /* ---------- legendas (camada própria, em px do reels) ---------- */
-function addCaption(T, text = "Type your caption"){
+function addCaption(T, text = "Type your caption", layer = capActive()){
   const total = totalDuration(P);
   T = clamp(T, 0, Math.max(0, total - MIN_CLIP));
-  const o = { id: uid(), kind: "caption", start: r3(T), dur: r3(Math.max(MIN_CLIP, Math.min(3, total - T))), text, track: 0 };
+  capLayer(layer);
+  const o = { id: uid(), kind: "caption", start: r3(T), dur: r3(Math.max(MIN_CLIP, Math.min(3, total - T))), text, track: layer };
+  // não entra em cima de outra legenda da mesma camada: começa depois dela ou encurta até a próxima
+  const same = P.overlays.filter(x => x.kind === "caption" && (x.track || 0) === layer), on = same.find(x => x.start <= o.start && o.start < x.start + x.dur);
+  if (on) o.start = r3(on.start + on.dur);
+  const nx = same.filter(x => x.start >= o.start).sort((a, b) => a.start - b.start)[0]; if (nx && nx.start - o.start >= MIN_CLIP) o.dur = r3(Math.min(o.dur, nx.start - o.start));
   P.overlays.push(o); commit(); select({ type: "ov", id: o.id }); renderTimeline(); player.seek(o.start + 0.01);
   setTimeout(() => { const ta = insp.querySelector('textarea[data-k="text"]'); if (ta){ ta.focus(); ta.select(); } }, 30);
 }
@@ -1280,7 +1298,9 @@ let rowsKey = "", rulerKey = "", rowGeom = [];
 function rowsDesc(){
   const maxT = P.overlays.reduce((a, o) => o.kind === "caption" ? a : Math.max(a, o.track), -1);
   const n = Math.max(1, maxT + 1);
-  const rows = [{ key: "cap", cls: "cap", label: "Captions" }, { key: "ov:" + n, cls: "ov newrow", track: n, label: "" }];
+  const nC = capRowCount(), rows = [];
+  for (let t = nC - 1; t >= 0; t--) rows.push({ key: "cap:" + t, cls: "cap", capTrack: t, label: nC > 1 ? `Captions ${t + 1}` : "Captions" });
+  rows.push({ key: "ov:" + n, cls: "ov newrow", track: n, label: "" });
   for (let t = n - 1; t >= 0; t--) rows.push({ key: "ov:" + t, cls: "ov", track: t, label: `Layer ${t + 1}` });
   rows.push({ key: "zoom", cls: "zoom", label: "Zoom" }, { key: "video", cls: "video", label: "Video" }, { key: "vaud", cls: "music vaud", label: "Video audio" });
   // camadas de áudio, todas iguais: as usadas e mais uma vazia para soltar
@@ -1348,7 +1368,7 @@ function renderTimeline(forceWaves){
   for (const o of P.overlays){
     seen.add(o.id);
     const el = itemEl(o.id, "ov", o.kind);
-    place(el, o.start, o.dur, o.kind === "caption" ? "cap" : "ov:" + o.track);
+    place(el, o.start, o.dur, o.kind === "caption" ? "cap:" + (o.track || 0) : "ov:" + o.track);
     const name = o.kind === "caption" ? (o.text || "Caption").replace(/\s+/g, " ") : o.kind === "lettering" ? "Aa · " + (o.L.title || "Lettering").split("\n")[0] : (media.get(mediaIdOf(o, fmt))?.name || "Media");
     const offl = (o.kind === "image" || o.kind === "video") && !!media.get(mediaIdOf(o, fmt))?.offline;
     el.classList.toggle("offline", offl);
@@ -1460,7 +1480,7 @@ function showSnap(t){ if (t == null){ snapLine.hidden = true; return; } snapLine
    Se a borda arrastada está encostada na vizinha, as duas durações deslizam juntas (a emenda anda). */
 function capNeighbors(o, group = []){
   const skip = new Set(group.map(g => g.o)), end = o.start + o.dur, TOUCH = 0.045;
-  const caps = P.overlays.filter(x => x.kind === "caption" && x !== o && !skip.has(x));
+  const caps = P.overlays.filter(x => x.kind === "caption" && x !== o && !skip.has(x) && (x.track || 0) === (o.track || 0));
   const prev = caps.filter(x => x.start + x.dur <= o.start + TOUCH).sort((a, b) => (b.start + b.dur) - (a.start + a.dur))[0] || null;
   const next = caps.filter(x => x.start >= end - TOUCH).sort((a, b) => a.start - b.start)[0] || null;
   const snap = x => x && { o: x, start: x.start, dur: x.dur, words: x.words ? JSON.parse(JSON.stringify(x.words)) : null };
@@ -1563,6 +1583,10 @@ itemsLayer.addEventListener("pointermove", e => {
       o.start = r3(Math.max(0, s));
       const row = rowAtY(yInContent(e.clientY));
       if (row && row.track != null && o.kind !== "caption") o.track = row.track;
+      else if (o.kind === "caption" && row?.capTrack != null && row.capTrack !== (o.track || 0)){     // outra camada de legenda: só se couber ali
+        const free = !P.overlays.some(x => x !== o && x.kind === "caption" && (x.track || 0) === row.capTrack && x.start < o.start + o.dur - 1e-4 && o.start < x.start + x.dur - 1e-4);
+        if (free){ o.track = row.capTrack; capLayer(o.track); drag.cap = capNeighbors(o, drag.group); }
+      }
       previewT = null;
     } else if (drag.part === "l"){
       const minStart = o.kind === "video" ? g.start - (g.in || 0) : 0;
@@ -1675,16 +1699,17 @@ content.addEventListener("pointerup", () => {
 });
 
 /* ---- soltar mídia (da biblioteca ou do computador) na timeline ou no preview ---- */
+let dropCapTrack = null;         // camada de legenda sob o mouse ao soltar
 let dropATrack = null;          // camada de áudio sob o mouse ao soltar um arquivo
 function dropTarget(e){
   const row = rowAtY(yInContent(e.clientY));
-  dropATrack = row?.atrack ?? null;
+  dropATrack = row?.atrack ?? null; dropCapTrack = row?.capTrack ?? null;
   return { T: timeAtX(e.clientX), track: row?.track ?? (row?.key === "video" ? 0 : null), row };
 }
 async function handleDrop(e, T, track){
   const dt = e.dataTransfer;
   if (dt.getData("text/x-lettering")) return openLetPick(T, track);
-  if (dt.getData("text/x-caption")) return addCaption(T);
+  if (dt.getData("text/x-caption")) return addCaption(T, undefined, dropCapTrack ?? capActive());
   const mid = dt.getData("text/x-media");
   if (mid) return placeMedia(media.get(mid), T, track);
   for (const f of dt.files){
@@ -1765,7 +1790,7 @@ function normalize(){
 }
 
 let hist = [], fut = [];
-const snapshot = () => JSON.stringify({ clips: P.clips, overlays: P.overlays, music: P.music, musicMore: P.musicMore || [], origVol: P.origVol, origMute: P.origMute, capStyle: P.capStyle });
+const snapshot = () => JSON.stringify({ clips: P.clips, overlays: P.overlays, music: P.music, musicMore: P.musicMore || [], origVol: P.origVol, origMute: P.origMute, capLayers: P.capLayers, capRows: P.capRows });
 function commit(){ schedulePeaks(); scheduleAutosave(); const s = snapshot(); if (hist.at(-1) === s) return; hist.push(s); if (hist.length > 150) hist.shift(); fut = []; syncUndo(); }
 function restore(s){
   Object.assign(P, JSON.parse(s));
@@ -1832,8 +1857,8 @@ function deleteSelected(ripple){
     multi = []; sel = null; normalize(); commit(); renderTimeline(); renderInspector(); player.seek(player.T); return;
   }
   if (ripple && sel.type === "ov"){
-    const o = selObj(), row = o.kind === "caption" ? "cap" : o.track;
-    for (const x of P.overlays) if (x !== o && (x.kind === "caption" ? "cap" : x.track) === row && x.start >= o.start + o.dur - 1e-6) x.start = r3(x.start - o.dur);
+    const o = selObj(), rk = x => (x.kind === "caption" ? "cap:" : "") + (x.track || 0), row = rk(o);
+    for (const x of P.overlays) if (x !== o && rk(x) === row && x.start >= o.start + o.dur - 1e-6) x.start = r3(x.start - o.dur);
   }
   if (sel.type === "clip"){ if (P.clips.length < 2){ toast("The reel needs at least one clip."); return; } P.clips = P.clips.filter(c => c.id !== sel.id); }
   else if (sel.type === "ov") P.overlays = P.overlays.filter(o => o.id !== sel.id);
@@ -1896,7 +1921,7 @@ function paste(){
   if (clipboard.type === "ov"){
     const live = P.overlays.find(o => o.id === clipboard.anchor), src = live || clipboard.data;
     const cap = d.kind === "caption"; if (!cap) d.track = src.track ?? d.track;
-    const row = P.overlays.filter(o => cap ? o.kind === "caption" : o.kind !== "caption" && o.track === d.track);
+    const row = P.overlays.filter(o => cap ? o.kind === "caption" && (o.track || 0) === (d.track || 0) : o.kind !== "caption" && o.track === d.track);
     d.start = freeSlot(row, live ? src.start + src.dur : player.T, d.dur);   // recortado (o original não existe mais): entra no cursor
     delete d.audio; delete d.speaker;                           // o som linkado é criado de novo para a cópia
     P.overlays.push(d);
@@ -2298,7 +2323,8 @@ function renderInspector(){
       <div class="f"><label>Text (Enter = new line)</label><textarea data-obj="item" data-k="text" data-t="text" rows="3"></textarea></div>
       <div class="fields">${timeIn("start", "Start")}${timeIn("dur", "Duration")}</div>
       <div class="row"><button class="seg" id="capNext">+ Next caption</button></div>
-      <p class="hint" style="margin:0">Everything below applies to <b>all captions</b>. Size, width and position are set per format (now: <b>${FORMATS[fmt].label}</b>).</p>
+      <div class="f"><label>Caption layer (each layer has its own style and position)</label><div class="row">${Array.from({ length: capRowCount() }, (_, i) => `<button class="seg" data-caplayer="${i}" aria-pressed="${(o.track || 0) === i}">${i + 1}</button>`).join("")}<button class="seg" data-caplayer="new" title="Move this caption to a new layer">+ New layer</button></div></div>
+      <p class="hint" style="margin:0">Everything below applies to <b>all captions${capRowCount() > 1 ? " on layer " + ((o.track || 0) + 1) : ""}</b>. Size, width and position are set per format (now: <b>${FORMATS[fmt].label}</b>).</p>
       <div class="sec"><b>Presets</b>
         <div class="capgrid" id="capGrid">${capPresetCards()}</div>
         <div class="row"><input id="capPName" type="text" placeholder="Name for the current style" maxlength="40" style="flex:1;min-width:120px" aria-label="Preset name"><button class="seg" id="capPSave">Save as preset</button></div>
@@ -2467,7 +2493,14 @@ function bindExtras(o){
   on("capFromLabels", captionsFromLabels);
   on("capAuto", runAutoCaptions);
   insp.querySelectorAll("[data-capanim]").forEach(b => b.addEventListener("click", () => { P.capStyle.anim = b.dataset.capanim; commit(); fillInspector(); capPlay(); }));
-  on("capNext", () => { const c = selObj(); addCaption(c.start + c.dur); });
+  on("capNext", () => { const c = selObj(); addCaption(c.start + c.dur, undefined, c.track || 0); });
+  insp.querySelectorAll("[data-caplayer]").forEach(b => b.addEventListener("click", () => {
+    const c = selObj(); if (c?.kind !== "caption") return;
+    const to = b.dataset.caplayer === "new" ? capRowCount() : +b.dataset.caplayer; if (to === (c.track || 0)) return;
+    if (P.overlays.some(x => x !== c && x.kind === "caption" && (x.track || 0) === to && x.start < c.start + c.dur - 1e-4 && c.start < x.start + x.dur - 1e-4)){ toast(`Layer ${to + 1} already has a caption at this time.`, "warn"); return; }
+    capLayer(to); c.track = to; P.capRows = Math.max(P.capRows || 1, to + 1);
+    commit(); loadCapFont(); renderTimeline(); renderInspector(); player.invalidate();
+  }));
   insp.querySelectorAll("[data-capstyle]").forEach(b => b.addEventListener("click", () => { P.capStyle.style = b.dataset.capstyle; commit(); renderInspector(); player.invalidate(); }));
   const capReplay = () => capPlay();
   insp.querySelectorAll("[data-capset]").forEach(b => b.addEventListener("click", () => { const [k, v] = b.dataset.capset.split(":"); P.capStyle[k] = k === "weight" ? +v : v; commit(); fillInspector();
@@ -2707,7 +2740,7 @@ function projectJSON(withSrc){
     cutText: $("cutText").value,
     blank: !!P.blank, blankDur: P.blankDur || 10,
     source: !P.source ? null : { name: P.source.name, size: k.size, lastModified: k.lastModified, type: P.source.file?.type ?? P.source.type ?? "", duration: P.source.duration, w: P.source.w, h: P.source.h, path: withSrc ? "source/" + safeName(P.source.name) : null },
-    clips: P.clips, overlays: P.overlays, music: P.music, musicMore: P.musicMore || [], origVol: P.origVol, origMute: P.origMute, capStyle: P.capStyle,
+    clips: P.clips, overlays: P.overlays, music: P.music, musicMore: P.musicMore || [], origVol: P.origVol, origMute: P.origMute, capStyle: P.capLayers[0], capLayers: P.capLayers, capRows: P.capRows,
     media: [...media.values()].map(metaOf),
     transcripts: getTranscripts(k),
     settings: { capModel: $("capModel").value },
@@ -2870,7 +2903,7 @@ function applyProject(json, srcFile, id, off = pendingOff){
     $("drop").hidden = false; $("srcBox").hidden = true; setStatus($("s1Status"), "");
   }
   P.clips = json.clips || []; P.overlays = json.overlays || []; P.music = json.music || null; P.musicMore = json.musicMore || [];
-  P.origVol = json.origVol ?? 1; P.origMute = !!json.origMute; P.capStyle = capMigrate(json.capStyle || {}); loadCapFont();
+  P.origVol = json.origVol ?? 1; P.origMute = !!json.origMute; P.capLayers = Array.isArray(json.capLayers) && json.capLayers.length ? json.capLayers.map(x => capMigrate(x || {})) : [capMigrate(json.capStyle || {})]; P.capRows = json.capRows || 1; loadCapFont();
   normalize();
   setBuilt(true); sel = null;
   player.setMusic(P.music ? media.get(P.music.mediaId)?.url : null);
