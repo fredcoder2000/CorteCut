@@ -617,7 +617,7 @@ function renderDock(){
   const items = [`<button class="dk add" data-act="media" aria-label="Import media"><span class="ic">+</span><span class="tip">Import media (images, videos, audio)</span></button>`,
     `<div class="dk" draggable="true" data-lettering="1" tabindex="0" role="button" aria-label="Lettering"><span class="ic let">Aa</span><span class="tip">Lettering (new or from the database)</span></div>`,
     `<div class="dk" draggable="true" data-caption="1" tabindex="0" role="button" aria-label="Caption"><span class="ic cap">CC</span><span class="tip">Caption</span></div>`,
-    `<button class="dk" data-act="footer" aria-label="Footer"><span class="ic foot">▭</span><span class="tip">Footer (opens the Rodapé tab)</span></button>`,
+    `<button class="dk" data-act="footer" aria-label="Footer"><svg class="ic foot" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="5.5" y="13.5" width="13" height="4.5" rx="1.2" fill="currentColor"/><path d="M7.5 15.75h5" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></svg><span class="tip">Footer (opens the Rodapé tab)</span></button>`,
     `<button class="dk" data-act="music" aria-label="Music"><span class="ic musadd">♪</span><span class="tip">Music</span></button>`];
   const thumbs = [];
   for (const m of media.values()){
