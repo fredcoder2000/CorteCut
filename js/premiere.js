@@ -185,20 +185,23 @@ async function premiereOne(p, media, { fps, includeSource, name, fid, onProgress
   }
 
   // ---- trilha ----
-  const mm0 = p.music && media.get(p.music.mediaId), mm = mm0?.offline ? null : mm0;
-  const mItems = [];
-  if (mm) pkgFiles.push({ name: `media/${mm.id}-${safeName(mm.name)}`, blob: mm.file });
-  for (const mu of mm ? [p.music, ...(p.musicMore || [])].sort((a, b) => a.start - b.start) : []){
+  const aSegs = p.music ? [p.music, ...(p.musicMore || [])].sort((a, b) => (a.track || 0) - (b.track || 0) || a.start - b.start) : [];
+  const aPacked = new Set(); let mItems = [], aTrk = null;
+  const flushA = () => { if (mItems.length) aTracks.push(mItems.join("\n")); mItems = []; };
+  for (const mu of aSegs){
+    const mm = media.get(mu.mediaId); if (!mm || mm.offline) continue;
+    if ((mu.track || 0) !== aTrk){ flushA(); aTrk = mu.track || 0; }      // uma faixa de áudio por camada
     const nm = `media/${mm.id}-${safeName(mm.name)}`;
+    if (!aPacked.has(mm.id)){ aPacked.add(mm.id); pkgFiles.push({ name: nm, blob: mm.file }); }
     const s = fr(mu.start), e = fr(Math.min(total, mu.start + mu.dur));
     if (e > s){
       const items = mItems;
       if (mu.fadeIn > 0.04) items.push(afade(s, s + Math.max(1, fr(mu.fadeIn)), "start-black"));
-      items.push(`<clipitem id="${id("clipitem")}"><name>${x(mm.name)}</name><enabled>TRUE</enabled><duration>${fr(mm.duration)}</duration>${rate}<start>${s}</start><end>${e}</end><in>${fr(mu.in)}</in><out>${fr(mu.in) + e - s}</out>${fileXml("file-music", nm.split("/").pop(), fr(mm.duration), "audio", 0, 0)}<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>${level(mu.vol)}</clipitem>`);
+      items.push(`<clipitem id="${id("clipitem")}"><name>${x(mm.name)}</name><enabled>TRUE</enabled><duration>${fr(mm.duration)}</duration>${rate}<start>${s}</start><end>${e}</end><in>${fr(mu.in)}</in><out>${fr(mu.in) + e - s}</out>${fileXml("file-a-" + mm.id, nm.split("/").pop(), fr(mm.duration), "audio", 0, 0)}<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>${level(mu.vol)}</clipitem>`);
       if (mu.fadeOut > 0.04) items.push(afade(e - Math.max(1, fr(mu.fadeOut)), e, "end-black"));
     }
   }
-  if (mItems.length) aTracks.push(mItems.join("\n"));
+  flushA();
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE xmeml>

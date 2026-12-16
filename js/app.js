@@ -618,7 +618,8 @@ function renderDock(){
     `<div class="dk" draggable="true" data-lettering="1" tabindex="0" role="button" aria-label="Lettering"><span class="ic let">Aa</span><span class="tip">Lettering (new or from the database)</span></div>`,
     `<div class="dk" draggable="true" data-caption="1" tabindex="0" role="button" aria-label="Caption"><span class="ic cap">CC</span><span class="tip">Caption</span></div>`,
     `<button class="dk" data-act="footer" aria-label="Footer"><svg class="ic foot" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="5.5" y="13.5" width="13" height="4.5" rx="1.2" fill="currentColor"/><path d="M7.5 15.75h5" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></svg><span class="tip">Footer (opens the Rodapé tab)</span></button>`,
-    `<button class="dk" data-act="music" aria-label="Music"><span class="ic musadd">♪</span><span class="tip">Music</span></button>`];
+    `<button class="dk" data-act="music" aria-label="Music"><span class="ic musadd">♪</span><span class="tip">Music</span></button>`,
+    `<button class="dk" data-act="sfx" aria-label="Sound effect"><span class="ic musadd">🔊</span><span class="tip">Sound effect (SFX layers)</span></button>`];
   const thumbs = [];
   for (const m of media.values()){
     const ic = m.offline ? `<span class="ic off">!</span>` : m.thumb ? `<img src="${m.thumb}" alt="">` : `<span class="ic mus">♪</span>`;
@@ -642,6 +643,7 @@ dock.addEventListener("click", e => {
   if (!built){ toast("Adicione o vídeo primeiro (botão + no centro).", "warn"); return; }
   if (act === "footer") openFooter();
   else if (act === "music") $("fileMusic").click();
+  else if (act === "sfx") $("fileSfx").click();
   else if (c.dataset.lettering) openLetPick(player.T);
   else if (c.dataset.caption) addCaption(player.T);
 });
@@ -663,7 +665,7 @@ function placeMedia(m, T, track){
   if (!m) return;
   const total = totalDuration(P);
   T = clamp(T, 0, Math.max(0, total - MIN_CLIP));
-  if (m.kind === "audio"){ setMusic(m, P.music ? P.music.start : 0); return; }
+  if (m.kind === "audio"){ const at = dropATrack; dropATrack = null; addAudio(m, T, at); return; }
   const dur = m.kind === "video" ? Math.max(MIN_CLIP, Math.min(m.duration, Math.max(1, total - T))) : Math.min(4, Math.max(1, total - T));
   const o = { id: uid(), kind: m.kind, mediaId: m.id, start: r3(T), dur: r3(dur), in: 0,
     track: track ?? freeTrack(T, dur), fit: m.kind === "video" ? "cover" : "free", rel: { rx: 0.5, ry: 0.5, rs: 0.8 },
@@ -681,12 +683,26 @@ function liftLetterings(o){
     l.track = t;
   }
 }
+const setSegs = list => { P.music = list[0] || null; P.musicMore = list.slice(1); };
+/* trilha (camada Music): troca a música inteira */
 function setMusic(m, start = 0){
   const total = totalDuration(P);
-  P.musicMore = [];
-  P.music = { id: uid(), mediaId: m.id, start: r3(start), in: 0, dur: r3(Math.max(MIN_CLIP, Math.min(m.duration || total, total - start))), vol: 0.35, fadeIn: 0.5, fadeOut: 2 };
-  player.setMusic(m.url); normalize(); commit();
-  select({ type: "music", id: m.id }); renderTimeline();
+  const seg = { id: uid(), track: 0, mediaId: m.id, start: r3(start), in: 0, dur: r3(Math.max(MIN_CLIP, Math.min(m.duration || total, total - start))), vol: 0.35, fadeIn: 0.5, fadeOut: 2 };
+  setSegs([seg, ...musicSegs(P).filter(x => (x.track || 0) !== 0)]);
+  normalize(); commit(); select({ type: "music", id: seg.id }); renderTimeline();
+}
+/* áudio na timeline: track 0 = Music; 1+ = efeitos sonoros (SFX). Sem camada definida: vira a música se ainda
+   não há uma e o arquivo é longo; senão entra como efeito na primeira camada SFX livre naquele instante. */
+function addAudio(m, T, track = null, sfx = false){
+  const total = totalDuration(P), segs = musicSegs(P), dur0 = m.duration || 3;
+  if (track == null && !sfx && !segs.some(x => !(x.track || 0)) && dur0 > 20) return setMusic(m, 0);
+  T = clamp(T, 0, Math.max(0, total - MIN_CLIP));
+  const dur = r3(Math.max(MIN_CLIP, Math.min(dur0, total - T)));
+  const busy = t => segs.some(x => (x.track || 0) === t && x.start < T + dur && T < x.start + x.dur);
+  if (track == null || busy(track)){ track = 1; while (busy(track)) track++; }
+  const seg = { id: uid(), track, mediaId: m.id, start: r3(T), in: 0, dur, vol: track ? 0.8 : 0.35, fadeIn: track ? 0 : 0.5, fadeOut: track ? 0.05 : 2 };
+  setSegs([...segs, seg]);
+  normalize(); commit(); select({ type: "music", id: seg.id }); renderTimeline();
 }
 
 /* ---------- lettering ---------- */
@@ -1040,6 +1056,7 @@ $("fileMedia").addEventListener("change", async e => {
   for (const f of e.target.files){ const m = await addMediaFile(f); if (m){ placeMedia(m, T); } }
   e.target.value = "";
 });
+$("fileSfx").addEventListener("change", async e => { const fs = [...e.target.files]; e.target.value = ""; let T = player.T; for (const f of fs){ const m = await addMediaFile(f, true); if (m){ addAudio(m, T, null, true); T += 0; } } });
 $("fileMusic").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; const m = await addMediaFile(f, true); if (m) setMusic(m, 0); });
 
 /* ================= timeline ================= */
@@ -1060,7 +1077,10 @@ function rowsDesc(){
   const n = Math.max(1, maxT + 1);
   const rows = [{ key: "cap", cls: "cap", label: "Captions" }, { key: "ov:" + n, cls: "ov newrow", track: n, label: "" }];
   for (let t = n - 1; t >= 0; t--) rows.push({ key: "ov:" + t, cls: "ov", track: t, label: `Layer ${t + 1}` });
-  rows.push({ key: "zoom", cls: "zoom", label: "Zoom" }, { key: "video", cls: "video", label: "Video" }, { key: "music", cls: "music", label: "Music" });
+  rows.push({ key: "zoom", cls: "zoom", label: "Zoom" }, { key: "video", cls: "video", label: "Video" }, { key: "au:0", cls: "music", atrack: 0, label: "Music" });
+  // camadas de áudio para efeitos sonoros: as usadas e mais uma vazia para soltar
+  const nA = Math.max(0, ...musicSegs(P).map(m => m.track || 0));
+  for (let t = 1; t <= nA + 1; t++) rows.push({ key: "au:" + t, cls: "music", atrack: t, label: `SFX ${t}` });
   let y = RULER;
   for (const r of rows){ r.h = ROW_H[r.cls.includes("newrow") ? "newrow" : r.cls]; r.y = y; y += r.h; }
   return rows;
@@ -1125,9 +1145,9 @@ function renderTimeline(forceWaves){
     const m = media.get(mu.mediaId), id = mu.id;
     seen.add(id);
     const el = itemEl(id, "music", "music");
-    place(el, mu.start, mu.dur, "music");
+    place(el, mu.start, mu.dur, "au:" + (mu.track || 0));
     el.classList.toggle("offline", !!m?.offline);
-    el.querySelector(".lbl").textContent = (m?.offline ? "⚠ offline · " : "♪ ") + (m?.name || "Music");
+    el.querySelector(".lbl").textContent = (m?.offline ? "⚠ offline · " : mu.track ? "🔊 " : "♪ ") + (m?.name || "Music");
     el.querySelector(".sub").textContent = `vol ${Math.round(mu.vol * 100)}%`;
     wave(el, m?.peaks, mu.in, mu.in + mu.dur, "#0e100f", forceWaves);
     const w = mu.dur * pps, fi = Math.min(w, mu.fadeIn * pps), fo = Math.min(w, mu.fadeOut * pps), hgt = ROW_H.music - 8;
@@ -1286,6 +1306,8 @@ itemsLayer.addEventListener("pointermove", e => {
       let s = Math.max(0, g.start + dt);
       const a = snapT(s, drag.pts); if (a != null){ s = a; snapped = a; }
       o.start = r3(s);
+      const row = rowAtY(yInContent(e.clientY));                 // arrastar para cima/baixo troca de camada de áudio
+      if (row?.atrack != null && row.atrack !== (o.track || 0)){ o.track = row.atrack; renderTimeline(); }
     } else if (drag.part === "l"){
       let s = clamp(g.start + dt, Math.max(0, g.start - g.in), g.start + g.dur - MIN_CLIP);
       o.start = r3(s); o.dur = r3(g.start + g.dur - s); o.in = r3(g.in + (s - g.start));
@@ -1293,9 +1315,9 @@ itemsLayer.addEventListener("pointermove", e => {
       let end = clamp(g.start + g.dur + dt, g.start + MIN_CLIP, g.start + len - g.in);
       const sn = snapT(end, drag.pts); if (sn != null){ end = sn; snapped = sn; }
       o.dur = r3(end - o.start);
-    } else if (drag.part === "fi") o.fadeIn = r3(clamp(g.fadeIn + dt, 0, o.dur - o.fadeOut));
-    else if (drag.part === "fo") o.fadeOut = r3(clamp(g.fadeOut - dt, 0, o.dur - o.fadeIn));
-    else if (drag.part === "vol"){ o.vol = +clamp(g.vol - (e.clientY - drag.y0) / (ROW_H.music - 22), 0, 1).toFixed(2); showSnap(null); }
+    } else if (drag.part === "fi"){ o.fadeIn = r3(clamp(g.fadeIn + dt, 0, o.dur - o.fadeOut)); fillInspector(); }
+    else if (drag.part === "fo"){ o.fadeOut = r3(clamp(g.fadeOut - dt, 0, o.dur - o.fadeIn)); fillInspector(); }
+    else if (drag.part === "vol"){ o.vol = +clamp(g.vol - (e.clientY - drag.y0) / (ROW_H.music - 22), 0, 1).toFixed(2); showSnap(null); fillInspector(); }   // o painel acompanha
   }
   if (drag.group?.length){ const d = drag.obj.start - drag.orig.start; for (const g of drag.group) g.o.start = r3(Math.max(0, g.start + d)); }
   showSnap(snapped);
@@ -1358,8 +1380,10 @@ content.addEventListener("pointerup", () => {
 });
 
 /* ---- soltar mídia (da biblioteca ou do computador) na timeline ou no preview ---- */
+let dropATrack = null;          // camada de áudio sob o mouse ao soltar um arquivo
 function dropTarget(e){
   const row = rowAtY(yInContent(e.clientY));
+  dropATrack = row?.atrack ?? null;
   return { T: timeAtX(e.clientX), track: row?.track ?? (row?.key === "video" ? 0 : null), row };
 }
 async function handleDrop(e, T, track){
@@ -1432,6 +1456,7 @@ function normalize(){
   if (!P.music) P.musicMore = [];
   for (const m of musicSegs(P)){
     if (!m.id) m.id = uid();
+    m.track = Math.max(0, Math.round(m.track || 0));
     const len = media.get(m.mediaId)?.duration || 3600;
     m.in = clamp(m.in, 0, Math.max(0, len - MIN_CLIP)); m.start = Math.max(0, m.start);
     m.dur = clamp(m.dur, MIN_CLIP, len - m.in);
@@ -1896,12 +1921,12 @@ function renderInspector(){
       </div>`;
   } else if (sel.type === "music"){
     const m = media.get(o.mediaId);
-    html = `<h3><i style="background:var(--mus)"></i>Music</h3>
+    html = `<h3><i style="background:var(--mus)"></i>${o.track ? `Sound effect · SFX ${o.track}` : "Music"}</h3>
       <p class="hint" style="margin:0">${esc(m?.name || "")}${m?.duration ? " · " + fmtTime(m.duration) : ""}</p>
       ${range("vol", "Volume", 0, 1, 0.01, "item", "%")}
       <div class="fields">${numIn("fadeIn", "Fade in (s)", 0, 30, 0.1)}${numIn("fadeOut", "Fade out (s)", 0, 30, 0.1)}
         ${timeIn("start", "Start")}${timeIn("in", "Source in")}${timeIn("dur", "Duration")}</div>
-      <div class="row"><button class="seg" id="musicSplit">Split at playhead</button><button class="seg" id="musicFit">Extend to end</button><button class="seg" id="musicSwap">Replace music</button></div>
+      <div class="row"><button class="seg" id="musicSplit">Split at playhead</button><button class="seg" id="musicFit">Extend to end</button>${o.track ? "" : `<button class="seg" id="musicSwap">Replace music</button>`}</div>
       <p class="hint" style="margin:0">On the timeline: drag the lower edges to trim, the middle to move, the white dots to set the fades and the white line up or down for volume. The razor (C) or Split cuts the music.</p>
       ${audioSec()}`;
   }
@@ -2012,7 +2037,7 @@ function renderSummary(){
 }
 $("prSrc").addEventListener("change", () => { $("prSrc").dataset.touched = "1"; });
 function openExport(){ if (!built) return; if (needSource()){ $("fileSrcRelink").click(); return; }
-  const offs = [...media.values()].filter(m => m.offline && (P.music?.mediaId === m.id || P.overlays.some(o => FORMAT_IDS.some(f => mediaIdOf(o, f) === m.id))));
+  const offs = [...media.values()].filter(m => m.offline && (musicSegs(P).some(x => x.mediaId === m.id) || P.overlays.some(o => FORMAT_IDS.some(f => mediaIdOf(o, f) === m.id))));
   if (offs.length) toast(`Atenção: ${offs.length} mídia(s) offline ficam fora da exportação (${offs.map(m => m.name).join(", ")}).`, "warn"); $("expName").value = $("expName").value || safeName($("projName").value.trim() || baseName()); renderSummary(); openModal("exportDlg"); }
 /* Exportar: segurar meio segundo. O botão enche e um som sobe de tom; ao completar abre o popup.
    Soltar antes cancela (o enchimento volta) e mostra "Segure para exportar". Teclado: segurar Enter ou Espaço. */
@@ -2077,7 +2102,8 @@ $("doExport").addEventListener("click", async () => {
   try {
     prog(0, "Lendo o áudio…");
     const mainBuf = mainBufPromise ? await mainBufPromise : null;
-    const musicBuf = P.music ? await (media.get(P.music.mediaId)?.bufPromise ?? null) : null;
+    const musicBuf = new Map();
+    for (const id of new Set(musicSegs(P).map(m => m.mediaId))){ const b = await (media.get(id)?.bufPromise ?? null); if (b) musicBuf.set(id, b); }
     const base = ($("expName").value.trim() || baseName()).replace(/[^\w.\- ]+/g, "_").replace(/\.mp4$/i, "").replace(/_(reels|square|wide)$/i, "");
     const warns = new Set();
     for (let i = 0; i < fmts.length; i++){

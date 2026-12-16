@@ -61,7 +61,8 @@ export function musicGain(m, T){
 
 /* Mixagem final. mainAudio = áudio do vídeo original (lido por trechos: só os cortes são decodificados);
    musicBuf = trilha. Devolve AudioBuffer estéreo 48 kHz. */
-export async function mixdown(p, mainAudio, musicBuf){
+/* musicBufs = Map(id da mídia → AudioBuffer) com a trilha e os efeitos sonoros */
+export async function mixdown(p, mainAudio, musicBufs){
   const mainBuf = mainAudio;
   const dur = totalDuration(p);
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(dur * RATE)), RATE);
@@ -78,7 +79,8 @@ export async function mixdown(p, mainAudio, musicBuf){
       s.start(t0, Math.max(0, c.in - r.start), d);
     }
   }
-  for (const m of musicBuf ? musicSegs(p) : []){
+  for (const m of musicBufs ? musicSegs(p) : []){
+    const musicBuf = musicBufs.get(m.mediaId); if (!musicBuf) continue;
     const end = Math.min(m.start + m.dur, dur);
     if (end > m.start){
       const s = ctx.createBufferSource(); s.buffer = musicBuf;

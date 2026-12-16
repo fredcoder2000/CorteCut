@@ -57,7 +57,7 @@ export async function exportMp4(p, media, opts){
 
   const vcfg = await pickVideoConfig(w, h, fps, bitrate);
   if (!vcfg) throw new Error("Este navegador não consegue gerar vídeo H.264. Use o Chrome ou o Edge atualizados.");
-  const wantsAudio = !!(opts.mainBuf && !p.origMute && p.origVol > 0) || !!(p.music && opts.musicBuf);
+  const wantsAudio = !!(opts.mainBuf && !p.origMute && p.origVol > 0) || !!(p.music && opts.musicBuf?.size);
   const acfg = wantsAudio ? await pickAudioConfig() : null;
   if (acfg?.mux === "opus") warnings.push("Este navegador não gera áudio AAC, então o som saiu em Opus (toca no Chrome e no VLC). Para máxima compatibilidade, exporte pelo Chrome ou Edge no Windows ou no Mac.");
   if (wantsAudio && !acfg) warnings.push("Este navegador não codifica áudio: o vídeo saiu sem som. Use o Chrome ou o Edge.");

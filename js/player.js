@@ -15,6 +15,7 @@ export class Player {
     this.vids = [this.mkVideo(), this.mkVideo()]; this.cur = 0;
     this.ovVideos = new Map();      // id da sobreposição → <video>
     this.music = document.createElement("audio"); this.music.preload = "auto";
+    this.auds = new Map();          // id do trecho de áudio (trilha ou efeito) → <audio>
     this.dirty = true;
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
@@ -28,7 +29,8 @@ export class Player {
     return v;
   }
   setSource(url){ for (const v of this.vids){ if (url) v.src = url; else { v.removeAttribute("src"); v.load(); } v.clipId = null; } this.dirty = true; }
-  setMusic(url){ if (url){ if (this.music.dataset.url !== url){ this.music.src = url; this.music.dataset.url = url; } } else { this.music.pause(); this.music.removeAttribute("src"); this.music.dataset.url = ""; } }
+  setMusic(){ /* cada trecho de áudio tem o seu <audio>, criado em syncExtras */ }
+  pauseAuds(){ for (const a of this.auds.values()) if (!a.paused) a.pause(); }
   onTime(fn){ this.listeners.add(fn); }
   emit(){ for (const fn of this.listeners) fn(this.T, this.playing); }
   invalidate(){ this.dirty = true; }
@@ -44,7 +46,7 @@ export class Player {
   /* Velocidade (J/K/L como no Premiere): 1, 2, 4, 8 para frente; -1, -2… para trás. */
   setRate(r){
     this.rate = r;
-    if (this.playing){ this.wall0 = performance.now(); this.T0 = this.T; if (r < 0){ for (const v of this.vids) v.pause(); this.music.pause(); for (const v of this.ovVideos.values()) v.pause(); } else this.syncMain(true); }
+    if (this.playing){ this.wall0 = performance.now(); this.T0 = this.T; if (r < 0){ for (const v of this.vids) v.pause(); this.pauseAuds(); for (const v of this.ovVideos.values()) v.pause(); } else this.syncMain(true); }
   }
   play(){
     const p = this.getProject(); if (!p.clips.length) return;
@@ -57,7 +59,7 @@ export class Player {
     this.playing = false;
     for (const v of this.vids) v.pause();
     for (const v of this.ovVideos.values()) v.pause();
-    this.music.pause();
+    this.pauseAuds();
     this.parkAll(); this.emit();
   }
   toggle(){ this.playing ? this.pause() : this.play(); }
@@ -119,10 +121,15 @@ export class Player {
       const [id, mid] = key.split("|"), o = p.overlays.find(x => x.id === id);
       if (!o || !FORMAT_IDS.some(f => mediaIdOf(o, f) === mid)){ v.pause(); v.removeAttribute("src"); this.ovVideos.delete(key); }
     }
-    const a = this.music, m = musicSegs(p).find(x => this.T >= x.start && this.T < x.start + x.dur);   // trecho da trilha sob o cursor
-    if (!m){ if (!a.paused) a.pause(); }
-    else if (a.src){
-      const inside = true;
+    // trilha e efeitos sonoros: todos os trechos sob o cursor tocam juntos
+    const segs = musicSegs(p);
+    for (const [id, a] of this.auds) if (!segs.some(x => x.id === id)){ a.pause(); a.removeAttribute("src"); this.auds.delete(id); }
+    for (const m of segs){
+      const url = this.getMedia(m.mediaId)?.url; if (!url || !m.id) continue;
+      let a = this.auds.get(m.id);
+      if (!a){ a = document.createElement("audio"); a.preload = "auto"; this.auds.set(m.id, a); }
+      if (a.dataset.url !== url){ a.src = url; a.dataset.url = url; }
+      const inside = this.T >= m.start && this.T < m.start + m.dur;
       if (this.playing && inside){
         const target = m.in + this.T - m.start;
         if (Math.abs(a.currentTime - target) > 0.2 * this.rate) a.currentTime = target;

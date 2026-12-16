@@ -43,6 +43,8 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
   - **Fades:** as duas bolinhas brancas, grandes, no alto do item (arraste para os lados). Elas ficam sempre um pouco para dentro da borda, então não se confundem com o trim.
   - **Trim:** as bordas, na metade de baixo do item.
   - **Volume:** a linha branca entre as bolinhas (arraste para cima ou para baixo). O desenho do envelope mostra o volume e os fades.
+  - O volume e os fades do painel de propriedades e os da timeline andam juntos: mexer num atualiza o outro na hora.
+- **Efeitos sonoros (camadas SFX):** o 🔊 da barra da esquerda adiciona um efeito no cursor. Abaixo da faixa Music ficam as camadas **SFX 1, SFX 2…**, com sempre uma vazia sobrando; arraste um áudio para cima ou para baixo para trocar de camada, ou solte um arquivo de áudio direto numa camada. Os efeitos tocam junto com a música e o vídeo, têm volume, fades, trim e corte iguais aos da música, e saem no MP4 e no pacote do Premiere (uma faixa de áudio por camada).
   - **Cortar:** a navalha (C) num ponto da música, ou **Split** / **Split at playhead** com a música selecionada. Cada pedaço pode ser movido, aparado, ter volume e fades próprios, ou ser apagado.
 - **Fit + background:** o vídeo aparece inteiro, e o fundo pode ser o próprio vídeo desfocado (com intensidade ajustável) ou uma cor sólida (preto por padrão), com controle de escurecimento.
 - **Enquadramento com gizmo:** ao selecionar um corte, aparecem o contorno do vídeo com alças nos cantos (zoom), o vídeo fora do quadro em transparência e uma barra vertical de zoom.
