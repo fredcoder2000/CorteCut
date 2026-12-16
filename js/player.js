@@ -49,7 +49,7 @@ export class Player {
     if (this.playing){ this.wall0 = performance.now(); this.T0 = this.T; if (r < 0){ for (const v of this.vids) v.pause(); this.pauseAuds(); for (const v of this.ovVideos.values()) v.pause(); } else this.syncMain(true); }
   }
   play(){
-    const p = this.getProject(); if (!p.clips.length) return;
+    const p = this.getProject(); if (!p.clips.length && !p.blank) return;
     if (this.rate > 0 && this.T >= this.duration - 0.05) this.T = 0;
     if (this.rate < 0 && this.T <= 0.01) this.T = this.duration - 0.01;
     this.playing = true; this.wall0 = performance.now(); this.T0 = this.T;
@@ -198,7 +198,7 @@ export class Player {
       main: () => this.mainFrame(),
       media: o => o.kind === "video" ? this.ovVideo(o) : this.getMedia(mediaIdOf(o))?.el,
     };
-    if (!p.clips.length){ this.ctx.setTransform(1,0,0,1,0,0); this.ctx.fillStyle = "#000"; this.ctx.fillRect(0,0,this.canvas.width,this.canvas.height); return; }
+    if (!p.clips.length && !p.blank){ this.ctx.setTransform(1,0,0,1,0,0); this.ctx.fillStyle = "#000"; this.ctx.fillRect(0,0,this.canvas.width,this.canvas.height); return; }
     drawFrame(this.ctx, p, this.T, src, sc, this.fmt);
     if (this.safe && this.fmt === "reels") drawSafeZones(this.ctx, sc);
     if (this.afterRender) this.afterRender(this.ctx, sc);

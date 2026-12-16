@@ -91,6 +91,20 @@ function setBuilt(v){
   $("emptyState").hidden = v; $("openExport").disabled = !v; $("projSave").disabled = !v; $("insp").hidden = !v;
 }
 
+/* ================= projeto sem vídeo principal: fundo preto, só camadas e áudio ================= */
+function startBlank(){
+  if (built) return;
+  P.blank = true; P.blankDur = 10; projId = uid();
+  if (!$("projName").value.trim()) $("projName").value = "Projeto sem vídeo";
+  normalize(); setBuilt(true); sel = null; hist = []; fut = []; commit();
+  closeModal("importDlg"); setView(2);
+  requestAnimationFrame(() => { fitZoom(); player.seek(0); renderInspector(); });
+  log("info", "projeto sem vídeo principal");
+}
+/* qualquer "adicionar" sem projeto aberto começa um projeto sem vídeo principal */
+function ensureProject(){ if (!built){ startBlank(); toast("Projeto sem vídeo principal: fundo preto. O ícone verde adiciona o vídeo depois.", "ok"); } return true; }
+$("blankStart").addEventListener("click", e => { e.stopPropagation(); startBlank(); });
+
 /* ================= conversor: vídeo principal muito grande ================= */
 let convMin = 700e6;               // acima disto o app oferece otimizar o vídeo antes de editar
 let convFile = null, convProbe = null, convAbort = null;
@@ -227,26 +241,17 @@ function refreshCuts(){
         ${c.issues.length ? `<span class="iss">Linha ${c.line}: ${esc(c.issues.join(", "))}</span>` : ""}
       </div>`).join("") + parsed.problems.map(p => `<div class="empty">Linha ${p.line}: ${esc(p.msg)}</div>`).join("");
   }
-  $("cutWhole").disabled = !P.source?.duration;
   const okCount = parsed.cuts.filter(c => c.ok).length;
-  $("build").disabled = !P.source || !okCount;
-  $("build").textContent = built ? `Atualizar a timeline (${okCount} corte${okCount === 1 ? "" : "s"}) →` : `Importar para a timeline${okCount ? ` (${okCount} corte${okCount > 1 ? "s" : ""})` : ""} →`;
+  $("build").disabled = !P.source;                           // sempre ligado com um vídeo: sem cortes válidos, usa o vídeo todo
+  const nTxt = okCount ? `${okCount} corte${okCount === 1 ? "" : "s"}` : "vídeo todo";
+  $("build").textContent = built && P.clips.length ? `Atualizar a timeline (${nTxt}) →` : `Importar para a timeline (${nTxt}) →`;
+  if (P.source && !okCount && !parsed.problems.length && !$("cutText").value.trim()) setStatus($("s1Status"), `Sem lista de cortes: o vídeo todo (${fmtTime(P.source.duration, 1)}) entra como um corte só.`);
   if (P.source && okCount){
     const total = parsed.cuts.filter(c => c.ok).reduce((a, c) => a + Math.min(c.end, P.source.duration) - c.start, 0);
     setStatus($("s1Status"), `Duração do reels: ${fmtTime(total, 1)}${total > 90 ? " (o Reels aceita até 3 min, mas vídeos curtos performam melhor)" : ""}`);
   }
 }
 $("cutText").addEventListener("input", refreshCuts);
-/* usar o vídeo todo: escreve na lista um corte único, do começo ao fim (a lista continua editável) */
-$("cutWhole").addEventListener("click", () => {
-  if (!P.source?.duration) return;
-  const d = Math.floor(P.source.duration * 10) / 10, p2 = n => String(n).padStart(2, "0");
-  const tc = t => { const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = (t % 60).toFixed(1).padStart(4, "0"); return (h ? h + ":" + p2(m) : p2(m)) + ":" + s; };
-  if ($("cutText").value.trim() && !confirm("Trocar a lista de cortes atual por um corte único com o vídeo inteiro?")) return;
-  $("cutText").value = `1. ${tc(0)}–${tc(d)} — Vídeo inteiro`; refreshCuts();
-});
-
-
 /* ---------- lettering do speaker por corte: cada corte tem um campo de busca no banco; vazio = sem lettering ---------- */
 const cutLet = {};                 // número do corte na lista → entrada do banco escolhida
 const spkPop = document.createElement("div"); spkPop.className = "picklist"; spkPop.hidden = true;
@@ -293,8 +298,9 @@ async function build(){
   const S = P.source; if (!S) return;
   if (needSource()) return;
   if (!built) projId = uid();
-  const cuts = parsed.cuts.map((c, i) => ({ c, i })).filter(x => x.c.ok && Math.min(x.c.end, S.duration) - x.c.start >= MIN_CLIP);
-  if (!cuts.length) return;
+  let cuts = parsed.cuts.map((c, i) => ({ c, i })).filter(x => x.c.ok && Math.min(x.c.end, S.duration) - x.c.start >= MIN_CLIP);
+  if (!cuts.length) cuts = [{ c: { start: 0, end: S.duration, label: "Vídeo inteiro", ok: true }, i: -1 }];   // lista vazia: o vídeo todo
+  P.blank = false;                                            // o projeto passa a ter vídeo principal
   P.clips = cuts.map(({ c }) => ({ id: uid(), in: r3(c.start), out: r3(Math.min(c.end, S.duration)), label: c.label || "", frames: { reels: defaultFrame("reels"), square: defaultFrame("square"), wide: defaultFrame("wide") } }));
   const clipSpk = cuts.map(({ i }) => cutLet[i] || null);
   if ($("autoZoom").checked) for (const c of P.clips) c.zoom = newZoom(c);
@@ -712,7 +718,7 @@ function needSource(){
 }
 $("offlineFind").addEventListener("click", () => $("fileSrcRelink").click());
 $("fileSrcRelink").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) loadSource(f); });
-const srcKeyFile = () => P.source.file || { name: P.source.name, size: P.source.size || 0, lastModified: P.source.lastModified || 0 };
+const srcKeyFile = () => P.source?.file || { name: P.source?.name || "", size: P.source?.size || 0, lastModified: P.source?.lastModified || 0 };
 
 /* ---------- Mídias do projeto: carrossel vertical (abre pelo ícone da barra) ---------- */
 /* fora da lista: áudios gêmeos (som linkado) e arquivos que são a versão de outro formato de uma mídia */
@@ -736,7 +742,7 @@ mpanel.addEventListener("dragstart", e => { const c = e.target.closest(".mc"); i
 mpanel.addEventListener("click", e => {
   const c = e.target.closest(".mc"); if (!c) return; const m = media.get(c.dataset.media);
   if (m?.offline) return relinkPick(m.id);
-  if (!built){ toast("Adicione o vídeo primeiro (botão + no centro).", "warn"); return; }
+  ensureProject();
   placeMedia(m, player.T);
 });
 mpanel.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches(".mc")){ e.preventDefault(); e.target.click(); } else if (e.key === "Escape"){ mpanel.hidden = true; } });
@@ -766,7 +772,7 @@ dock.addEventListener("click", e => {
   const c = e.target.closest(".dk"); if (!c) return;
   const act = c.dataset.act;
   if (act === "media") return $("fileMedia").click();
-  if (!built){ toast("Adicione o vídeo primeiro (botão + no centro).", "warn"); return; }
+  ensureProject();
   if (act === "footer") openFooter();
   else if (c.dataset.lettering) openLetPick(player.T);
   else if (c.dataset.caption) addCaption(player.T);
@@ -864,7 +870,7 @@ function setMusic(m, start = 0){
 function addAudio(m, T, track = null, sfx = false){
   const total = totalDuration(P), segs = musicSegs(P), dur0 = m.duration || 3;
   T = clamp(T, 0, Math.max(0, total - MIN_CLIP));
-  const dur = r3(Math.max(MIN_CLIP, Math.min(dur0, total - T)));
+  const dur = r3(Math.max(MIN_CLIP, P.blank ? dur0 : Math.min(dur0, total - T)));   // sem vídeo principal o áudio entra inteiro e estica o projeto
   const busy = t => segs.some(x => (x.track || 0) === t && x.start < T + dur && T < x.start + x.dur);
   if (track == null || busy(track)){ track = 0; while (busy(track)) track++; }
   const seg = { id: uid(), track, mediaId: m.id, start: r3(T), in: 0, dur, vol: 0.8, fadeIn: 0, fadeOut: 0.05 };
@@ -996,7 +1002,7 @@ async function openLetteringGen(targetId = null){
   }
   setView(5);
 }
-$("letBasic").addEventListener("click", () => { if (!built) return toast("Importe o vídeo primeiro.", "warn"); setView(2); addLettering(player.T); });
+$("letBasic").addEventListener("click", () => { ensureProject(); setView(2); addLettering(player.T); });
 /* estado atual do Gerador de Lettering (ele salva no navegador a cada mudança) */
 function generatorLettering(){
   let st = null; try { st = JSON.parse(localStorage.getItem(LET_KEY) || "null"); } catch (e) {}
@@ -1006,7 +1012,7 @@ function generatorLettering(){
   return L;
 }
 $("letAdd").addEventListener("click", () => {
-  if (!built){ toast("Importe o vídeo primeiro: o lettering entra na timeline dele.", "warn"); return; }
+  ensureProject();
   const L = generatorLettering();
   if (!L){ toast("Monte o lettering no gerador primeiro.", "warn"); return; }
   const o = letTarget && P.overlays.find(x => x.id === letTarget);
@@ -1188,7 +1194,7 @@ function placeFooter(m){
   log("ok", `rodapé adicionado: ${m.w}×${m.h}`); toast("Rodapé adicionado ao vídeo.", "ok");
 }
 $("footAdd").addEventListener("click", async () => {
-  if (!built){ toast("Importe o vídeo primeiro: o rodapé entra por cima dele.", "warn"); return; }
+  ensureProject();
   const w = $("footFrame").contentWindow;
   if (!w || typeof w.exportCanvas !== "function"){ toast("O gerador de rodapé ainda está carregando.", "warn"); return; }
   let c;
@@ -1248,7 +1254,8 @@ async function runAutoCaptions(){
 }
 $("fileMedia").addEventListener("change", async e => {
   let T = player.T;
-  if (!built){ const v = [...e.target.files].find(f => guessKind(f) === "video"); e.target.value = ""; if (v) takeSource(v); else toast("Adicione o vídeo principal primeiro.", "warn"); return; }
+  // sem projeto: um vídeo escolhido aqui vira o vídeo principal; imagens e áudio começam um projeto sem vídeo principal
+  if (!built){ const v = [...e.target.files].find(f => guessKind(f) === "video"); if (v){ e.target.value = ""; takeSource(v); return; } ensureProject(); T = 0; }
   for (const f of e.target.files){ const m = await addMediaFile(f); if (m){ placeMedia(m, T); } }
   e.target.value = "";
 });
@@ -1686,13 +1693,13 @@ async function handleDrop(e, T, track){
     if (m){ placeMedia(m, T, track); if (m.kind !== "audio") T += 0; }
   }
 }
-tl.addEventListener("dragover", e => { if (!built) return; e.preventDefault(); tl.classList.add("over"); });
+tl.addEventListener("dragover", e => { e.preventDefault(); tl.classList.add("over"); });
 tl.addEventListener("dragleave", e => { if (!tl.contains(e.relatedTarget)) tl.classList.remove("over"); });
-tl.addEventListener("drop", e => { e.preventDefault(); tl.classList.remove("over"); const d = dropTarget(e); handleDrop(e, d.T, d.track); });
+tl.addEventListener("drop", e => { e.preventDefault(); tl.classList.remove("over"); ensureProject(); const d = dropTarget(e); handleDrop(e, d.T, d.track); });
 const stage = $("stage");
 stage.addEventListener("dragover", e => { if (!built && !e.dataTransfer.types.includes("Files")) return; e.preventDefault(); stage.classList.add("over"); });
 stage.addEventListener("dragleave", () => stage.classList.remove("over"));
-stage.addEventListener("drop", e => { e.preventDefault(); stage.classList.remove("over"); if (!built){ takeSource(e.dataTransfer.files[0]); return; }
+stage.addEventListener("drop", e => { e.preventDefault(); stage.classList.remove("over"); if (!built){ const f = e.dataTransfer.files[0]; if (!f || guessKind(f) === "video" || /\.(zip|json)$/i.test(f.name)){ takeSource(f); return; } ensureProject(); }
   const f0 = e.dataTransfer.files[0]; if (P.source?.offline && f0 && guessKind(f0) === "video" && f0.name === P.source.name){ loadSource(f0); return; }
   handleDrop(e, player.T, null); });
 
@@ -1735,7 +1742,7 @@ function normalize(){
   for (const c of P.clips){ c.in = clamp(c.in, 0, Math.max(0, sd - MIN_CLIP)); c.out = clamp(c.out, c.in + MIN_CLIP, sd); c.vol = clamp(c.vol ?? 1, 0, 1);
     const d = c.out - c.in; c.fadeIn = clamp(c.fadeIn ?? 0, 0, d / 2); c.fadeOut = clamp(c.fadeOut ?? 0, 0, d / 2);
     c.aFadeIn = clamp(c.aFadeIn ?? 0, 0, d); c.aFadeOut = clamp(c.aFadeOut ?? 0, 0, d - c.aFadeIn); }
-  const total = totalDuration(P), cend = clipsDuration(P);
+  const total = totalDuration(P), cend = P.clips.length ? clipsDuration(P) : 1e9;   // sem vídeo principal não há fim de corte para respeitar
   for (const o of P.overlays){
     // imagem ou vídeo pode começar até no fim do último corte e passar dele (o projeto estica); o resto fica dentro do projeto
     o.start = o.kind === "image" || o.kind === "video" ? clamp(o.start, 0, cend) : clamp(o.start, 0, Math.max(0, total - MIN_CLIP));
@@ -2207,6 +2214,7 @@ function renderInspector(){
     const total = totalDuration(P), nc = P.overlays.filter(x => x.kind === "caption").length;
     html = `<h3>Project</h3>
       <p class="hint" style="margin:0">${P.clips.length} clip${P.clips.length === 1 ? "" : "s"} · ${fmtTime(total, 1)} · ${P.overlays.length - nc} overlay${P.overlays.length - nc === 1 ? "" : "s"} · ${nc} caption${nc === 1 ? "" : "s"}${P.music ? " · audio" : ""}</p>
+      ${P.blank ? `<div class="sec"><b>No main video</b>${numIn("blankDur", "Minimum length (s)", 1, 3600, 1, "proj")}<p class="hint" style="margin:0">Black background. The project grows on its own to fit whatever is on the timeline. Use the green icon on the left bar to add a main video later.</p></div>` : ""}
       ${audioSec()}
       <div class="sec"><b>Captions</b>${capGen}
         <p class="hint" style="margin:0">Auto captions transcribe the speech of every clip in the browser. Results are saved, so rebuilding or trimming reuses them.</p>
@@ -2595,7 +2603,7 @@ $("doExport").addEventListener("click", async () => {
     const base = ($("expName").value.trim() || baseName()).replace(/[^\w.\- ]+/g, "_").replace(/\.mp4$/i, "").replace(/_(reels|square|wide)$/i, "");
     const warns = new Set();
     // edição feita no vídeo convertido: o export pode ler as imagens do original (mesmos tempos, mais qualidade)
-    const so = P.source.orig, origUrl = so?.file && $("expSrc").value === "orig" ? (so.url || (so.url = URL.createObjectURL(so.file))) : null;
+    const so = P.source?.orig, origUrl = so?.file && $("expSrc").value === "orig" ? (so.url || (so.url = URL.createObjectURL(so.file))) : null;
     if (so?.file) log("info", `export a partir do vídeo ${origUrl ? "original" : "convertido"}`);
     for (let i = 0; i < fmts.length; i++){
       const fid = fmts[i], f = FORMATS[fid];
@@ -2633,6 +2641,7 @@ $("cancelExport").addEventListener("click", () => abortCtl?.abort());
 /* Exportar para o Premiere: pacote .zip com XML + letterings em .mov + legendas .srt + mídias */
 $("doPremiere").addEventListener("click", async () => {
   player.pause();
+  if (!P.source){ setStatus($("prStatus"), "O pacote para o Premiere precisa de um vídeo principal.", "warn"); return; }
   const btn = $("doPremiere"); btn.disabled = true;
   const prog = (f, txt) => { $("prProg").style.width = (f * 100).toFixed(1) + "%"; if (txt) setStatus($("prStatus"), txt); };
   try {
@@ -2669,7 +2678,8 @@ function projectJSON(withSrc){
   return {
     format: FORMAT, version: VERSION, name: $("projName").value.trim() || "Projeto", savedAt: new Date().toISOString(),
     cutText: $("cutText").value,
-    source: { name: P.source.name, size: k.size, lastModified: k.lastModified, type: P.source.file?.type ?? P.source.type ?? "", duration: P.source.duration, w: P.source.w, h: P.source.h, path: withSrc ? "source/" + safeName(P.source.name) : null },
+    blank: !!P.blank, blankDur: P.blankDur || 10,
+    source: !P.source ? null : { name: P.source.name, size: k.size, lastModified: k.lastModified, type: P.source.file?.type ?? P.source.type ?? "", duration: P.source.duration, w: P.source.w, h: P.source.h, path: withSrc ? "source/" + safeName(P.source.name) : null },
     clips: P.clips, overlays: P.overlays, music: P.music, musicMore: P.musicMore || [], origVol: P.origVol, origMute: P.origMute, capStyle: P.capStyle,
     media: [...media.values()].map(metaOf),
     transcripts: getTranscripts(k),
@@ -2678,7 +2688,7 @@ function projectJSON(withSrc){
 }
 function openSaveDialog(){
   if (!built) return;
-  const big = srcKeyFile().size, off = !!P.source.offline;
+  const big = srcKeyFile().size, off = !P.source || !!P.source.offline;
   $("saveSrc").checked = !off && big < 300e6; $("saveSrc").disabled = off;
   $("saveSrcSize").textContent = off ? "(offline)" : `(${(big / 1e6).toFixed(big > 1e8 ? 0 : 1)} MB)`;
   $("saveStatus").textContent = ""; $("saveProg").style.width = "0";
@@ -2690,7 +2700,7 @@ $("saveDlg").addEventListener("keydown", e => { if (e.key === "Escape") $("saveD
 $("saveGo").addEventListener("click", async () => {
   const btn = $("saveGo"); btn.disabled = true;
   try {
-    const withSrc = $("saveSrc").checked && !P.source.offline;
+    const withSrc = !!P.source && $("saveSrc").checked && !P.source.offline;
     const json = projectJSON(withSrc), name = json.name;
     const files = [{ name: "project.json", blob: new Blob([JSON.stringify(json, null, 1)], { type: "application/json" }) }];
     for (const m of media.values()) if (!m.offline) files.push({ name: `media/${m.id}-${safeName(m.name)}`, blob: m.file });
@@ -2718,14 +2728,14 @@ function projThumb(){
 }
 async function autosave(){
   clearTimeout(autoT);
-  if (!built || !P.source || !projId) return;
+  if (!built || !projId || (!P.source && !P.blank)) return;
   try {
     const json = projectJSON(false), files = {}; let total = 0;
     for (const m of media.values()){
       if (m.offline || m.aux || m.kind === "video" || !m.file || m.file.size > AUTO_FILE || total + m.file.size > AUTO_TOTAL) continue;
       files[m.id] = m.file; total += m.file.size;
     }
-    await saveRecent({ id: projId, name: json.name, updatedAt: Date.now(), json, files, thumb: projThumb(), clips: P.clips.length, dur: totalDuration(P), sourceName: P.source.name });
+    await saveRecent({ id: projId, name: json.name, updatedAt: Date.now(), json, files, thumb: projThumb(), clips: P.clips.length, dur: totalDuration(P), sourceName: P.source?.name || "sem vídeo principal" });
   } catch (err){ if (!autoWarned){ autoWarned = true; log("aviso", "salvamento automático indisponível:", err); } }
 }
 $("projName").addEventListener("change", scheduleAutosave);
@@ -2816,7 +2826,11 @@ let pendingOff = 0;
 /* srcFile = null → o vídeo original fica offline (o usuário localiza depois) */
 function applyProject(json, srcFile, id, off = pendingOff){
   pendingOff = 0; projId = id || uid();
-  if (srcFile){
+  P.blank = !!json.blank && !json.source; P.blankDur = json.blankDur || 10;
+  if (P.blank){                                                // projeto sem vídeo principal
+    if (P.source?.url) URL.revokeObjectURL(P.source.url);
+    P.source = null; player.setSource(""); mainBufPromise = null; mainPeaks = null; $("drop").hidden = false; $("srcBox").hidden = true; setStatus($("s1Status"), "");
+  } else if (srcFile){
     if (json.source && (srcFile.name !== json.source.name || srcFile.size !== json.source.size))
       toast(`Atenção: o vídeo escolhido (${srcFile.name}) não é o mesmo do projeto (${json.source.name}). Os tempos podem não bater.`, "warn");
     putTranscripts(srcFile, json.transcripts);
@@ -2836,7 +2850,7 @@ function applyProject(json, srcFile, id, off = pendingOff){
   hist = []; fut = []; commit(); refreshCuts();
   closeModal("importDlg"); setView(2);
   requestAnimationFrame(() => { fitZoom(); player.seek(0); renderInspector(); });
-  const n = off + (srcFile ? 0 : 1);
+  const n = off + (srcFile || P.blank ? 0 : 1);
   toast(n ? `Projeto "${json.name}" aberto com ${n} mídia${n > 1 ? "s" : ""} offline: localize os arquivos (itens vermelhos).` : `Projeto "${json.name}" aberto.`, n ? "warn" : "ok");
 }
 
@@ -2906,7 +2920,7 @@ async function renderSiteMedia(){
       <div class="row"><button class="seg" data-smact="use">Use</button></div></div>`).join("");
 }
 async function useSiteMedia(t, btn){
-  if (!built){ toast("Importe o vídeo primeiro: a mídia entra na timeline dele.", "warn"); return; }
+  ensureProject();
   if (btn) btn.disabled = true;
   try {
     const by = {}; for (const f in t.arquivos) by[f] = await siteMedia(t.arquivos[f]);
@@ -2942,7 +2956,7 @@ async function renderTransitions(){
       <div class="row"><button class="seg" data-tract="use">Use</button></div></div>`).join("") : `<div class="recnone">Nenhuma transição no site ainda.</div>`;
 }
 async function useTransition(t, btn){
-  if (!built){ toast("Importe o vídeo primeiro: a transição entra por cima de um corte.", "warn"); return; }
+  ensureProject();
   if (btn) btn.disabled = true;
   try {
     const by = {}; for (const f in t.arquivos) by[f] = await siteMedia(t.arquivos[f]);

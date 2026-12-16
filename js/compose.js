@@ -48,7 +48,15 @@ export function clipsDuration(p){ return p.clips.reduce((a, c) => a + (c.out - c
 /* fim do projeto: os cortes ou, se passar deles, o fim da última mídia sobreposta (uma vinheta depois do vídeo, por exemplo).
    Depois do último corte o fundo é preto e só as camadas de cima aparecem. */
 export function totalDuration(p){
-  let end = clipsDuration(p); if (!end) return 0;
+  let end = clipsDuration(p);
+  if (!end){
+    // projeto sem vídeo principal: fundo preto com a duração base, esticada pelo que estiver na timeline
+    if (!p.blank) return 0;
+    end = p.blankDur || 10;
+    for (const o of p.overlays || []) end = Math.max(end, o.start + o.dur);
+    for (const m of [p.music, ...(p.musicMore || [])]) if (m) end = Math.max(end, m.start + m.dur);
+    return end;
+  }
   for (const o of p.overlays || []) if (o.kind === "image" || o.kind === "video") end = Math.max(end, o.start + o.dur);
   return end;
 }

@@ -91,7 +91,7 @@ export async function exportMp4(p, media, opts){
   // ---- vídeo ----
   onProgress(0, "Preparando os vídeos…");
   useFormat(fid); await loadAllFonts(p);
-  const main = await makeVideo(opts.sourceUrl || p.source.url);   // sourceUrl: exportar a partir do original quando a edição usa o vídeo convertido
+  const mainUrl = opts.sourceUrl || p.source?.url, main = mainUrl && p.clips.length ? await makeVideo(mainUrl) : null;   // sem vídeo principal: fundo preto e as camadas   // sourceUrl: exportar a partir do original quando a edição usa o vídeo convertido
   const ovVideos = new Map();
   for (const o of p.overlays){
     if (o.kind !== "video") continue;
@@ -112,7 +112,7 @@ export async function exportMp4(p, media, opts){
     if (verr) throw verr;
     const T = (i + 0.5) / fps;                       // meio do quadro: evita pegar o quadro anterior nas emendas
     const at = clipAt(p, T);
-    const waits = [seek(main, at.src)];
+    const waits = at && main ? [seek(main, at.src)] : [];
     for (const o of p.overlays){
       if (o.kind !== "video" || !isActive(o, T)) continue;
       const v = ovVideos.get(o.id); if (v) waits.push(seek(v, Math.min(v.duration - 0.01, (o.in || 0) + T - o.start)));
@@ -131,7 +131,7 @@ export async function exportMp4(p, media, opts){
   await venc.flush(); venc.close();
   if (verr) throw verr;
   muxer.finalize();
-  for (const v of [main, ...ovVideos.values()]){ v.removeAttribute("src"); v.load(); }
+  for (const v of [main, ...ovVideos.values()].filter(Boolean)){ v.removeAttribute("src"); v.load(); }
   onProgress(1, "Pronto.");
   return { blob: new Blob([muxer.target.buffer], { type: "video/mp4" }), warnings, info: { video: vcfg.codec, hw: vcfg.hardwareAcceleration || "", audio: acfg?.cfg.codec || "nenhum", frames: N, size: `${w}x${h}` } };
 }
