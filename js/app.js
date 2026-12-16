@@ -37,6 +37,13 @@ function setCapPos(o, x, y){
   cs.yBy = { ...CAP_Y, ...(cs.y != null && !cs.yBy ? { reels: cs.y } : {}), ...(cs.yBy || {}), [fmt]: y };
   cs.xBy = { ...(cs.xBy || {}), [fmt]: x };
 }
+/* posição da legenda: própria (independente) ou a da camada (todas juntas). Ao virar independente, começa onde já está. */
+function setCapOwn(c, own){
+  if (c?.kind !== "caption" || own === !!c.pos) return;
+  if (own) c.pos = Object.fromEntries(FORMAT_IDS.map(f => { const q = capPos(c, capStyleFor(P, c), f); return [f, { x: q.x, y: q.y }]; }));
+  else delete c.pos;
+  commit(); renderInspector(); player.invalidate();
+}
 const capActive = () => { const o = sel?.type === "ov" ? P.overlays.find(x => x.id === sel.id) : null; return o?.kind === "caption" ? (o.track || 0) : 0; };
 Object.defineProperty(P, "capStyle", { get(){ return capLayer(capActive()); }, set(v){ P.capLayers[capActive()] = v; }, enumerable: false });
 const capRowCount = () => Math.max(1, P.capRows || 1, 1 + P.overlays.reduce((a, o) => o.kind === "caption" ? Math.max(a, o.track || 0) : a, 0));
@@ -526,9 +533,23 @@ function updateGizmo(){
   const gw = Math.round(m.sw * dpr), gh = Math.round(m.sh * dpr);
   if (ghost.width !== gw || ghost.height !== gh){ ghost.width = gw; ghost.height = gh; }
   gctx.setTransform(dpr, 0, 0, dpr, 0, 0); gctx.clearRect(0, 0, m.sw, m.sh);
-  if (sel?.type === "zoom"){ giz.hidden = true; zbar.hidden = true; drawZoomTarget(m); return; }
-  if (!s){ giz.hidden = true; zbar.hidden = true; return; }
+  const capBar = $("capBar");
+  if (sel?.type === "zoom"){ giz.hidden = true; zbar.hidden = true; capBar.hidden = true; $("capGuide").hidden = true; drawZoomTarget(m); return; }
+  if (!s){ giz.hidden = true; zbar.hidden = true; capBar.hidden = true; $("capGuide").hidden = true; return; }
   const b = s.b;
+  // legenda selecionada: dois botões no preview (posição de todas da camada ou só desta) e a guia do centro ao arrastar
+  const capSel = sel.type === "ov" && selObj()?.kind === "caption" ? selObj() : null;
+  capBar.hidden = !capSel;
+  if (capSel){
+    capBar.querySelectorAll("[data-capbar]").forEach(x => x.setAttribute("aria-pressed", String((x.dataset.capbar === "own") === !!capSel.pos)));
+    const bw = capBar.offsetWidth || 190, bh = capBar.offsetHeight || 30, top = m.oy + b.y * m.k - bh - 8, cxm = m.ox + (b.x + b.w / 2) * m.k;
+    capBar.style.left = clamp(cxm - bw / 2, 6, m.sw - bw - 6) + "px";
+    capBar.style.top = (top < 6 ? m.oy + (b.y + b.h) * m.k + 8 : top) + "px";
+  }
+  // centralizada ao arrastar: linha-guia no meio da tela
+  const guide = $("capGuide"), gOn = !!(capSel && pdrag?.mode === "cap" && pdrag.snapX);
+  guide.hidden = !gOn;
+  if (gOn) Object.assign(guide.style, { left: (m.ox + W / 2 * m.k - 1) + "px", top: m.oy + "px", height: (H * m.k) + "px" });
   // quando o vídeo é maior que a área do preview, o contorno é recortado na borda para as alças ficarem sempre à mão
   const x0 = m.ox + b.x * m.k, y0 = m.oy + b.y * m.k, x1 = x0 + b.w * m.k, y1 = y0 + b.h * m.k;
   const cx0 = Math.max(8, x0), cy0 = Math.max(8, y0), cx1 = Math.min(m.sw - 8, x1), cy1 = Math.min(m.sh - 8, y1);
@@ -632,7 +653,7 @@ canvas.addEventListener("pointermove", e => {
   pdrag.moved = true;
   if (pdrag.mode === "cap"){
     let x = clamp(pdrag.orig.x + dx / W, 0.05, 0.95), y = clamp(pdrag.orig.y + dy / H, 0.05, 0.95);
-    if (Math.abs(x - 0.5) < 0.012) x = 0.5;                    // gruda no centro
+    pdrag.snapX = snapOn && !e.altKey && Math.abs(x - 0.5) < 0.025; if (pdrag.snapX) x = 0.5;   // gruda no centro horizontal (Alt solta; segue o botão de snap)
     if (e.shiftKey){ if (Math.abs(dx) > Math.abs(dy)) y = pdrag.orig.y; else x = pdrag.orig.x; }   // Shift: só num eixo
     setCapPos(pdrag.o, r3(x), r3(y));
   }
@@ -646,7 +667,9 @@ canvas.addEventListener("pointermove", e => {
   }
   player.invalidate(); fillInspector();
 });
-canvas.addEventListener("pointerup", () => { const zp = pdrag?.mode === "zpt"; if (pdrag?.moved || zp){ commit(); if (zp){ renderTimeline(); renderInspector(); } } pdrag = null; });
+canvas.addEventListener("pointerup", () => { const zp = pdrag?.mode === "zpt"; if (pdrag?.moved || zp){ commit(); if (zp){ renderTimeline(); renderInspector(); } } pdrag = null; player.invalidate(); });
+$("capBar").addEventListener("pointerdown", e => e.stopPropagation());
+$("capBar").addEventListener("click", e => { const b = e.target.closest("[data-capbar]"); if (b) setCapOwn(selObj(), b.dataset.capbar === "own"); });
 /* ponto clicado no preview → ponto do vídeo original (desfazendo o zoom que está na tela) */
 function moveZoomTarget(pt){
   const zi = zoomInfo(); if (!zi) return;
@@ -2513,12 +2536,7 @@ function bindExtras(o){
   on("capFromLabels", captionsFromLabels);
   on("capAuto", runAutoCaptions);
   insp.querySelectorAll("[data-capanim]").forEach(b => b.addEventListener("click", () => { P.capStyle.anim = b.dataset.capanim; commit(); fillInspector(); capPlay(); }));
-  insp.querySelectorAll("[data-cappos]").forEach(b => b.addEventListener("click", () => {
-    const c = selObj(); if (c?.kind !== "caption") return;
-    if (b.dataset.cappos === "own"){ if (!c.pos){ const p = capPos(c, capStyleFor(P, c), fmt); c.pos = Object.fromEntries(FORMAT_IDS.map(f => { const q = capPos(c, capStyleFor(P, c), f); return [f, { x: q.x, y: q.y }]; })); } }   // começa onde já está
-    else delete c.pos;
-    commit(); renderInspector(); player.invalidate();
-  }));
+  insp.querySelectorAll("[data-cappos]").forEach(b => b.addEventListener("click", () => setCapOwn(selObj(), b.dataset.cappos === "own")));
   on("capCenter", () => { const c = selObj(), p = capPos(c, capStyleFor(P, c), fmt); setCapPos(c, 0.5, p.y); commit(); fillInspector(); player.invalidate(); });
   on("capNext", () => { const c = selObj(); addCaption(c.start + c.dur, undefined, c.track || 0); });
   insp.querySelectorAll("[data-caplayer]").forEach(b => b.addEventListener("click", () => {
