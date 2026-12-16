@@ -83,6 +83,8 @@
         <label class="check small"><input id="safeZone" type="checkbox"> Safe zones</label>
         <span class="pvzoom" role="group" aria-label="Preview zoom"><button id="pvOut" class="seg ib" title="Zoom out preview" aria-label="Zoom out preview">−</button><output id="pvVal" title="Preview zoom (Ctrl + scroll)">100%</output><button id="pvIn" class="seg ib" title="Zoom in preview (Ctrl + scroll)" aria-label="Zoom in preview">+</button><button id="pvReset" class="seg" title="Reset preview zoom">Fit</button></span>
       </div>
+      <!-- telas pequenas: mini timeline (uma linha com uma bolinha = cursor), sincronizada com a timeline principal -->
+      <input id="miniTl" class="minitl" type="range" min="0" max="1" step="0.01" value="0" aria-label="Posição no vídeo (mini timeline)">
     </section>
     <aside class="panel insp" id="insp" aria-label="Properties"></aside>
   </div>

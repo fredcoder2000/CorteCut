@@ -390,12 +390,25 @@ async function runPeaks(){
   peaksBusy = false;
 }
 
+/* mini timeline (telas pequenas): a bolinha é o cursor; arrastar move o cursor da timeline principal */
+const miniTl = $("miniTl"); let miniDrag = false;
+function miniSync(T){
+  const d = built ? totalDuration(P) : 0;
+  if (+miniTl.max !== d) miniTl.max = d || 1;
+  if (!miniDrag) miniTl.value = T;
+  miniTl.style.setProperty("--f", (d ? clamp(T / d, 0, 1) * 100 : 0).toFixed(2) + "%");
+  miniTl.disabled = !built;
+}
+miniTl.addEventListener("pointerdown", () => { miniDrag = true; player.pause(); });
+miniTl.addEventListener("input", () => { if (!built) return; player.pause(); player.seek(+miniTl.value); updatePlayhead(true); });
+for (const ev of ["pointerup", "pointercancel", "change", "blur"]) miniTl.addEventListener(ev, () => { miniDrag = false; });
 /* ================= preview ================= */
 const canvas = $("view");
 const player = new Player(canvas, () => P, id => media.get(id));
 setFontsCallback(() => player.invalidate());
 player.onTime((T, playing) => {
   $("tcNow").textContent = fmtTime(T, 1);
+  miniSync(T);
   $("play").textContent = playing ? "❚❚" : "▶";
   $("play").setAttribute("aria-label", playing ? "Pausar" : "Reproduzir");
   updatePlayhead(playing);
