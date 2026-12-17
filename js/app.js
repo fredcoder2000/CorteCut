@@ -64,7 +64,7 @@ function relEdit(o){
   o.custom = o.custom || {}; if (!o.custom[fmt]) o.custom[fmt] = { ...o.rel };
   return o.custom[fmt];
 }
-const IN_ARTIFACT = !!(window.claude && typeof window.claude.use === "function");
+const IN_ARTIFACT = !!(window.claude && typeof window.claude.use === "function") || /(^|\.)(claudeusercontent\.com|claude\.ai)$/.test(location.hostname);
 const PAGES_URL = "https://rafaelrriva.github.io/CorteCut/";
 let tool = "select";              // "select" | "razor" (V / C, como no Premiere)
 let snapOn = true; try { snapOn = localStorage.getItem("gerador-cortes-snap") !== "0"; } catch (e) {}
@@ -1448,7 +1448,11 @@ async function openLetteringGen(targetId = null){
 $("letBasic").addEventListener("click", () => { ensureProject(); setView(2); addLettering(player.T); });
 /* estado atual do Gerador de Lettering (ele salva no navegador a cada mudança) */
 function generatorLettering(){
-  let st = null; try { st = JSON.parse(localStorage.getItem(LET_KEY) || "null"); } catch (e) {}
+  const read = () => { try { return JSON.parse(localStorage.getItem(LET_KEY) || "null"); } catch (e) { return null; } };
+  let st = read();
+  if (!st){                                                    // gerador aberto mas ainda sem nenhuma mudança: pede para ele gravar o estado que está na tela
+    try { const d = $("letFrame").contentWindow?.document, el = d?.querySelector("textarea, input[type=text], input:not([type])"); if (el){ el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); st = read(); } } catch (e) {}
+  }
   if (!st) return null;
   const L = { ...L_DEFAULTS }; for (const k in st) if (!LET_SKIP.includes(k)) L[k] = st[k];
   L.exitOn = st.exitOn ?? true;

@@ -529,3 +529,5 @@ body>.picklist{box-shadow:0 20px 50px rgba(0,0,0,.55)}
 body.at-welcome header.top{display:none}
 body.at-welcome .welcome{top:0}
 .welcome .wlogo{display:block;height:34px;width:auto;margin-bottom:clamp(20px,5vh,44px)}
+header.top .brand{padding-right:clamp(12px,2vw,32px)}
+header.top .projname{max-width:260px}
