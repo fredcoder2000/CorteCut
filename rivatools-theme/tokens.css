@@ -1,0 +1,69 @@
+/* RivatoolsTheme v2 — tokens
+   Paleta fechada: todos os elementos apontam para uma das cores da paleta (--pal-N).
+   Para mudar uma cor em todas as ferramentas, altere só o --pal-N; para mudar QUAL cor um elemento usa,
+   altere o token do elemento (ex.: --primary-bg: var(--pal-2)). Prévia/editor: preview-v2.html */
+:root{
+  color-scheme:dark;
+
+  /* ---------- paleta ---------- */
+  --pal-1:#893EF9;  /* principal */
+  --pal-2:#2AEAC3;  /* secundária */
+  --pal-3:#F4F4FF;  /* branco */
+  --pal-4:#3A364C;  /* roxo escuro */
+  --pal-5:#080808;  /* preto */
+
+  /* ---------- elementos → paleta ---------- */
+  --bg:var(--pal-5);          --fg:var(--pal-3);
+  --s1:var(--pal-4);          --s2:var(--pal-5);          --s3:var(--pal-4);
+  --line-base:var(--pal-3);
+  --accent:var(--pal-1);      --accent-b:var(--pal-2);
+
+  --primary-bg:var(--pal-1);   --primary-fg:var(--pal-3);   --primary-hover-bg:var(--pal-3);   --primary-hover-fg:var(--pal-1);
+  --secondary-bg:var(--pal-2); --secondary-fg:var(--pal-5); --secondary-hover-bg:var(--pal-3); --secondary-hover-fg:var(--pal-5);
+  --btn-bg:var(--pal-4);       --btn-fg:var(--pal-3);       --btn-hover-bg:var(--pal-3);       --btn-hover-fg:var(--pal-5);
+
+  --tab-on-bg:var(--pal-1);   --tab-on-fg:var(--pal-3);
+  --field-bg:var(--pal-5);    --field-fg:var(--pal-3);    --focus:var(--pal-2);
+  --tag-bg:var(--pal-1);      --tag-fg:var(--pal-3);
+  --toast-bg:var(--pal-3);    --toast-fg:var(--pal-5);
+  --light-bg:var(--pal-3);    --light-fg:var(--pal-5);
+
+  /* ---------- derivados (só transparências das cores acima) ---------- */
+  --muted:color-mix(in srgb,var(--fg) 64%,transparent);
+  --dim:color-mix(in srgb,var(--fg) 42%,transparent);
+  --line:color-mix(in srgb,var(--line-base) 10%,transparent);
+  --line2:color-mix(in srgb,var(--line-base) 18%,transparent);
+  --line3:color-mix(in srgb,var(--line-base) 32%,transparent);
+  --wash:color-mix(in srgb,var(--accent) 12%,transparent);
+  /* roxo brilhante para contornos e realces (principal clareado com o branco) */
+  --accent-bright:color-mix(in srgb,var(--accent) 62%,var(--pal-3));
+  --line-accent:color-mix(in srgb,var(--accent-bright) 70%,transparent);
+  /* fundo da página: degradê de verde (secundária) */
+  --bg-glow-1:color-mix(in srgb,var(--accent-b) 16%,transparent);
+  --bg-glow-2:color-mix(in srgb,var(--accent-b) 7%,transparent);
+  --accent-2:var(--primary-hover-bg); --accent-fg:var(--pal-5); --accent-b-fg:var(--secondary-fg);
+  --grad:linear-gradient(110deg,var(--accent),var(--accent-b));
+  --grad-h:linear-gradient(90deg,var(--accent),var(--accent-b));
+  --glow:0 0 0 1px color-mix(in srgb,var(--accent) 55%,transparent),0 12px 34px color-mix(in srgb,var(--accent) 35%,transparent);
+  --glow-sm:0 8px 24px color-mix(in srgb,var(--accent) 28%,transparent);
+
+  /* status: usam a paleta também */
+  --green:var(--pal-2); --ok:var(--pal-2); --warn:var(--pal-3); --err:var(--pal-3);
+  --orange:var(--pal-3); --red:var(--pal-3); --yellow:var(--pal-2); --pink:var(--pal-1); --lilac:var(--pal-1); --blue:var(--pal-2);
+
+  /* nomes antigos (compatibilidade com o v2 inicial) */
+  --chip-lavender:var(--tag-bg); --chip-mint:var(--tab-on-bg); --chip-butter:var(--accent-b); --chip-cream:var(--toast-bg); --chip-ink:var(--tag-fg);
+  --pastel-bg:var(--tag-bg); --pastel-fg:var(--tag-fg); --pastel-hover-bg:var(--primary-hover-bg); --pastel-hover-fg:var(--primary-hover-fg);
+  --btn-hover-line:var(--btn-hover-bg);
+
+  /* compatibilidade com CSS das ferramentas escrito para o v1 (rgba(var(--accent-rgb),.3) etc.) */
+  --accent-rgb:137,62,249; --accent-b-rgb:42,234,195;
+  --violet:var(--pal-1); --violet-2:var(--pal-1); --violet-rgb:var(--accent-rgb);
+  --sky:var(--pal-2); --sky-2:var(--pal-2); --sky-rgb:var(--accent-b-rgb);
+
+  /* forma */
+  --r:14px; --r2:10px; --r3:6px; --r-btn:8px;
+  --font:"Poppins", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono:"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --ease:cubic-bezier(.22,1,.36,1);
+}

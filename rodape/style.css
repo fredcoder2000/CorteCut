@@ -25,48 +25,17 @@
    Observação: o rodapé exportado NÃO usa estas variáveis; as cores
    dele vêm dos Ajustes (script.js → state.settings).
    ===================================================================== */
-:root {
-  --bg: #f3f3f3;          /* fundo da página */
-  --surface: #ffffff;     /* painéis e cartões */
-  --surface-2: #faf9fc;   /* campos e áreas internas */
-  --ink: #2a2a2a;         /* texto principal */
-  --muted: #7f7f7f;       /* texto secundário */
-  --line: #e3e0ea;        /* bordas */
-  --brand: #563f99;       /* roxo principal: botões, seleção, ícones */
-  --brand-2: #b58fff;     /* roxo secundário: foco e hover */
-  --brand-soft: #efe9fc;  /* roxo bem claro: área de soltar ativa */
-  --on-brand: #f3f3f3;    /* texto sobre o roxo */
-  --danger: #d93636;      /* vermelho dos botões “×” */
-  --check-a: #e9e7ee;     /* xadrez da transparência (casas escuras) */
-  --check-b: #f7f6fa;     /* xadrez da transparência (casas claras) */
-  color-scheme: light;
-
-  /* Áreas seguras do celular (notch / barra inferior) */
+/* Tokens: vêm do RivatoolsTheme v2. Aliases com os nomes usados neste CSS: */
+:root, :root[data-theme], :root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --surface: var(--s1); --surface-2: var(--s2); --ink: var(--fg);
+  --brand: var(--accent); --brand-2: var(--accent-bright); --brand-soft: var(--wash); --on-brand: var(--primary-fg);
+  --danger: var(--err);
+  --check-a: color-mix(in srgb, var(--fg) 6%, var(--bg)); --check-b: color-mix(in srgb, var(--fg) 10%, var(--bg));
   box-sizing: border-box;
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
-
-/* Modo escuro automático (segue o sistema), a menos que a página
-   force o claro com data-theme="light" */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #1c1b20; --surface: #26252b; --surface-2: #2d2c33;
-    --ink: #f3f3f3; --muted: #a6a3ad; --line: #3b3942;
-    --brand: #b58fff; --brand-soft: #352c4d; --on-brand: #1c1b20; --danger: #ff8a80;
-    --check-a: #2b2a31; --check-b: #34333b;
-    color-scheme: dark;
-  }
-}
-/* Modo escuro forçado manualmente com data-theme="dark" no <html> */
-:root[data-theme="dark"] {
-  --bg: #1c1b20; --surface: #26252b; --surface-2: #2d2c33;
-  --ink: #f3f3f3; --muted: #a6a3ad; --line: #3b3942;
-  --brand: #b58fff; --brand-soft: #352c4d; --on-brand: #1c1b20; --danger: #ff8a80;
-  --check-a: #2b2a31; --check-b: #34333b;
-  color-scheme: dark;
-}
-
 
 /* =====================================================================
    2. BASE
@@ -78,7 +47,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font-family: Montserrat, "Segoe UI", Helvetica, Arial, sans-serif;
+  font-family: var(--font);
   font-size: 14px;
   line-height: 1.45;
 }

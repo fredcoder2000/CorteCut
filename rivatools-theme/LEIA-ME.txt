@@ -1,0 +1,2 @@
+Cópia local do RivatoolsTheme v2 (reserva). O site carrega esta cópia primeiro e depois a versão central
+(https://rafaelrriva.github.io/RivatoolsTheme/v2/), que sobrescreve quando estiver no ar. Para atualizar a cópia, copie os arquivos de rafaelrriva/RivatoolsTheme/v2.
