@@ -526,3 +526,6 @@ body>.picklist{box-shadow:0 20px 50px rgba(0,0,0,.55)}
 .wcard.main:hover{background:var(--accent-2,var(--accent-bright))}
 .welcome .rec{background:var(--s2)}
 @media (max-width:760px){.wacts{grid-template-columns:1fr}.wcard{min-height:0}}
+body.at-welcome header.top{display:none}
+body.at-welcome .welcome{top:0}
+.welcome .wlogo{display:block;height:34px;width:auto;margin-bottom:clamp(20px,5vh,44px)}

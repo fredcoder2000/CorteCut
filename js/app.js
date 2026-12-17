@@ -118,7 +118,8 @@ $("bigAdd").addEventListener("click", () => $("fileSource").click());
 /* tela inicial: aparece na aba Edit enquanto não há projeto aberto */
 function syncWelcome(){
   const w = $("emptyState"), show = !built && view === 2;
-  w.hidden = !show; if (show) renderRecent();
+  w.hidden = !show; document.body.classList.toggle("at-welcome", show);   // na tela inicial a barra de cima some
+  if (show) renderRecent();
 }
 { const top = document.querySelector("header.top"), put = () => document.documentElement.style.setProperty("--top-h", Math.round(top.getBoundingClientRect().height + 2) + "px"); put(); new ResizeObserver(put).observe(top); }
 function setBuilt(v){
