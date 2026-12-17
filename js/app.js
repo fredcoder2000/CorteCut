@@ -1736,7 +1736,8 @@ itemsLayer.addEventListener("pointerdown", e => {
   const type = it.dataset.type, id = it.dataset.id;
   if (tool === "razor"){
     const T = timeAtX(e.clientX);
-    if (type === "zoom") splitZoomAt(T, true); else if (type === "clip") splitClipAt(T); else if (type === "ov") splitOverlayAt(P.overlays.find(o => o.id === id), T); else splitMusicAt(musicSegs(P).find(m => m.id === id), T);
+    if (type === "zoom") return;                                 // a navalha não corta o zoom
+    if (type === "clip") splitClipAt(T); else if (type === "ov") splitOverlayAt(P.overlays.find(o => o.id === id), T); else splitMusicAt(musicSegs(P).find(m => m.id === id), T);
     return;
   }
   const sObj = { type, id };
@@ -2058,12 +2059,12 @@ function splitZoomAt(T, solo){
   if (solo){ commit(); renderTimeline(); renderInspector(); player.invalidate(); }
   return true;
 }
-function splitClipAt(T){
+function splitClipAt(T, withZoom){
   const at = clipAt(P, T); if (!at) return false;
   const c = at.clip; if (at.src - c.in < MIN_CLIP || c.out - at.src < MIN_CLIP){ toast("Too close to the clip edge to split."); return false; }
   const b = { ...JSON.parse(JSON.stringify(c)), id: uid(), in: r3(at.src) };
   c.out = r3(at.src); P.clips.splice(at.idx + 1, 0, b);
-  splitZoomAt(T);                                                // o zoom é cortado junto, no mesmo ponto
+  if (withZoom) splitZoomAt(T);                                  // só o Ctrl/Cmd+K corta o zoom junto; a navalha corta apenas o vídeo
   commit(); renderTimeline(); renderInspector(); player.seek(player.T); return true;
 }
 function splitOverlayAt(o, T){
@@ -2095,9 +2096,9 @@ function splitAtPlayhead(all){
   const T = player.T, o = selObj();
   if (sel?.type === "music" && !all){ splitMusicAt(o, T); return; }
   if (sel?.type === "zoom" && !all){ splitZoomAt(T, true); return; }
-  if (all){ for (const m of musicSegs(P).filter(m => T > m.start && T < m.start + m.dur)) splitMusicAt(m, T); for (const x of P.overlays.filter(x => isActive(x, T))) splitOverlayAt(x, T); splitClipAt(T); return; }
+  if (all){ for (const m of musicSegs(P).filter(m => T > m.start && T < m.start + m.dur)) splitMusicAt(m, T); for (const x of P.overlays.filter(x => isActive(x, T))) splitOverlayAt(x, T); splitClipAt(T, true); return; }
   if (sel?.type === "ov" && o && splitOverlayAt(o, T)) return;
-  splitClipAt(T);
+  splitClipAt(T, true);
 }
 function deleteSelected(ripple){
   if (!sel) return;
