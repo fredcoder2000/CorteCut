@@ -176,7 +176,27 @@
         </label>
         <input id="fileSource" type="file" accept="video/*,.zip" hidden>
         <div id="srcBox" class="srcbox" hidden>
-          <video id="srcVideo" controls playsinline preload="auto"></video>
+          <video id="srcVideo" playsinline preload="auto" title="Clique para tocar ou pausar"></video>
+          <!-- decupagem: marcar entrada e saída dos cortes direto no vídeo; cada marcação escreve na lista de cortes e vice-versa -->
+          <div class="logbar" id="logBar">
+            <div id="logStrip" class="logstrip" tabindex="0" role="slider" aria-label="Posição no vídeo" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><div id="logCuts"></div><i id="logInMark" class="inmark" hidden></i><i id="logHead" class="head"></i></div>
+            <div class="row between logrow">
+              <div class="row logtrans">
+                <button type="button" class="seg ico" id="logBack" title="Voltar 1 s (Shift+←)" aria-label="Voltar 1 segundo">«</button>
+                <button type="button" class="seg ico" id="logPrevF" title="Quadro anterior (←)" aria-label="Quadro anterior">‹</button>
+                <button type="button" class="seg ico" id="logPlay" title="Tocar / pausar (Espaço)" aria-label="Tocar ou pausar">▶</button>
+                <button type="button" class="seg ico" id="logNextF" title="Próximo quadro (→)" aria-label="Próximo quadro">›</button>
+                <button type="button" class="seg ico" id="logFwd" title="Avançar 1 s (Shift+→)" aria-label="Avançar 1 segundo">»</button>
+                <select id="logRate" aria-label="Velocidade" style="width:auto"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="3">3×</option></select>
+                <span id="logTc" class="logtc">00:00.0</span>
+              </div>
+              <div class="row">
+                <button type="button" class="seg" id="logIn" title="Marcar a entrada do corte no ponto atual">Entrada <span class="kbd">I</span></button>
+                <button type="button" class="seg" id="logOut" title="Marcar a saída do corte no ponto atual">Saída <span class="kbd">O</span></button>
+              </div>
+            </div>
+            <div class="row between"><span id="logMsg" class="hint" style="margin:0" role="status" aria-live="polite"></span><button type="button" class="seg" id="logNew" hidden>Novo corte</button></div>
+          </div>
           <div class="row between"><span id="srcInfo" class="muted small"></span><span class="row"><button id="convDl" type="button" class="seg" hidden>Baixar o otimizado</button><label class="btn seg" for="fileSource">Trocar vídeo</label></span></div>
         </div>
       </section>

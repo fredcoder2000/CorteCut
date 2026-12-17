@@ -259,15 +259,18 @@ function refreshCuts(){
     box.innerHTML = text.trim() ? `<div class="empty">Não encontrei tempos no texto. Use algo como 00:12–00:32.</div>` : "";
   } else {
     box.innerHTML = parsed.cuts.map((c, i) => `
-      <div class="cut ${c.ok ? "" : "bad"}">
+      <div class="cut ${c.ok ? "" : "bad"} ${i === logSel ? "on" : ""}" data-cut="${i}">
         <span class="n">${i + 1}</span>
         <span class="t">${fmtTime(c.start, 1)} → ${fmtTime(c.end, 1)}</span>
         <span class="d">${c.end > c.start ? (c.end - c.start).toFixed(1) + "s" : "—"}</span>
         <span class="l pick" title="${esc(c.label)}"><input type="text" data-cl="${i}" value="${esc(cutLet[i] ? entryName(cutLet[i]) : "")}" placeholder="Lettering do speaker (buscar no banco)" autocomplete="off" spellcheck="false" aria-label="Lettering do speaker no corte ${i + 1}" ${c.ok ? "" : "disabled"}></span>
         <button class="seg" data-prev="${i}" ${c.ok && P.source ? "" : "disabled"} aria-label="Assistir corte ${i + 1}">▶</button>
+        <button class="seg" data-delcut="${i}" aria-label="Apagar corte ${i + 1}" title="Apagar este corte">×</button>
         ${c.issues.length ? `<span class="iss">Linha ${c.line}: ${esc(c.issues.join(", "))}</span>` : ""}
       </div>`).join("") + parsed.problems.map(p => `<div class="empty">Linha ${p.line}: ${esc(p.msg)}</div>`).join("");
   }
+  if (logSel != null && !parsed.cuts[logSel]) logSel = null;
+  logRender();
   const okCount = parsed.cuts.filter(c => c.ok).length;
   $("build").disabled = !P.source;                           // sempre ligado com um vídeo: sem cortes válidos, usa o vídeo todo
   const nTxt = okCount ? `${okCount} corte${okCount === 1 ? "" : "s"}` : "vídeo todo";
@@ -311,6 +314,131 @@ function placeSpeakers(cuts){
   });
   return n;
 }
+/* ================= decupagem: marcar entrada e saída dos cortes no vídeo =================
+   A lista de cortes (texto) é a fonte: cada marcação reescreve a linha do corte no texto, e editar o texto muda as marcas.
+   Sem corte selecionado: I guarda a entrada e O fecha o corte (entra uma linha nova na lista).
+   Com um corte selecionado (clique na linha ou no bloco): I e O ajustam a entrada e a saída dele. */
+let logSel = null, logIn = null, logDrag = null;
+const logTC = t => { t = Math.max(0, Math.round(t * 10) / 10); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = (t % 60).toFixed(1).padStart(4, "0"), p2 = n => String(n).padStart(2, "0"); return (h ? h + ":" + p2(m) : p2(m)) + ":" + sec; };
+const logDur = () => P.source?.duration || srcVideo.duration || 0;
+function logWrite(lines){ $("cutText").value = lines.join("\n"); refreshCuts(); }
+function logLine(n, start, end, label){ return `${n}. ${logTC(start)}–${logTC(end)}${label ? " — " + label : ""}`; }
+function logSetCut(i, start, end){
+  const c = parsed.cuts[i]; if (!c) return;
+  const lines = $("cutText").value.split("\n"); lines[c.line - 1] = logLine(i + 1, start, end, c.label); logWrite(lines);
+}
+function logAddCut(start, end){
+  const lines = $("cutText").value.replace(/\s+$/, "").split("\n").filter((l, i, a) => l.trim() || a.length > 1);
+  if (lines.length === 1 && !lines[0].trim()) lines.length = 0;
+  lines.push(logLine(parsed.cuts.length + 1, start, end, "")); logWrite(lines);
+}
+function logDelCut(i){
+  const c = parsed.cuts[i]; if (!c) return;
+  const lines = $("cutText").value.split("\n"); lines.splice(c.line - 1, 1);
+  for (let k = i; k < parsed.cuts.length; k++) cutLet[k] = cutLet[k + 1];        // os letterings escolhidos acompanham os cortes seguintes
+  if (logSel === i) logSel = null; else if (logSel > i) logSel--;
+  let n = 0; for (let k = 0; k < lines.length; k++) if (/^\s*\d+[.)]\s/.test(lines[k])) lines[k] = lines[k].replace(/^(\s*)\d+([.)])/, (m, sp, pt) => sp + (++n) + pt);   // renumera as linhas "N."
+  logWrite(lines);
+}
+function logMark(which){
+  if (!P.source) return;
+  const t = Math.min(logDur(), Math.max(0, srcVideo.currentTime)), c = logSel != null ? parsed.cuts[logSel] : null;
+  if (c){                                                       // ajusta o corte selecionado
+    if (which === "in"){ if (t >= c.end - MIN_CLIP){ logSay("A entrada precisa ficar antes da saída deste corte.", true); return; } logSetCut(logSel, t, c.end); }
+    else { if (t <= c.start + MIN_CLIP){ logSay("A saída precisa ficar depois da entrada deste corte.", true); return; } logSetCut(logSel, c.start, t); }
+    return;
+  }
+  if (which === "in"){ logIn = t; logRender(); return; }
+  if (logIn == null){ logSay("Marque primeiro a entrada (I) e depois a saída (O).", true); return; }
+  if (t <= logIn + MIN_CLIP){ logSay("A saída precisa ficar depois da entrada.", true); return; }
+  const a = logIn; logIn = null; logAddCut(a, t);
+  $("cutTable").lastElementChild?.scrollIntoView({ block: "nearest" });
+}
+let logWarnT = 0;
+function logSay(msg, warn){ const el = $("logMsg"); el.textContent = msg; el.classList.toggle("warn", !!warn); clearTimeout(logWarnT); if (warn) logWarnT = setTimeout(logRender, 2600); }
+function logSelect(i, seek = true){
+  logSel = i; logIn = null;
+  const c = i != null ? parsed.cuts[i] : null; if (c && seek && P.source){ stopAt = null; srcVideo.currentTime = c.start; }
+  document.querySelectorAll("#cutTable .cut").forEach(el => el.classList.toggle("on", +el.dataset.cut === logSel));
+  logRender();
+}
+/* blocos dos cortes na faixa do vídeo, marca de entrada e mensagem de estado */
+function logRender(){
+  const d = logDur(), box = $("logCuts"); if (!box) return;
+  $("logBar").hidden = !P.source;
+  box.innerHTML = d ? parsed.cuts.map((c, i) => c.ok ? `<div class="blk ${i === logSel ? "on" : ""}" data-blk="${i}" style="left:${(c.start / d * 100).toFixed(3)}%;width:${(Math.max(0, Math.min(c.end, d) - c.start) / d * 100).toFixed(3)}%" title="Corte ${i + 1}: ${logTC(c.start)} – ${logTC(c.end)}"><i class="e l"></i><b>${i + 1}</b><i class="e r"></i></div>` : "").join("") : "";
+  const im = $("logInMark"); im.hidden = logIn == null || !d; if (!im.hidden) im.style.left = (logIn / d * 100) + "%";
+  const c = logSel != null ? parsed.cuts[logSel] : null;
+  $("logNew").hidden = !c;
+  $("logIn").setAttribute("aria-pressed", String(!c && logIn != null));
+  const el = $("logMsg"); el.classList.remove("warn");
+  el.textContent = c ? `Corte ${logSel + 1} selecionado: I e O ajustam a entrada e a saída dele.`
+    : logIn != null ? `Entrada em ${logTC(logIn)}. Vá até o fim do trecho e marque a saída (O).`
+    : "Toque o vídeo e marque a entrada (I) e a saída (O) de cada corte.";
+}
+function logTick(){
+  if (!$("importDlg").hidden && P.source){
+    const d = logDur(), t = srcVideo.currentTime || 0;
+    $("logHead").style.left = (d ? t / d * 100 : 0) + "%"; $("logTc").textContent = logTC(t) + " / " + logTC(d);
+    $("logPlay").textContent = srcVideo.paused ? "▶" : "❚❚";
+    $("logStrip").setAttribute("aria-valuemax", d.toFixed(1)); $("logStrip").setAttribute("aria-valuenow", t.toFixed(1));
+  }
+  requestAnimationFrame(logTick);
+}
+requestAnimationFrame(logTick);
+const logSeek = t => { stopAt = null; srcVideo.currentTime = Math.min(logDur(), Math.max(0, t)); };
+const logToggle = () => { if (!P.source) return; stopAt = null; srcVideo.paused ? srcVideo.play().catch(() => {}) : srcVideo.pause(); };
+const logStep = dt => { srcVideo.pause(); logSeek(srcVideo.currentTime + dt); };
+srcVideo.addEventListener("click", logToggle);
+$("logPlay").addEventListener("click", logToggle);
+$("logBack").addEventListener("click", () => logStep(-1)); $("logFwd").addEventListener("click", () => logStep(1));
+$("logPrevF").addEventListener("click", () => logStep(-1 / 30)); $("logNextF").addEventListener("click", () => logStep(1 / 30));
+$("logRate").addEventListener("change", e => { srcVideo.playbackRate = +e.target.value; });
+$("logIn").addEventListener("click", () => logMark("in")); $("logOut").addEventListener("click", () => logMark("out"));
+$("logNew").addEventListener("click", () => logSelect(null));
+/* faixa: clicar ou arrastar percorre o vídeo; arrastar a borda de um bloco ajusta a entrada ou a saída do corte */
+const logStrip = $("logStrip");
+const logAt = e => { const r = logStrip.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1) * logDur(); };
+logStrip.addEventListener("pointerdown", e => {
+  if (!P.source) return;
+  const blk = e.target.closest("[data-blk]"), edge = e.target.closest(".e");
+  if (blk && edge){ const i = +blk.dataset.blk; logSelect(i, false); logDrag = { i, side: edge.classList.contains("l") ? "l" : "r" }; }
+  else { if (blk) logSelect(+blk.dataset.blk, false); logDrag = { scrub: true }; srcVideo.pause(); logSeek(logAt(e)); }
+  logStrip.setPointerCapture(e.pointerId); e.preventDefault();
+});
+logStrip.addEventListener("pointermove", e => {
+  if (!logDrag) return;
+  const t = logAt(e);
+  if (logDrag.scrub){ logSeek(t); return; }
+  const c = parsed.cuts[logDrag.i]; if (!c) return;
+  if (logDrag.side === "l"){ const s0 = Math.min(t, c.end - MIN_CLIP); logSetCut(logDrag.i, s0, c.end); srcVideo.currentTime = s0; }
+  else { const e1 = Math.max(t, c.start + MIN_CLIP); logSetCut(logDrag.i, c.start, e1); srcVideo.currentTime = e1; }
+});
+for (const ev of ["pointerup", "pointercancel"]) logStrip.addEventListener(ev, () => { logDrag = null; });
+/* lista: clicar na linha seleciona o corte (e leva o vídeo ao começo dele); × apaga */
+$("cutTable").addEventListener("click", e => {
+  const del = e.target.closest("[data-delcut]"); if (del){ logDelCut(+del.dataset.delcut); return; }
+  if (e.target.closest("input, button, .picklist")) return;
+  const row = e.target.closest("[data-cut]"); if (!row) return;
+  const i = +row.dataset.cut; logSelect(logSel === i ? null : i);
+});
+/* atalhos da janela de importar (fora dos campos de texto) */
+document.addEventListener("keydown", e => {
+  if ($("importDlg").hidden || !P.source || importBusy || !$("convDlg").hidden) return;
+  if (e.target.closest("input, textarea, select, [contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "i") logMark("in");
+  else if (k === "o") logMark("out");
+  else if (k === " " || k === "k"){ if (e.target.closest("button") && k === " ") return; logToggle(); }
+  else if (k === "arrowleft") logStep(e.shiftKey ? -1 : -1 / 30);
+  else if (k === "arrowright") logStep(e.shiftKey ? 1 : 1 / 30);
+  else if (k === "j") logStep(-5);
+  else if (k === "l") logStep(5);
+  else if ((k === "delete" || k === "backspace") && logSel != null) logDelCut(logSel);
+  else if (k === "escape" && (logSel != null || logIn != null)){ logSel = null; logIn = null; refreshCuts(); e.stopImmediatePropagation(); }
+  else return;
+  e.preventDefault();
+}, true);
 let stopAt = null;
 $("cutTable").addEventListener("click", e => {
   const b = e.target.closest("[data-prev]"); if (!b) return;

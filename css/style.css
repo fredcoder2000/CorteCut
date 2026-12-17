@@ -65,7 +65,7 @@ body{padding-left:calc(clamp(12px,2.2vw,28px) + 64px)}
 .srcbox{display:flex;flex-direction:column;gap:10px}
 #srcVideo{width:100%;max-height:52vh;background:#000;border-radius:var(--r2)}
 .cuttable{display:flex;flex-direction:column;gap:6px}
-.cut{display:grid;grid-template-columns:28px 128px 56px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 12px;border:1px solid var(--line);border-radius:var(--r2);background:var(--bg);font-size:13px}
+.cut{display:grid;grid-template-columns:28px 128px 56px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:9px 12px;border:1px solid var(--line);border-radius:var(--r2);background:var(--bg);font-size:13px}
 @media (max-width:560px){.cut{grid-template-columns:24px minmax(0,1fr) auto}.cut .d,.cut .l{display:none}}
 .cut .n{font-weight:800;color:var(--accent)}
 .cut .t{font-family:var(--mono);font-size:12px}
@@ -438,3 +438,24 @@ details.capsec>*+*{margin-top:9px}
 .capguide.h{width:auto;height:1px}
 .capguide.flash{animation:capflash .45s ease-out}
 @keyframes capflash{0%{background:#fff;box-shadow:0 0 14px 3px rgba(var(--accent-rgb),.95),0 0 3px 1px #fff}100%{background:rgba(255,255,255,.55);box-shadow:0 0 0 .5px rgba(0,0,0,.25)}}
+
+/* decupagem na janela de importar: faixa do vídeo com os cortes, transporte e marcação de entrada/saída */
+#srcVideo{cursor:pointer}
+.logbar{display:flex;flex-direction:column;gap:9px}
+.logstrip{position:relative;height:34px;border-radius:8px;background:var(--s3);border:1px solid var(--line2);cursor:pointer;touch-action:none;overflow:hidden}
+.logstrip:focus-visible{outline:2px solid var(--accent-bright);outline-offset:2px}
+.logstrip .blk{position:absolute;top:3px;bottom:3px;min-width:3px;border-radius:5px;background:rgba(var(--accent-rgb),.38);border:1px solid var(--accent);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.logstrip .blk b{font-size:10.5px;font-weight:800;pointer-events:none}
+.logstrip .blk.on{background:var(--accent);color:var(--accent-fg,#0e100f);box-shadow:0 0 0 2px var(--fg)}
+.logstrip .blk .e{position:absolute;top:0;bottom:0;width:7px;cursor:ew-resize}
+.logstrip .blk .e.l{left:0}.logstrip .blk .e.r{right:0}
+.logstrip .blk.on .e{background:rgba(0,0,0,.28)}
+.logstrip .head{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#ff8a00;pointer-events:none;z-index:3}
+.logstrip .inmark{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--fg);pointer-events:none;z-index:2}
+.logstrip .inmark::after{content:"I";position:absolute;left:3px;top:1px;font:800 10px var(--font);color:var(--fg)}
+.logrow{gap:8px}.logtrans{gap:4px;align-items:center}
+.logtc{font-family:var(--mono);font-size:12px;color:var(--muted);margin-left:6px;white-space:nowrap}
+#logMsg.warn{color:var(--warn)}
+#logIn[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
+.cut[data-cut]{cursor:pointer}
+.cut.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
