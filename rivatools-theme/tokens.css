@@ -1,69 +1,45 @@
 /* RivatoolsTheme v2 — tokens
-   Paleta fechada: todos os elementos apontam para uma das cores da paleta (--pal-N).
-   Para mudar uma cor em todas as ferramentas, altere só o --pal-N; para mudar QUAL cor um elemento usa,
-   altere o token do elemento (ex.: --primary-bg: var(--pal-2)). Prévia/editor: preview-v2.html */
+   Visual original do CorteCut (inspirado no GSAP): fundo quase preto, texto creme, verde elétrico,
+   botões em pílula, cartões bem arredondados com borda fina e uma cor viva para cada tipo de item.
+   A versão roxo/verde-água anterior está no histórico do git (commit 422b331). */
 :root{
   color-scheme:dark;
 
-  /* ---------- paleta ---------- */
-  --pal-1:#893EF9;  /* principal */
-  --pal-2:#2AEAC3;  /* secundária */
-  --pal-3:#F4F4FF;  /* branco */
-  --pal-4:#3A364C;  /* roxo escuro */
-  --pal-5:#080808;  /* preto */
+  /* superfícies e linhas */
+  --bg:#0e100f; --s1:#151716; --s2:#1c1e1d; --s3:#252826;
+  --line:rgba(255,252,225,.09); --line2:rgba(255,252,225,.16); --line3:rgba(255,252,225,.3);
 
-  /* ---------- elementos → paleta ---------- */
-  --bg:var(--pal-5);          --fg:var(--pal-3);
-  --s1:var(--pal-4);          --s2:var(--pal-5);          --s3:var(--pal-4);
-  --line-base:var(--pal-3);
-  --accent:var(--pal-1);      --accent-b:var(--pal-2);
+  /* texto creme */
+  --fg:#fffce1; --muted:#a8a593; --dim:#6f6d62;
 
-  --primary-bg:var(--pal-1);   --primary-fg:var(--pal-3);   --primary-hover-bg:var(--pal-3);   --primary-hover-fg:var(--pal-1);
-  --secondary-bg:var(--pal-2); --secondary-fg:var(--pal-5); --secondary-hover-bg:var(--pal-3); --secondary-hover-fg:var(--pal-5);
-  --btn-bg:var(--pal-4);       --btn-fg:var(--pal-3);       --btn-hover-bg:var(--pal-3);       --btn-hover-fg:var(--pal-5);
+  /* cores vivas */
+  --green:#0ae448; --lilac:#9d95ff; --pink:#f7bdf8; --orange:#ff8709; --blue:#00bae2; --yellow:#ffe066; --red:#ff6b6b;
+  --green-rgb:10,228,72;
+  --ok:var(--green); --warn:var(--orange); --err:var(--red);
 
-  --tab-on-bg:var(--pal-1);   --tab-on-fg:var(--pal-3);
-  --field-bg:var(--pal-5);    --field-fg:var(--pal-3);    --focus:var(--pal-2);
-  --tag-bg:var(--pal-1);      --tag-fg:var(--pal-3);
-  --toast-bg:var(--pal-3);    --toast-fg:var(--pal-5);
-  --light-bg:var(--pal-3);    --light-fg:var(--pal-5);
+  /* principal: verde; secundária: azul */
+  --accent:var(--green); --accent-2:#3bff70; --accent-rgb:10,228,72; --accent-fg:#0e100f;
+  --accent-b:var(--blue); --accent-b-rgb:0,186,226;
+  --accent-bright:#3bff70; --line-accent:rgba(10,228,72,.6);
+  --grad:linear-gradient(110deg,var(--green),#7dffa3 45%,var(--blue));
+  --grad-h:linear-gradient(90deg,var(--green),var(--blue));
+  --glow:0 0 0 1px rgba(10,228,72,.5),0 10px 34px rgba(10,228,72,.35),0 0 60px rgba(0,186,226,.18);
+  --glow-sm:0 8px 28px rgba(10,228,72,.28);
+  --wash:rgba(10,228,72,.07);
+  --bg-glow-1:rgba(10,228,72,.09); --bg-glow-2:rgba(157,149,255,.08);
 
-  /* ---------- derivados (só transparências das cores acima) ---------- */
-  --muted:color-mix(in srgb,var(--fg) 64%,transparent);
-  --dim:color-mix(in srgb,var(--fg) 42%,transparent);
-  --line:color-mix(in srgb,var(--line-base) 10%,transparent);
-  --line2:color-mix(in srgb,var(--line-base) 18%,transparent);
-  --line3:color-mix(in srgb,var(--line-base) 32%,transparent);
-  --wash:color-mix(in srgb,var(--accent) 12%,transparent);
-  /* roxo brilhante para contornos e realces (principal clareado com o branco) */
-  --accent-bright:color-mix(in srgb,var(--accent) 62%,var(--pal-3));
-  --line-accent:color-mix(in srgb,var(--accent-bright) 70%,transparent);
-  /* fundo da página: degradê de verde (secundária) */
-  --bg-glow-1:color-mix(in srgb,var(--accent-b) 16%,transparent);
-  --bg-glow-2:color-mix(in srgb,var(--accent-b) 7%,transparent);
-  --accent-2:var(--primary-hover-bg); --accent-fg:var(--pal-5); --accent-b-fg:var(--secondary-fg);
-  --grad:linear-gradient(110deg,var(--accent),var(--accent-b));
-  --grad-h:linear-gradient(90deg,var(--accent),var(--accent-b));
-  --glow:0 0 0 1px color-mix(in srgb,var(--accent) 55%,transparent),0 12px 34px color-mix(in srgb,var(--accent) 35%,transparent);
-  --glow-sm:0 8px 24px color-mix(in srgb,var(--accent) 28%,transparent);
-
-  /* status: usam a paleta também */
-  --green:var(--pal-2); --ok:var(--pal-2); --warn:var(--pal-3); --err:var(--pal-3);
-  --orange:var(--pal-3); --red:var(--pal-3); --yellow:var(--pal-2); --pink:var(--pal-1); --lilac:var(--pal-1); --blue:var(--pal-2);
-
-  /* nomes antigos (compatibilidade com o v2 inicial) */
-  --chip-lavender:var(--tag-bg); --chip-mint:var(--tab-on-bg); --chip-butter:var(--accent-b); --chip-cream:var(--toast-bg); --chip-ink:var(--tag-fg);
-  --pastel-bg:var(--tag-bg); --pastel-fg:var(--tag-fg); --pastel-hover-bg:var(--primary-hover-bg); --pastel-hover-fg:var(--primary-hover-fg);
-  --btn-hover-line:var(--btn-hover-bg);
-
-  /* compatibilidade com CSS das ferramentas escrito para o v1 (rgba(var(--accent-rgb),.3) etc.) */
-  --accent-rgb:137,62,249; --accent-b-rgb:42,234,195;
-  --violet:var(--pal-1); --violet-2:var(--pal-1); --violet-rgb:var(--accent-rgb);
-  --sky:var(--pal-2); --sky-2:var(--pal-2); --sky-rgb:var(--accent-b-rgb);
+  /* nomes usados pelo CSS das ferramentas (compatibilidade) */
+  --violet:var(--green); --violet-2:#3bff70; --violet-rgb:var(--accent-rgb);
+  --sky:var(--blue); --sky-2:#7dffa3; --sky-rgb:var(--accent-b-rgb);
+  --primary-bg:var(--green); --primary-fg:#0e100f; --primary-hover-bg:#3bff70; --primary-hover-fg:#0e100f;
+  --secondary-bg:var(--blue); --secondary-fg:#0e100f; --secondary-hover-bg:#7dffa3; --secondary-hover-fg:#0e100f;
+  --btn-bg:var(--s2); --btn-fg:var(--fg); --btn-hover-bg:var(--s2); --btn-hover-fg:var(--fg);
+  --tab-on-bg:var(--fg); --tab-on-fg:#0e100f; --field-bg:var(--s1); --field-fg:var(--fg); --focus:var(--green);
+  --tag-bg:var(--s3); --tag-fg:var(--muted); --toast-bg:var(--fg); --toast-fg:#0e100f;
 
   /* forma */
-  --r:14px; --r2:10px; --r3:6px; --r-btn:8px;
-  --font:"Poppins", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --r:22px; --r2:14px; --r3:10px;
+  --font:"Inter Tight", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono:"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
   --ease:cubic-bezier(.22,1,.36,1);
 }

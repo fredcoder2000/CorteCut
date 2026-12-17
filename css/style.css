@@ -1,6 +1,6 @@
 /* CorteCut — app.css: só o que é específico do editor. Tokens e componentes genéricos vêm do RivatoolsTheme. */
 :root{
-  --clip:#1fa7d6; --clip-2:#49c6ec; --let:var(--pink); --med:var(--blue); --mus:var(--green); --cap:var(--yellow); --play:var(--orange);
+  --clip:#7a6bff; --clip-2:#8f82ff; --let:var(--pink); --med:var(--blue); --mus:var(--green); --cap:var(--yellow); --play:var(--orange);
 }
 /* Gerador de Cortes — visual inspirado no site do GSAP: fundo quase preto, texto creme, verde elétrico,
    botões em pílula, cartões bem arredondados com borda fina e uma cor viva para cada tipo de item. */
