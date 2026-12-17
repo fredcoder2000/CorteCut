@@ -207,6 +207,25 @@
           <textarea id="cutText" rows="7" spellcheck="false" placeholder="1. 00:12–00:32 — Remo apresenta…&#10;2. 01:14–01:42 — &quot;Fui aluno da primeira turma…&quot;&#10;3. 03:48–04:06 — &quot;Nas aulas a gente tinha aula com quem faz os trials…&quot;"></textarea>
           <div id="cutTable" class="cuttable" aria-live="polite"></div>
         </div>
+        <!-- corte automático de respiros: o volume vira um gráfico; o que fica acima da linha é mantido, o silêncio abaixo dela é cortado -->
+        <div class="impsec" id="gapSec">
+          <div class="row between"><label class="check"><input id="gapOn" type="checkbox"> Cortar os respiros automaticamente</label><span id="gapSum" class="hint" style="margin:0" role="status" aria-live="polite"></span></div>
+          <div id="gapBox" hidden>
+            <div class="gapgraph" id="gapGraph">
+              <canvas id="gapCv" aria-label="Gráfico do volume do vídeo: em verde o que fica, apagado o que é cortado"></canvas>
+              <i id="gapHead" class="ghead" hidden></i>
+              <div id="gapLine" class="gthr" tabindex="0" role="slider" aria-label="Threshold de volume em dB" aria-valuemin="-70" aria-valuemax="0" aria-valuenow="-35" title="Arraste a linha: o som acima dela fica, o silêncio abaixo é cortado"><b id="gapThrLbl">−35 dB</b></div>
+            </div>
+            <div class="row gapctl">
+              <label>Threshold <input id="gapThr" type="number" step="1" min="-70" max="0" value="-35"> dB</label>
+              <button id="gapAuto" type="button" class="seg" title="Calcula o threshold pelo ruído de fundo e pelo volume da fala">Sugerir</button>
+              <label title="Só corta silêncios mais longos que isto">Pausa mínima <input id="gapMin" type="number" step="0.05" min="0.1" max="5" value="0.4"> s</label>
+              <label title="Sobra de som antes e depois de cada fala, para não comer sílabas">Margem <input id="gapPad" type="number" step="0.01" min="0" max="1" value="0.1"> s</label>
+              <button id="gapPlay" type="button" class="seg" title="Toca o vídeo pulando os trechos que serão cortados">▶ Ouvir sem os respiros</button>
+            </div>
+            <p id="gapMsg" class="hint" style="margin:0" role="status" aria-live="polite"></p>
+          </div>
+        </div>
         <div class="impsec">
           <label class="check"><input id="autoFace" type="checkbox" checked> Enquadrar no rosto</label>
           <div class="row">

@@ -270,7 +270,7 @@ function refreshCuts(){
       </div>`).join("") + parsed.problems.map(p => `<div class="empty">Linha ${p.line}: ${esc(p.msg)}</div>`).join("");
   }
   if (logSel != null && !parsed.cuts[logSel]) logSel = null;
-  logRender();
+  logRender(); gapCutsChanged();
   const okCount = parsed.cuts.filter(c => c.ok).length;
   $("build").disabled = !P.source;                           // sempre ligado com um vídeo: sem cortes válidos, usa o vídeo todo
   const nTxt = okCount ? `${okCount} corte${okCount === 1 ? "" : "s"}` : "vídeo todo";
@@ -404,6 +404,7 @@ function logTick(){
     const d = logDur(), t = srcVideo.currentTime || 0;
     $("logHead").style.left = (d ? t / d * 100 : 0) + "%"; $("logTc").textContent = logTC(t) + " / " + logTC(d);
     $("logPlay").textContent = srcVideo.paused ? "▶" : "❚❚";
+    gapTick(t);
     $("logStrip").setAttribute("aria-valuemax", d.toFixed(1)); $("logStrip").setAttribute("aria-valuenow", t.toFixed(1));
   }
   requestAnimationFrame(logTick);
@@ -495,9 +496,27 @@ async function build(){
   let cuts = parsed.cuts.map((c, i) => ({ c, i })).filter(x => x.c.ok && Math.min(x.c.end, S.duration) - x.c.start >= MIN_CLIP);
   if (!cuts.length) cuts = [{ c: { start: 0, end: S.duration, label: "Vídeo inteiro", ok: true }, i: -1 }];   // lista vazia: o vídeo todo
   P.blank = false;                                            // o projeto passa a ter vídeo principal
-  P.clips = cuts.map(({ c }) => ({ id: uid(), in: r3(c.start), out: r3(Math.min(c.end, S.duration)), label: c.label || "", frames: { reels: defaultFrame("reels"), square: defaultFrame("square"), wide: defaultFrame("wide") } }));
-  const clipSpk = cuts.map(({ i }) => cutLet[i] || null);
-  if ($("autoZoom").checked){ P.zooms = []; for (const c of P.clips) c.zoom = newZoom(c); }   // um zoom por corte; normalize() transforma em itens da camada Zoom
+  // corte de respiros: cada corte da lista vira os trechos com som (grp = de qual corte da lista cada trecho veio)
+  const gapOn = $("gapOn").checked; let gapCut = 0;
+  if (gapOn){
+    $("build").disabled = true; setStatus($("s1Status"), "Analisando o som para cortar os respiros…");
+    const ok = await gapAnalyze(true); $("build").disabled = false;
+    if (!ok){ setStatus($("s1Status"), "Não consegui ler o som deste vídeo: os respiros não foram cortados.", "warn"); }
+  }
+  const parts = [];
+  cuts.forEach(({ c }, g) => {
+    const a = r3(c.start), b = r3(Math.min(c.end, S.duration));
+    const segs = gapOn && gap.env ? gapSegs(a, b) : [[a, b]];
+    for (const [s, e] of segs) parts.push({ g, s, e, label: c.label || "" });
+    gapCut += (b - a) - segs.reduce((x, r) => x + r[1] - r[0], 0);
+  });
+  const grp = parts.map(p => p.g);
+  P.clips = parts.map(p => ({ id: uid(), in: p.s, out: p.e, label: p.label, frames: { reels: defaultFrame("reels"), square: defaultFrame("square"), wide: defaultFrame("wide") } }));
+  const clipSpk = parts.map((p, k) => k && grp[k - 1] === p.g ? null : cutLet[cuts[p.g].i] || null);   // o lettering do speaker entra no 1º trecho do corte
+  if ($("autoZoom").checked){                                  // um zoom por corte da lista, contínuo por cima dos trechos sem respiro
+    P.zooms = []; let T = 0;
+    cuts.forEach((_, g) => { const d = parts.filter(p => p.g === g).reduce((x, p) => x + p.e - p.s, 0); if (d >= MIN_CLIP) P.zooms.push({ ...newZoom(), id: uid(), start: r3(T), dur: r3(d) }); T += d; });
+  }
   importBusy = true;
   log("info", `montando timeline com ${P.clips.length} corte(s)`);
   srcVideo.pause();
@@ -505,8 +524,9 @@ async function build(){
     $("build").disabled = true;
     setStatus($("s1Status"), "Procurando o rosto em cada corte… (na primeira vez baixa o detector, ~15 MB)");
     try {
-      const xs = await findFaces(S.url, P.clips, (d, t) => setStatus($("s1Status"), `Procurando o rosto em cada corte… ${Math.round(d / t * 100)}%`));
-      log("info", "rostos (centro x por corte):", xs);
+      const xg = await findFaces(S.url, cuts.map(({ c }) => ({ in: r3(c.start), out: r3(Math.min(c.end, S.duration)) })), (d, t) => setStatus($("s1Status"), `Procurando o rosto em cada corte… ${Math.round(d / t * 100)}%`));
+      const xs = grp.map(g => xg[g]);                           // um rosto por corte da lista, repetido nos seus trechos
+      log("info", "rostos (centro x por corte):", xg);
       let found = 0;
       xs.forEach((fc, i) => { if (fc){ setFace(P.clips[i], fc); applyFace(P.clips[i]); found++; } });
       setStatus($("s1Status"), `Rosto encontrado em ${found} de ${P.clips.length} cortes. Os outros ficaram centralizados.`, "ok");
@@ -529,9 +549,157 @@ async function build(){
   closeModal("importDlg"); setView(2);
   requestAnimationFrame(() => { fitZoom(); player.seek(0); renderInspector(); });
   if (nSpk) toast(`${nSpk} lettering${nSpk > 1 ? "s" : ""} de speaker na timeline.`, "ok");
+  if (gapOn && gapCut > 0.05){ toast(`Respiros cortados: ${gapCut.toFixed(1)} s a menos, em ${P.clips.length} trechos.`, "ok"); log("ok", `respiros: ${gapCut.toFixed(2)}s removidos, ${P.clips.length} trechos (threshold ${gap.thr} dB, pausa ${gap.minPause}s, margem ${gap.pad}s)`); }
   if ($("autoCap").checked) runAutoCaptions();
 }
 $("build").addEventListener("click", () => build());
+
+/* ---------- corte automático de respiros ----------
+   O som dos trechos a importar vira um envelope (volume médio, 100 valores por segundo). Tudo que fica acima do
+   threshold é fala e é mantido; silêncio mais longo que a "pausa mínima" é cortado, deixando a "margem" de cada lado. */
+const gap = { thr: -35, minPause: 0.4, pad: 0.1, raw: null, env: null, done: [], file: null, job: 0, busy: false, touched: false, keeps: [], prev: false, pi: 0 };
+const GAP_DB = 70;                                            // o gráfico vai de 0 dB (topo) a −70 dB (base)
+function gapRanges(){
+  const d = P.source?.duration || 0; if (!d) return [];
+  const cs = parsed.cuts.filter(c => c.ok && Math.min(c.end, d) - c.start >= MIN_CLIP).map(c => ({ a: r3(c.start), b: r3(Math.min(c.end, d)) }));
+  return cs.length ? cs : [{ a: 0, b: d }];
+}
+/* trechos mantidos de [a, b] (tempo do vídeo original) */
+function gapSegs(a, b){
+  const env = gap.env; if (!env) return [[a, b]];
+  const thr = 10 ** (gap.thr / 20), i0 = Math.round(a * 100), i1 = Math.min(env.length, Math.round(b * 100));
+  const runs = []; let s = -1;
+  for (let i = i0; i <= i1; i++){ const loud = i < i1 && env[i] >= thr; if (loud && s < 0) s = i; else if (!loud && s >= 0){ if (i - s >= 6) runs.push([s / 100, i / 100]); s = -1; } }   // estalos de menos de 60 ms não contam como fala
+  const M = []; for (const r of runs){ const l = M.at(-1); if (l && r[0] - l[1] < gap.minPause) l[1] = r[1]; else M.push([...r]); }
+  const out = []; for (const r of M){ const x = Math.max(a, r[0] - gap.pad), y = Math.min(b, r[1] + gap.pad), l = out.at(-1); if (l && x <= l[1] + 0.02) l[1] = Math.max(l[1], y); else out.push([x, y]); }
+  if (!out.length) return [[a, b]];                           // nada acima da linha: mantém o corte inteiro em vez de sumir com ele
+  if (out[0][0] - a < gap.minPause) out[0][0] = a;
+  if (b - out.at(-1)[1] < gap.minPause) out.at(-1)[1] = b;
+  const res = out.filter(r => r[1] - r[0] >= MIN_CLIP).map(r => [r3(r[0]), r3(r[1])]);
+  return res.length ? res : [[a, b]];
+}
+async function gapAnalyze(wait){
+  if (!P.source) return false;
+  if (gap.busy){ if (!wait) return false; while (gap.busy) await new Promise(r => setTimeout(r, 80)); }
+  const a = mainBufPromise ? await mainBufPromise : null;
+  if (!a){ $("gapMsg").textContent = "Não consegui ler o som deste vídeo no navegador."; return false; }
+  const n = Math.ceil(a.duration * 100) + 1;
+  if (gap.file !== P.source.file || !gap.raw || gap.raw.length !== n){ gap.file = P.source.file; gap.raw = new Float32Array(n); gap.env = new Float32Array(n); gap.done = []; gap.touched = false; }
+  const job = ++gap.job, R = gapRanges(), total = R.reduce((x, r) => x + r.b - r.a, 0); let seen = 0, fresh = false;
+  gap.busy = true;
+  try {
+    for (const r of R){
+      for (let t = r.a; t < r.b - 1e-3; t += 60){
+        const t1 = Math.min(r.b, t + 60);
+        if (!gap.done.some(d => d[0] <= t + 1e-3 && d[1] >= t1 - 1e-3)){
+          const { buffer, start } = await a.getRange(t, t1);
+          if (job !== gap.job || gap.file !== P.source?.file) return false;
+          const sr = buffer.sampleRate, step = Math.max(1, Math.round(sr / 100)), ch = []; for (let c = 0; c < buffer.numberOfChannels; c++) ch.push(buffer.getChannelData(c));
+          const j0 = Math.round(start * 100), m = Math.floor(buffer.length / step);
+          for (let i = 0; i < m && j0 + i < n; i++){
+            let sum = 0, cnt = 0; const p = i * step, q = p + step;
+            for (const d of ch) for (let j = p; j < q; j += 2){ sum += d[j] * d[j]; cnt++; }
+            gap.raw[j0 + i] = Math.sqrt(sum / Math.max(1, cnt));
+          }
+          for (let i = Math.max(0, j0 - 4), e = Math.min(n, j0 + m + 4); i < e; i++){   // média de ~70 ms: o envelope
+            let sum = 0, cnt = 0; for (let k = Math.max(0, i - 3); k <= Math.min(n - 1, i + 3); k++){ sum += gap.raw[k]; cnt++; }
+            gap.env[i] = sum / cnt;
+          }
+          gap.done.push([t, t1]); fresh = true;
+          $("gapMsg").textContent = `Analisando o som… ${Math.round((seen + t1 - r.a) / total * 100)}%`;
+          gapUpdate();
+        }
+      }
+      seen += r.b - r.a;
+    }
+  } catch (e){ console.warn("respiros:", e); $("gapMsg").textContent = "Não consegui analisar o som: " + (e.message || e); return false; }
+  finally { if (job === gap.job) gap.busy = false; }
+  if (fresh && !gap.touched) gapSuggest();
+  $("gapMsg").textContent = ""; gapUpdate();
+  return true;
+}
+/* threshold sugerido: entre o ruído de fundo e o volume da fala */
+function gapSuggest(){
+  if (!gap.env) return;
+  const v = []; for (const r of gapRanges()) for (let i = Math.round(r.a * 100), e = Math.min(gap.env.length, Math.round(r.b * 100)); i < e; i += 2) v.push(20 * Math.log10(Math.max(1e-5, gap.env[i])));
+  if (v.length < 20) return; v.sort((x, y) => x - y);
+  const floor = Math.max(-60, v[Math.floor(v.length * 0.1)]), speech = v[Math.floor(v.length * 0.9)];
+  gap.thr = Math.round(clamp(speech - floor < 8 ? speech - 14 : floor + (speech - floor) * 0.4, -62, -10));
+  $("gapThr").value = gap.thr;
+}
+const gapAxis = () => { const R = gapRanges(); return { R, total: R.reduce((x, r) => x + r.b - r.a, 0) }; };
+function gapPosOf(t){ const { R, total } = gapAxis(); let p = 0; for (const r of R){ if (t >= r.a && t <= r.b) return (p + t - r.a) / total; p += r.b - r.a; } return -1; }
+function gapTimeAt(f){ const { R, total } = gapAxis(); let p = f * total; for (const r of R){ if (p <= r.b - r.a) return r.a + p; p -= r.b - r.a; } return R.length ? R.at(-1).b : 0; }
+function gapUpdate(){
+  if ($("gapBox").hidden) return;
+  const { R, total } = gapAxis(); gap.keeps = R.map(r => gapSegs(r.a, r.b));
+  const kept = gap.keeps.flat().reduce((x, r) => x + r[1] - r[0], 0), nSeg = gap.keeps.flat().length;
+  $("gapSum").textContent = gap.env && gap.done.length ? `corta ${Math.max(0, total - kept).toFixed(1)} s · fica ${fmtTime(kept, 1)} em ${nSeg} trecho${nSeg === 1 ? "" : "s"}` : "";
+  const ln = $("gapLine"); ln.style.top = (-gap.thr / GAP_DB * 100) + "%"; ln.setAttribute("aria-valuenow", gap.thr);
+  $("gapThrLbl").textContent = (gap.thr < 0 ? "−" : "") + Math.abs(gap.thr) + " dB";
+  if (document.activeElement !== $("gapThr")) $("gapThr").value = gap.thr;
+  // gráfico: uma coluna por pixel, altura = volume (dB); verde = fica, apagado = cortado; os cortes da lista ficam lado a lado
+  const cv = $("gapCv"), box = $("gapGraph"), w = Math.max(50, box.clientWidth), h = box.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)){ cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  if (!gap.env || !total) return;
+  const css = getComputedStyle(document.documentElement), on = css.getPropertyValue("--accent").trim() || "#0ae448", off = "rgba(255,255,255,.2)";
+  let p0 = 0;
+  R.forEach((r, ri) => {
+    const x0 = p0 / total * w, x1 = (p0 + r.b - r.a) / total * w, ks = gap.keeps[ri]; let ki = 0;
+    for (let x = Math.floor(x0); x < x1; x++){
+      const ta = r.a + Math.max(0, (x - x0)) / (x1 - x0) * (r.b - r.a), tb = r.a + Math.min(x1 - x0, x + 1 - x0) / (x1 - x0) * (r.b - r.a);
+      let m = 0; for (let i = Math.floor(ta * 100), e = Math.max(i + 1, Math.ceil(tb * 100)); i < e && i < gap.env.length; i++) if (gap.env[i] > m) m = gap.env[i];
+      const db = 20 * Math.log10(Math.max(1e-5, m)), y = clamp(-db / GAP_DB, 0, 1) * h, tm = (ta + tb) / 2;
+      while (ki < ks.length - 1 && tm > ks[ki][1]) ki++;
+      const keep = ks[ki] && tm >= ks[ki][0] && tm <= ks[ki][1];
+      if (!keep){ g.fillStyle = "rgba(255,70,70,.13)"; g.fillRect(x, 0, 1, h); }   // faixa avermelhada: trecho que sai
+      g.fillStyle = keep ? on : off;
+      g.fillRect(x, y, 1, h - y);
+    }
+    if (ri){ g.fillStyle = "rgba(255,255,255,.55)"; g.fillRect(Math.round(x0), 0, 1, h); }
+    p0 += r.b - r.a;
+  });
+}
+let gapTimer = 0;
+function gapCutsChanged(){ if (!$("gapOn")?.checked) return; clearTimeout(gapTimer); gapTimer = setTimeout(() => { gapUpdate(); gapAnalyze(); }, 350); }
+function gapTick(t){
+  if ($("gapBox").hidden) return;
+  const f = gapPosOf(t), hd = $("gapHead"); hd.hidden = f < 0; if (f >= 0) hd.style.left = (f * 100) + "%";
+  if (!gap.prev) return;
+  const ks = gap.keeps.flat();
+  if (srcVideo.paused || !ks.length){ gapStopPrev(); return; }
+  if (t >= ks[gap.pi][1] - 0.03){ if (++gap.pi >= ks.length){ srcVideo.pause(); gapStopPrev(); return; } srcVideo.currentTime = ks[gap.pi][0]; }
+}
+function gapStopPrev(){ gap.prev = false; $("gapPlay").textContent = "▶ Ouvir sem os respiros"; }
+function gapSetThr(v, final){ gap.thr = Math.round(clamp(v, -GAP_DB, 0)); gap.touched = true; gapUpdate(); }
+$("gapOn").addEventListener("change", e => { $("gapBox").hidden = !e.target.checked; if (e.target.checked){ gapUpdate(); gapAnalyze(); } else { gapStopPrev(); $("gapSum").textContent = ""; } });
+$("gapThr").addEventListener("input", e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) gapSetThr(v); });
+$("gapMin").addEventListener("input", e => { const v = parseFloat(e.target.value); if (v > 0){ gap.minPause = clamp(v, 0.1, 5); gapUpdate(); } });
+$("gapPad").addEventListener("input", e => { const v = parseFloat(e.target.value); if (v >= 0){ gap.pad = clamp(v, 0, 1); gapUpdate(); } });
+$("gapAuto").addEventListener("click", () => { gapSuggest(); gap.touched = false; gapUpdate(); });
+$("gapPlay").addEventListener("click", () => {
+  if (gap.prev){ srcVideo.pause(); gapStopPrev(); return; }
+  const ks = gap.keeps.flat(); if (!ks.length || !gap.env) return;
+  const t = srcVideo.currentTime; let i = ks.findIndex(k => t >= k[0] - 0.01 && t < k[1] - 0.1); if (i < 0) i = 0;
+  gap.pi = i; if (t < ks[i][0] || t >= ks[i][1]) srcVideo.currentTime = ks[i][0];
+  stopAt = null; gap.prev = true; $("gapPlay").textContent = "❚❚ Parar"; srcVideo.play();
+});
+{ const box = $("gapGraph"); let mode = null;
+  const yDb = e => { const r = box.getBoundingClientRect(); return -clamp((e.clientY - r.top) / r.height, 0, 1) * GAP_DB; };
+  box.addEventListener("pointerdown", e => {
+    const r = box.getBoundingClientRect(), near = Math.abs(yDb(e) - gap.thr) / GAP_DB * r.height <= 9;
+    mode = near || e.target.closest(".gthr") ? "thr" : "seek"; box.setPointerCapture(e.pointerId); e.preventDefault();
+    if (mode === "seek"){ gapStopPrev(); stopAt = null; srcVideo.currentTime = gapTimeAt(clamp((e.clientX - r.left) / r.width, 0, 1)); }
+  });
+  box.addEventListener("pointermove", e => {
+    if (!mode) return; const r = box.getBoundingClientRect();
+    if (mode === "thr") gapSetThr(yDb(e)); else srcVideo.currentTime = gapTimeAt(clamp((e.clientX - r.left) / r.width, 0, 1));
+  });
+  const end = () => { mode = null; }; box.addEventListener("pointerup", end); box.addEventListener("pointercancel", end);
+  $("gapLine").addEventListener("keydown", e => { if (e.key === "ArrowUp" || e.key === "ArrowDown"){ e.preventDefault(); e.stopPropagation(); gapSetThr(gap.thr + (e.key === "ArrowUp" ? 1 : -1)); } });
+  new ResizeObserver(() => gapUpdate()).observe(box);
+}
 /* zoom padrão de um corte: leve (8%), entrando no rosto */
 function newZoom(c){ return { ...ZOOM_DEFAULTS, amount: +($("zoomAmt")?.value || ZOOM_DEFAULTS.amount) }; }
 function setFace(c, fc){ c.face = { x: r3(fc.x), y: r3(fc.y), h: r3(fc.h) }; c.faceX = c.face.x; }
@@ -1464,7 +1632,10 @@ async function runAutoCaptions(){
     if (isGroq(model) && !getGroqKey()){ capStatus("Add your Groq API key in step 1 to use Groq captions."); return; }
     log("info", `legendas automáticas: ${clips.length} corte(s), modelo ${model.split("/").pop()}`);
     const t0 = performance.now();
-    const perClip = await transcribeRanges(P.source.file, buf, clips, model, msg => capStatus(msg, true));
+    // trechos vizinhos no original (um corte picado sem os respiros) viram um bloco só: menos pedidos e palavras inteiras
+    const blocks = [], bi = clips.map(c => { const g = blocks.at(-1); if (g && c.in >= g.out - 0.01 && c.in - g.out <= 6){ g.out = Math.max(g.out, c.out); return blocks.length - 1; } blocks.push({ in: c.in, out: c.out }); return blocks.length - 1; });
+    const perBlock = await transcribeRanges(P.source.file, buf, blocks, model, msg => capStatus(msg, true));
+    const perClip = clips.map((c, j) => perBlock[bi[j]]);
     // os cortes podem ter mudado durante a transcrição: usa a timeline atual e só as palavras dentro de cada corte
     P.overlays = P.overlays.filter(o => !(o.kind === "caption" && o.auto));
     const starts = clipStarts(P); let n = 0;

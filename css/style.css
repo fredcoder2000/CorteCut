@@ -494,3 +494,14 @@ body>.picklist{box-shadow:0 20px 50px rgba(0,0,0,.55)}
 .zthumbs figure.loading figcaption::after{content:" · loading…";font-weight:400}
 .ruler{overflow:hidden}
 .zamt input{width:74px;font-size:26px}.zamt b{font-size:26px}.zamt b.zto{color:var(--muted);margin:0 4px;font-weight:400}
+/* corte de respiros (importação) */
+.gapgraph{position:relative;height:112px;margin-top:8px;border-radius:8px;background:var(--s3);border:1px solid var(--line2);overflow:hidden;cursor:pointer;touch-action:none}
+.gapgraph canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.gapgraph .gthr{position:absolute;left:0;right:0;height:14px;margin-top:-7px;cursor:ns-resize;z-index:3}
+.gapgraph .gthr::before{content:"";position:absolute;left:0;right:0;top:6px;border-top:2px solid #ff8a00;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+.gapgraph .gthr b{position:absolute;right:6px;bottom:9px;font:700 10.5px var(--mono,monospace);color:#0e100f;background:#ff8a00;padding:1px 5px;border-radius:4px;pointer-events:none}
+.gapgraph .gthr:focus-visible{outline:2px solid var(--accent-bright);outline-offset:-2px}
+.gapgraph .ghead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--fg);pointer-events:none;z-index:2}
+.gapctl{margin-top:8px;gap:8px 12px;flex-wrap:wrap;align-items:center}
+.gapctl label{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.gapctl input[type=number]{width:66px;padding:5px 7px}
