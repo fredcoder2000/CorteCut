@@ -1532,7 +1532,12 @@ function rowsDesc(){
 function rowFor(key){ return rowGeom.find(r => r.key === key); }
 function rowAtY(y){ return rowGeom.find(r => y >= r.y && y < r.y + r.h) || null; }
 
-function tickStep(){ for (const s of [0.5, 1, 2, 5, 10, 15, 30, 60, 120]) if (s * pps >= 64) return s; return 300; }
+function tickStep(){ for (const s of [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200]) if (s * pps >= 64) return s; return 14400; }
+/* zoom da timeline em px por segundo: vai de muito longe (um vídeo de horas cabe na tela) até bem perto.
+   O controle deslizante anda em escala logarítmica, para ter a mesma "pegada" perto e longe. */
+const PPS_MIN = 0.02, PPS_MAX = 300;
+function setPps(v){ pps = clamp(v, PPS_MIN, PPS_MAX); const z = $("zoom"); if (z) z.value = Math.round(Math.log(pps / PPS_MIN) / Math.log(PPS_MAX / PPS_MIN) * 1000); }
+const sliderPps = v => PPS_MIN * (PPS_MAX / PPS_MIN) ** (v / 1000);
 function renderTimeline(forceWaves){
   const total = totalDuration(P);
   const cw = Math.max(scroll.clientWidth, Math.ceil((total + 6) * pps));
@@ -1666,15 +1671,16 @@ function updatePlayhead(follow){
 }
 function fitZoom(){
   const total = totalDuration(P); if (!total) return;
-  pps = clamp((scroll.clientWidth - 30) / (total + 1), 8, 300); $("zoom").value = Math.round(pps); renderTimeline(true);
+  setPps((scroll.clientWidth - 4) / (total + 6));              // a timeline inteira cabe na largura visível, por mais longa que seja
+  renderTimeline(true); scroll.scrollLeft = 0;
 }
-$("zoom").addEventListener("input", e => { const x = player.T * pps - scroll.scrollLeft; pps = +e.target.value; renderTimeline(true); scroll.scrollLeft = player.T * pps - x; });
+$("zoom").addEventListener("input", e => { const x = player.T * pps - scroll.scrollLeft; pps = clamp(sliderPps(+e.target.value), PPS_MIN, PPS_MAX); renderTimeline(true); scroll.scrollLeft = player.T * pps - x; });
 $("fit").addEventListener("click", fitZoom);
 scroll.addEventListener("wheel", e => {
   if (!(e.ctrlKey || e.metaKey)) return;
   e.preventDefault();
   const r = scroll.getBoundingClientRect(), px = e.clientX - r.left, t = (px + scroll.scrollLeft) / pps;
-  pps = clamp(pps * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 8, 300); $("zoom").value = Math.round(pps);
+  setPps(pps * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
   renderTimeline(true); scroll.scrollLeft = t * pps - px;
 }, { passive: false });
 new ResizeObserver(() => built && renderTimeline(true)).observe(scroll);
@@ -1771,7 +1777,7 @@ itemsLayer.addEventListener("pointermove", e => {
       let en = g.start + g.dur + dt; const sn = snapT(en, drag.pts); if (sn != null){ en = sn; snapped = sn; }
       o.dur = r3(clamp(en, g.start + MIN_CLIP, hi) - g.start);
     }
-    showSnap(snapped); renderTimeline(); fillInspector(); player.invalidate(); return;
+    showSnap(snapped); renderTimeline(); fillInspector(); player.invalidate(); zoomThumbs(); return;   // as miniaturas seguem o começo e o fim do bloco
   }
   if (drag.type === "caud"){
     const d = o.out - o.in;
@@ -2004,7 +2010,7 @@ function normalize(){
   const total = totalDuration(P), cend = P.clips.length ? clipsDuration(P) : 1e9;   // sem vídeo principal não há fim de corte para respeitar
   // zooms: dentro do vídeo principal, em ordem e sem um em cima do outro
   { const end = clipsDuration(P); P.zooms = P.zooms.filter(z => end > 0 && z.start < end - MIN_CLIP).sort((a, b) => a.start - b.start);
-    P.zooms.forEach((z, i) => { for (const k in ZOOM_DEFAULTS) if (z[k] == null) z[k] = ZOOM_DEFAULTS[k]; z.start = r3(clamp(z.start, i ? P.zooms[i - 1].start + P.zooms[i - 1].dur : 0, end - MIN_CLIP)); z.dur = r3(clamp(z.dur, MIN_CLIP, end - z.start)); });
+    P.zooms.forEach((z, i) => { for (const k in ZOOM_DEFAULTS) if (z[k] == null) z[k] = ZOOM_DEFAULTS[k]; z.amount = clamp(+z.amount || 1, 1, 51); z.start = r3(clamp(z.start, i ? P.zooms[i - 1].start + P.zooms[i - 1].dur : 0, end - MIN_CLIP)); z.dur = r3(clamp(z.dur, MIN_CLIP, end - z.start)); });
     P.zooms.forEach((z, i) => { const nx = P.zooms[i + 1]; if (nx && z.start + z.dur > nx.start) z.dur = r3(Math.max(MIN_CLIP, nx.start - z.start)); }); }
   for (const o of P.overlays){
     // imagem ou vídeo pode começar até no fim do último corte e passar dele (o projeto estica); o resto fica dentro do projeto
@@ -2192,7 +2198,7 @@ function paste(){
   const o = selObj(), st = sel.type === "clip" ? clipStarts(P)[P.clips.indexOf(o)] : o?.start;
   if (st != null) player.seek(st + 0.01);
 }
-function zoomTimeline(f){ const x = player.T * pps - scroll.scrollLeft; pps = clamp(pps * f, 8, 300); $("zoom").value = Math.round(pps); renderTimeline(true); scroll.scrollLeft = player.T * pps - x; }
+function zoomTimeline(f){ const x = player.T * pps - scroll.scrollLeft; setPps(pps * f); renderTimeline(true); scroll.scrollLeft = player.T * pps - x; }
 
 document.addEventListener("keydown", e => {
   if ($("step2").hidden || anyModal()) return;
@@ -2225,8 +2231,8 @@ document.addEventListener("keydown", e => {
     case "arrowleft": case "arrowright": e.preventDefault(); player.pause(); player.seek(player.T + (k === "arrowleft" ? -1 : 1) * fr * (e.shiftKey ? 5 : 1)); break;
     case "home": e.preventDefault(); player.seek(0); break;
     case "end": e.preventDefault(); player.seek(totalDuration(P)); break;
-    case "=": case "+": e.preventDefault(); zoomTimeline(1.25); break;
-    case "-": case "_": e.preventDefault(); zoomTimeline(0.8); break;
+    case "=": case "+": case "add": e.preventDefault(); zoomTimeline(1.25); break;
+    case "-": case "_": case "subtract": e.preventDefault(); zoomTimeline(0.8); break;
     case "\\": e.preventDefault(); fitZoom(); break;
     case "delete": case "backspace": e.preventDefault(); deleteSelected(e.shiftKey); break;
     case "escape": select(null); setTool("select"); break;
@@ -2296,12 +2302,22 @@ async function zoomThumbsNow(){
   const z = sel?.type === "zoom" ? selObj() : null, A = $("zThA"), B = $("zThB"); if (!z || !A || !B || !P.source?.url) return;
   const job = ++zThumbJob, F0 = FORMATS[fmt], w = 150, h = Math.round(w * F0.H / F0.W);
   if (!zProbe || zProbe.dataset.src !== P.source.url){ zProbe = document.createElement("video"); zProbe.muted = true; zProbe.playsInline = true; zProbe.preload = "auto"; zProbe.src = P.source.url; zProbe.dataset.src = P.source.url; }
-  const seekTo = t => new Promise(res => { let done = false; const ok = () => { if (!done){ done = true; res(); } }; zProbe.addEventListener("seeked", ok, { once: true }); setTimeout(ok, 1500); zProbe.currentTime = t; });
+  // espera o quadro certo chegar de verdade (vídeos grandes demoram para procurar); sem ele, a miniatura fica em "carregando" em vez de mostrar outro quadro
+  const seekTo = async t => {
+    if (Math.abs(zProbe.currentTime - t) > 0.02 || zProbe.readyState < 2){
+      await new Promise(res => { let done = false; const ok = () => { if (!done){ done = true; res(); } }; zProbe.addEventListener("seeked", ok, { once: true }); setTimeout(ok, 12000); zProbe.currentTime = t; });
+    }
+    for (let i = 0; i < 100 && (zProbe.readyState < 2 || zProbe.seeking); i++) await new Promise(r => setTimeout(r, 50));
+    return zProbe.readyState >= 2 && !zProbe.seeking && Math.abs(zProbe.currentTime - t) < 0.25;
+  };
   const end = clipsDuration(P);
   for (const [cv, T] of [[A, z.start + 0.001], [B, Math.min(end - 0.002, z.start + z.dur - 0.002)]]){
     const at = clipAt(P, T); if (!at) continue;
     if (zProbe.readyState < 1) await new Promise(res => { zProbe.addEventListener("loadedmetadata", res, { once: true }); setTimeout(res, 2000); });
-    await seekTo(at.src); if (job !== zThumbJob || !cv.isConnected) return;
+    cv.parentElement.classList.add("loading");
+    const ok = await seekTo(at.src); if (job !== zThumbJob || !cv.isConnected) return;
+    if (!ok) continue;                                           // o quadro não chegou: não desenha um quadro errado
+    cv.parentElement.classList.remove("loading");
     cv.width = w * 2; cv.height = h * 2; const ctx = cv.getContext("2d", { alpha: false });
     const src = { main: () => (zProbe.readyState >= 2 ? zProbe : null), media: () => null };
     drawFrame(ctx, { ...P, overlays: [], zooms: [z], capLayers: P.capLayers }, T, src, cv.width / F0.W, fmt);
@@ -2430,6 +2446,7 @@ function fillInspector(){
   insp.querySelectorAll("[data-captog]").forEach(b => b.setAttribute("aria-pressed", String(!!P.capStyle[b.dataset.captog])));
   if ((P.capStyle.anim || "pop") === "fade") insp.querySelector('[data-capanim="slide"]')?.setAttribute("aria-pressed", "true");   // projetos antigos com Fade up
   insp.querySelectorAll("[data-fit]").forEach(b => b.setAttribute("aria-pressed", String(selObj() && fitOf(selObj(), fmt) === b.dataset.fit)));
+  { const zn = $("zAmtNum"), zo = objFor("zoom"); if (zn && zo && document.activeElement !== zn) zn.value = Math.round((zo.amount - 1) * 100); }
   insp.querySelectorAll("[data-zfollow]").forEach(b => b.setAttribute("aria-pressed", String(objFor("zoom")?.follow === b.dataset.zfollow)));
   insp.querySelectorAll("[data-zease]").forEach(b => b.setAttribute("aria-pressed", String((objFor("zoom")?.ease || "smooth") === b.dataset.zease)));
   insp.querySelectorAll("[data-brand]").forEach(b => b.setAttribute("aria-pressed", String(selObj()?.L?.brand === b.dataset.brand)));
@@ -2611,8 +2628,8 @@ function renderInspector(){
     for (const k in ZOOM_DEFAULTS) if (o[k] == null) o[k] = ZOOM_DEFAULTS[k];
     const zc = clipAt(P, Math.min(o.start + 0.001, clipsDuration(P) - 0.001))?.clip;
     html = `<h3><i style="background:var(--orange)"></i>Zoom</h3>
-      <div class="zamt"><output data-out="zoom.amount" data-fmt="zoom%" id="zAmtOut"></output><span>closer at the end</span></div>
-      ${range("amount", "Zoom amount", 1, 1.6, 0.005, "zoom", "zoom%")}
+      <div class="zamt"><b>+</b><input id="zAmtNum" type="number" min="0" step="1" inputmode="numeric" aria-label="Zoom amount in percent (type any value)"><b>%</b><span>closer at the end · type any value</span></div>
+      ${range("amount", "Zoom amount (slider up to +300%)", 1, 4, 0.01, "zoom", "zoom%")}
       <div class="zthumbs"><figure><canvas id="zThA"></canvas><figcaption>Start</figcaption></figure><span class="zarrow" aria-hidden="true">→</span><figure><canvas id="zThB"></canvas><figcaption>End</figcaption></figure></div>
       <div class="sec"><b>Focal point</b>
         <div class="row"><button class="seg" data-zfollow="face">Face</button><button class="seg" data-zfollow="center">Center</button><button class="seg" data-zfollow="custom">Custom</button></div>
@@ -2798,6 +2815,9 @@ function bindExtras(o){
   on("zAllCuts", () => { const z = selObj(); P.zooms = [z]; z.start = 0; z.dur = r3(clipsDuration(P)); normalize(); commit(); renderTimeline(); renderInspector(); player.invalidate(); toast("One continuous zoom over the whole video.", "ok"); });
   on("zDel", () => deleteSelected(false));
   on("zPreview", () => { const z = selObj(); zoomPlay(z); });
+  { const zn = $("zAmtNum"); if (zn){
+      const put = final => { const z = selObj(); if (sel?.type !== "zoom" || !z) return; const v = parseFloat(zn.value); if (!Number.isFinite(v)) return; z.amount = +(1 + clamp(v, 0, 5000) / 100).toFixed(4); if (final){ commit(); renderTimeline(); } fillInspector(); player.invalidate(); zoomThumbs(); };
+      zn.addEventListener("input", () => put(false)); zn.addEventListener("change", () => put(true)); } }
   if (sel?.type === "zoom") zoomThumbs();
   on("zFindFace", async () => {
     const c = clipAt(P, Math.min(selObj().start + 0.001, clipsDuration(P) - 0.001))?.clip, b = $("zFindFace"); if (!c) return; b.disabled = true; b.textContent = "Searching…";

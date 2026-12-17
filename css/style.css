@@ -486,3 +486,10 @@ body>.picklist{box-shadow:0 20px 50px rgba(0,0,0,.55)}
 .zarrow{color:var(--muted);font-size:16px}
 .dk:has(.zm){background:#ff9a2e}.dk .ic.zm{color:#2a1703}
 .dk svg.ic.zm{width:22px;height:22px;stroke-width:1.9;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.zamt b{font-size:30px;font-weight:800;color:#ff9a2e;line-height:1}
+.zamt input{width:92px;padding:2px 8px;font-size:30px;font-weight:800;letter-spacing:-.02em;color:#ff9a2e;text-align:right;border-radius:10px;-moz-appearance:textfield}
+.zamt input::-webkit-outer-spin-button,.zamt input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.zamt{align-items:center;gap:4px;flex-wrap:wrap}.zamt span{margin-left:6px}
+.zthumbs figure.loading canvas{opacity:.35}
+.zthumbs figure.loading figcaption::after{content:" · loading…";font-weight:400}
+.ruler{overflow:hidden}
