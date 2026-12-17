@@ -983,6 +983,7 @@ function renderDock(){
   const items = [`<button class="dk add" data-act="media" aria-label="Import media"><span class="ic">+</span><span class="tip">Import media (images, videos, audio)</span></button>`,
     `<div class="dk" draggable="true" data-lettering="1" tabindex="0" role="button" aria-label="Lettering"><svg class="ic let" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg><span class="tip">Lettering (new or from the database)</span></div>`,
     `<div class="dk" draggable="true" data-caption="1" tabindex="0" role="button" aria-label="Caption"><svg class="ic cap" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.6 10.4a2.3 2.3 0 1 0 0 3.2M17 10.4a2.3 2.3 0 1 0 0 3.2"/></svg><span class="tip">Caption</span></div>`,
+    `<div class="dk" draggable="true" data-zoom="1" tabindex="0" role="button" aria-label="Zoom"><svg class="ic zm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.6-4.6M10.5 7.8v5.4M7.8 10.5h5.4"/></svg><span class="tip">Zoom (push-in block)</span></div>`,
     `<button class="dk" data-act="footer" aria-label="Footer"><svg class="ic foot" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="5.5" y="13.5" width="13" height="4.5" rx="1.2" fill="currentColor"/><path d="M7.5 15.75h5" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></svg><span class="tip">Footer (opens the Rodapé tab)</span></button>`];
   // Project media fica na barra, logo abaixo de Assets
   const n = libMedia().length, lc = $("libCnt"); lc.hidden = !n; lc.textContent = n;
@@ -993,7 +994,7 @@ function renderDock(){
 }
 dock.addEventListener("dragstart", e => {
   const c = e.target.closest(".dk"); if (!c) return;
-  const type = c.dataset.media ? "text/x-media" : c.dataset.caption ? "text/x-caption" : "text/x-lettering";
+  const type = c.dataset.media ? "text/x-media" : c.dataset.caption ? "text/x-caption" : c.dataset.zoom ? "text/x-zoom" : "text/x-lettering";
   e.dataTransfer.setData(type, c.dataset.media || "1"); e.dataTransfer.effectAllowed = "copy";
 });
 $("railLib").addEventListener("click", e => { mpanel.hidden = !mpanel.hidden; e.currentTarget.setAttribute("aria-expanded", String(!mpanel.hidden)); });
@@ -1005,12 +1006,13 @@ dock.addEventListener("click", e => {
   if (act === "footer") openFooter();
   else if (c.dataset.lettering) openLetPick(player.T);
   else if (c.dataset.caption) addCaption(player.T);
+  else if (c.dataset.zoom) addZoom(player.T);
 });
 dock.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[role=button]")){ e.preventDefault(); e.target.click(); } });
 dock.addEventListener("dblclick", e => {
   const c = e.target.closest(".dk"); if (!c || c.dataset.act) return;
   if (!built) return;
-  if (c.dataset.lettering || c.dataset.caption) return;          // o clique simples já adiciona
+  if (c.dataset.lettering || c.dataset.caption || c.dataset.zoom) return;          // o clique simples já adiciona
   placeMedia(media.get(c.dataset.media), player.T);
 });
 
@@ -1939,6 +1941,7 @@ async function handleDrop(e, T, track){
   const dt = e.dataTransfer;
   if (dt.getData("text/x-lettering")) return openLetPick(T, track);
   if (dt.getData("text/x-caption")) return addCaption(T, undefined, dropCapTrack ?? capActive());
+  if (dt.getData("text/x-zoom")) return addZoom(T);
   const mid = dt.getData("text/x-media");
   if (mid) return placeMedia(media.get(mid), T, track);
   for (const f of dt.files){
@@ -2135,7 +2138,7 @@ function rippleTrim(which){
 }
 let clipboard = null;
 function copySel(){
-  const o = selObj(); if (!o || sel.type === "zoom") return false;
+  const o = selObj(); if (!o) return false;
   clipboard = { type: sel.type, data: JSON.parse(JSON.stringify(o)), anchor: o.id };
   toast("Copied.", "ok"); return true;
 }
@@ -2163,6 +2166,14 @@ function paste(){
     P.overlays.push(d);
     if (d.kind === "video"){ const m = media.get(d.mediaId); if (m) linkAudio(d, m); }
     normalize(); commit(); select({ type: "ov", id: d.id });
+  } else if (clipboard.type === "zoom"){
+    // zoom: entra depois do zoom copiado (ou no cursor, se foi recortado), no primeiro espaço livre; encurta se o espaço for menor
+    const live = P.zooms.find(z => z.id === clipboard.anchor), end = clipsDuration(P);
+    const st = freeSlot(P.zooms, live ? live.start + live.dur : player.T, MIN_CLIP);
+    const nx = Math.min(end, ...P.zooms.filter(z => z.start >= st - 1e-6).map(z => z.start));
+    if (!(st < end - MIN_CLIP) || nx - st < MIN_CLIP){ toast("Não há espaço livre na faixa Zoom depois deste bloco.", "warn"); return; }
+    d.start = r3(st); d.dur = r3(Math.min(d.dur, nx - st));
+    P.zooms.push(d); normalize(); commit(); select({ type: "zoom", id: d.id });
   } else if (clipboard.type === "music"){
     const segs = musicSegs(P), liveA = segs.find(m => m.id === clipboard.anchor), src = liveA || clipboard.data;
     if (d.link){ delete d.link; }                               // cópia de um som linkado vira um áudio solto
@@ -2255,11 +2266,22 @@ insp.addEventListener("change", () => { if (sel?.type === "zoom") zoomThumbs(); 
 tl.addEventListener("dblclick", e => {
   if (!built || !P.clips.length || e.target.closest(".item")) return;
   const row = rowAtY(yInContent(e.clientY)); if (row?.key !== "zoom") return;
-  const T = timeAtX(e.clientX), end = clipsDuration(P); if (T >= end - MIN_CLIP || zoomOf(P, T)) return;
-  const at = clipAt(P, T), nx = Math.min(end, ...P.zooms.filter(z => z.start > T).map(z => z.start)), stop = Math.min(nx, at ? at.start + (at.clip.out - at.clip.in) : end);
-  const z = { ...ZOOM_DEFAULTS, amount: +($("zoomAmt")?.value || ZOOM_DEFAULTS.amount), id: uid(), start: r3(T), dur: r3(Math.max(MIN_CLIP, stop - T)) };
-  P.zooms.push(z); normalize(); commit(); renderTimeline(); select({ type: "zoom", id: z.id }); player.seek(z.start + 0.001);
+  { const T0 = timeAtX(e.clientX); if (zoomOf(P, T0)) return; }
+  addZoom(timeAtX(e.clientX));
 });
+/* Bloco de zoom novo no instante T: vai até o fim do corte que está ali (ou até o próximo zoom).
+   Se já existe um zoom nesse ponto, seleciona ele; se T cai no meio de um corte sem zoom, o bloco cobre o corte inteiro. */
+function addZoom(T){
+  if (!P.clips.length){ toast("O zoom age no vídeo principal: adicione o vídeo primeiro.", "warn"); return null; }
+  const end = clipsDuration(P); T = clamp(T, 0, end - MIN_CLIP);
+  const on = zoomOf(P, T); if (on){ select({ type: "zoom", id: on.id }); return on; }
+  const at = clipAt(P, T), cs = at ? at.start : T, ce = at ? at.start + (at.clip.out - at.clip.in) : end;
+  const lo = Math.max(cs, ...P.zooms.filter(z => z.start + z.dur <= T + 1e-6).map(z => z.start + z.dur)), hi = Math.min(ce, ...P.zooms.filter(z => z.start > T).map(z => z.start));
+  if (hi - lo < MIN_CLIP){ toast("Não há espaço para um zoom aqui.", "warn"); return null; }
+  const z = { ...ZOOM_DEFAULTS, amount: +($("zoomAmt")?.value || ZOOM_DEFAULTS.amount), id: uid(), start: r3(lo), dur: r3(hi - lo) };
+  P.zooms.push(z); normalize(); commit(); renderTimeline(); select({ type: "zoom", id: z.id }); player.seek(z.start + 0.001);
+  return z;
+}
 let zoomPlayRaf = 0;
 function zoomPlay(z){
   cancelAnimationFrame(zoomPlayRaf); if (!z) return;

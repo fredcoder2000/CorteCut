@@ -484,3 +484,5 @@ body>.picklist{box-shadow:0 20px 50px rgba(0,0,0,.55)}
 .zthumbs canvas{width:100%;max-width:150px;height:auto;border-radius:8px;background:#000;border:1px solid var(--line2)}
 .zthumbs figcaption{font-size:11px;font-weight:700;color:var(--muted)}
 .zarrow{color:var(--muted);font-size:16px}
+.dk:has(.zm){background:#ff9a2e}.dk .ic.zm{color:#2a1703}
+.dk svg.ic.zm{width:22px;height:22px;stroke-width:1.9;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
