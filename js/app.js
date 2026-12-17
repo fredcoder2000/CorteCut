@@ -340,15 +340,14 @@ function logDelCut(i){
   let n = 0; for (let k = 0; k < lines.length; k++) if (/^\s*\d+[.)]\s/.test(lines[k])) lines[k] = lines[k].replace(/^(\s*)\d+([.)])/, (m, sp, pt) => sp + (++n) + pt);   // renumera as linhas "N."
   logWrite(lines);
 }
-function logMark(which){
+function logMark(which, adjust = false){
   if (!P.source) return;
   const t = Math.min(logDur(), Math.max(0, srcVideo.currentTime)), c = logSel != null ? parsed.cuts[logSel] : null;
-  if (c){                                                       // ajusta o corte selecionado
-    if (which === "in"){ if (t >= c.end - MIN_CLIP){ logSay("A entrada precisa ficar antes da saída deste corte.", true); return; } logSetCut(logSel, t, c.end); }
-    else { if (t <= c.start + MIN_CLIP){ logSay("A saída precisa ficar depois da entrada deste corte.", true); return; } logSetCut(logSel, c.start, t); }
-    return;
-  }
-  if (which === "in"){ logIn = t; logRender(); return; }
+  // Entrada (I) sempre começa um corte novo, mesmo com outro selecionado. Shift+I ajusta a entrada do corte selecionado.
+  if (which === "in" && c && adjust){ if (t >= c.end - MIN_CLIP){ logSay("A entrada precisa ficar antes da saída deste corte.", true); return; } logSetCut(logSel, t, c.end); return; }
+  if (which === "in"){ logIn = t; if (logSel != null) logSelect(null, false); else logRender(); return; }
+  // Saída (O): fecha o corte novo se há uma entrada marcada; senão, ajusta a saída do corte selecionado
+  if (logIn == null && c){ if (t <= c.start + MIN_CLIP){ logSay("A saída precisa ficar depois da entrada deste corte.", true); return; } logSetCut(logSel, c.start, t); return; }
   if (logIn == null){ logSay("Marque primeiro a entrada (I) e depois a saída (O).", true); return; }
   if (t <= logIn + MIN_CLIP){ logSay("A saída precisa ficar depois da entrada.", true); return; }
   const a = logIn; logIn = null; logAddCut(a, t);
@@ -357,7 +356,7 @@ function logMark(which){
 let logWarnT = 0;
 function logSay(msg, warn){ const el = $("logMsg"); el.textContent = msg; el.classList.toggle("warn", !!warn); clearTimeout(logWarnT); if (warn) logWarnT = setTimeout(logRender, 2600); }
 function logSelect(i, seek = true){
-  logSel = i; logIn = null;
+  logSel = i; if (i != null) logIn = null;
   const c = i != null ? parsed.cuts[i] : null; if (c && seek && P.source){ stopAt = null; srcVideo.currentTime = c.start; }
   document.querySelectorAll("#cutTable .cut").forEach(el => el.classList.toggle("on", +el.dataset.cut === logSel));
   logRender();
@@ -369,10 +368,9 @@ function logRender(){
   box.innerHTML = d ? parsed.cuts.map((c, i) => c.ok ? `<div class="blk ${i === logSel ? "on" : ""}" data-blk="${i}" style="left:${(c.start / d * 100).toFixed(3)}%;width:${(Math.max(0, Math.min(c.end, d) - c.start) / d * 100).toFixed(3)}%" title="Corte ${i + 1}: ${logTC(c.start)} – ${logTC(c.end)}"><i class="e l"></i><b>${i + 1}</b><i class="e r"></i></div>` : "").join("") : "";
   const im = $("logInMark"); im.hidden = logIn == null || !d; if (!im.hidden) im.style.left = (logIn / d * 100) + "%";
   const c = logSel != null ? parsed.cuts[logSel] : null;
-  $("logNew").hidden = !c;
   $("logIn").setAttribute("aria-pressed", String(!c && logIn != null));
   const el = $("logMsg"); el.classList.remove("warn");
-  el.textContent = c ? `Corte ${logSel + 1} selecionado: I e O ajustam a entrada e a saída dele.`
+  el.textContent = c ? `Corte ${logSel + 1} selecionado: O ajusta a saída, Shift+I ajusta a entrada, e as bordas do bloco arrastam. I começa um corte novo.`
     : logIn != null ? `Entrada em ${logTC(logIn)}. Vá até o fim do trecho e marque a saída (O).`
     : "Toque o vídeo e marque a entrada (I) e a saída (O) de cada corte.";
 }
@@ -394,8 +392,7 @@ $("logPlay").addEventListener("click", logToggle);
 $("logBack").addEventListener("click", () => logStep(-1)); $("logFwd").addEventListener("click", () => logStep(1));
 $("logPrevF").addEventListener("click", () => logStep(-1 / 30)); $("logNextF").addEventListener("click", () => logStep(1 / 30));
 $("logRate").addEventListener("change", e => { srcVideo.playbackRate = +e.target.value; });
-$("logIn").addEventListener("click", () => logMark("in")); $("logOut").addEventListener("click", () => logMark("out"));
-$("logNew").addEventListener("click", () => logSelect(null));
+$("logIn").addEventListener("click", e => logMark("in", e.shiftKey)); $("logOut").addEventListener("click", () => logMark("out"));
 /* faixa: clicar ou arrastar percorre o vídeo; arrastar a borda de um bloco ajusta a entrada ou a saída do corte */
 const logStrip = $("logStrip");
 const logAt = e => { const r = logStrip.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1) * logDur(); };
@@ -427,7 +424,7 @@ document.addEventListener("keydown", e => {
   if ($("importDlg").hidden || !P.source || importBusy || !$("convDlg").hidden) return;
   if (e.target.closest("input, textarea, select, [contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k === "i") logMark("in");
+  if (k === "i") logMark("in", e.shiftKey);
   else if (k === "o") logMark("out");
   else if (k === " " || k === "k"){ if (e.target.closest("button") && k === " ") return; logToggle(); }
   else if (k === "arrowleft") logStep(e.shiftKey ? -1 : -1 / 30);
