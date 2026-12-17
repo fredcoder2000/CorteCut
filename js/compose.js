@@ -361,16 +361,51 @@ export function captionBox(o, cs = CAP_DEFAULTS, avoid = []){
    No "words", usa o tempo de cada palavra da transcrição; sem ele, distribui as palavras por igual. */
 const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
 const backOut = v => { const c = 1.70158; v -= 1; return 1 + (c + 1) * v * v * v + c * v * v; };
-function wordTimes(o, n){
+function wordTimes(o, list){
+  const n = list.length;
   if (Array.isArray(o.words) && o.words.length === n) return o.words.map(x => Math.max(0, x.t));
-  const step = Math.min(0.35, (o.dur * 0.8) / Math.max(1, n));
-  return Array.from({ length: n }, (_, i) => i * step);
+  // sem tempos da fala: o texto ocupa o bloco inteiro, cada palavra com um tempo proporcional ao seu tamanho
+  const len = list.map(w => w.length + 1), total = len.reduce((a, b) => a + b, 0) || 1; let acc = 0;
+  return len.map(l => { const t = o.dur * acc / total; acc += l; return t; });
+}
+/* Texto de uma legenda editado: recalcula o tempo de cada palavra a partir do texto novo e do tamanho do bloco.
+   ref = palavras da transcrição [{w, t, d}]. As palavras que continuam no texto mantêm o instante em que foram faladas;
+   as novas dividem, pelo tamanho, o intervalo entre as vizinhas conhecidas (ou até o fim do bloco).
+   Sem nenhuma palavra em comum devolve null: aí o texto é distribuído pelo bloco inteiro (wordTimes). */
+export function retimeWords(ref, text, dur){
+  const toks = String(text || "").split(/\s+/).filter(Boolean), n = toks.length, m = ref?.length || 0;
+  if (!n || !m) return null;
+  const key = w => String(w).toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
+  const A = ref.map(r => key(r.w)), B = toks.map(key);
+  const L = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));           // maior sequência em comum
+  for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) L[i][j] = A[i] && A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const at = new Array(n).fill(-1); let i = 0, j = 0, hits = 0;
+  while (i < m && j < n){ if (A[i] && A[i] === B[j]){ at[j] = i; hits++; i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
+  if (!hits) return null;
+  const lastRef = ref[m - 1], gaps = []; for (let k = 1; k < m; k++) gaps.push(ref[k].t - ref[k - 1].t); gaps.sort((a, b) => a - b);
+  const refEnd = Math.min(dur, lastRef.t + (lastRef.d > 0 ? lastRef.d : gaps.length ? Math.min(0.7, Math.max(0.22, gaps[gaps.length >> 1])) : 0.45));
+  const out = toks.map((w, k) => at[k] >= 0 ? { w, t: ref[at[k]].t, ...(ref[at[k]].d > 0 ? { d: ref[at[k]].d } : {}) } : { w, t: null });
+  for (let k = 0; k < n; k++){
+    if (out[k].t != null) continue;
+    let e = k; while (e < n && out[e].t == null) e++;                               // trecho novo: palavras k..e-1
+    const prev = k > 0 ? out[k - 1] : null, next = e < n ? out[e] : null;
+    const lo = prev ? prev.t : Math.min(ref[0].t, next ? next.t : ref[0].t), hi = next ? next.t : Math.max(lo, at.slice(0, k).some(x => x === m - 1) ? dur : refEnd);
+    // se o trecho novo entrou no lugar de palavras da fala, ele começa onde a primeira delas começava
+    const pi = k > 0 ? at[k - 1] : -1, ni = e < n ? at[e] : m, swapped = pi + 1 < ni;
+    const len = [prev && !swapped ? prev.w.length + 1 : 0, ...out.slice(k, e).map(x => x.w.length + 1)], total = len.reduce((a, b) => a + b, 0) || 1; let acc = len[0];
+    if (swapped){ const t0 = ref[pi + 1].t; for (let q = k; q < e; q++){ out[q].t = +(t0 + (hi - t0) * (acc - len[0]) / (total - len[0])).toFixed(3); acc += len[q - k + 1]; } k = e - 1; continue; }
+    for (let q = k; q < e; q++){ out[q].t = +(lo + (hi - lo) * acc / total).toFixed(3); acc += len[q - k + 1]; }
+    if (prev) delete prev.d;                                                         // a palavra anterior cede parte do seu tempo
+    k = e - 1;
+  }
+  return out;
 }
 /* quando termina a última palavra falada: a duração dela na transcrição ou, sem isso, o ritmo das outras palavras.
    Se a legenda fica na tela depois disso, o destaque sai e o texto volta ao normal. */
 function lastWordEnd(o, wt){
   const n = wt.length, last = wt[n - 1];
-  let d = Array.isArray(o.words) && o.words.length === n ? o.words[n - 1].d : null;
+  if (!(Array.isArray(o.words) && o.words.length === n)) return o.dur;      // texto distribuído pelo bloco: a última palavra vai até o fim
+  let d = o.words[n - 1].d;
   if (!(d > 0)){ const gaps = []; for (let i = 1; i < n; i++) gaps.push(wt[i] - wt[i - 1]); gaps.sort((a, b) => a - b); d = gaps.length ? Math.min(0.7, Math.max(0.22, gaps[gaps.length >> 1])) : 0.45; }
   return Math.min(o.dur, last + d);
 }
@@ -411,7 +446,7 @@ function drawCaption(ctx, o, cs, T, avoid = []){
     ctx.fillStyle = color; ctx.fillText(str, x, y); shadowOff();
   };
   const widths = b.lines.map(l => ctx.measureText(l).width), maxW = Math.max(...widths);
-  const words = anim === "words", wt = words ? wordTimes(o, b.lines.reduce((n, l) => n + l.split(" ").length, 0)) : null;
+  const words = anim === "words", wt = words ? wordTimes(o, b.lines.flatMap(l => l.split(" "))) : null;
   const wEnd = words ? lastWordEnd(o, wt) / sp : 0, HOUT = 0.22;          // fim da última palavra e tempo de saída do destaque
   // máquina de escrever: quantas letras já apareceram
   const nChars = b.lines.reduce((n, l) => n + l.length, 0);

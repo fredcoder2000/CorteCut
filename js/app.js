@@ -4,7 +4,7 @@
 
 import { probeVideo, convertVideo, outSize } from "./convert.js";
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
-import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, capMigrate, capStyleFor, capPos, CAP_FONTS, ensureCapFont, captionThumb, ZOOM_DEFAULTS, zoomAt, zoomOf, zoomScale, zoomTarget, mediaIdOf, fitOf } from "./compose.js";
+import { retimeWords, defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, capMigrate, capStyleFor, capPos, CAP_FONTS, ensureCapFont, captionThumb, ZOOM_DEFAULTS, zoomAt, zoomOf, zoomScale, zoomTarget, mediaIdOf, fitOf } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
 import { decodeFile, computePeaks, drawPeaks, musicSegs } from "./audio.js";
 import { openMainAudio, fillPeaks } from "./mainaudio.js";
@@ -1921,11 +1921,14 @@ function capNeighbors(o, group = []){
   const caps = P.overlays.filter(x => x.kind === "caption" && x !== o && !skip.has(x) && (x.track || 0) === (o.track || 0));
   const prev = caps.filter(x => x.start + x.dur <= o.start + TOUCH).sort((a, b) => (b.start + b.dur) - (a.start + a.dur))[0] || null;
   const next = caps.filter(x => x.start >= end - TOUCH).sort((a, b) => a.start - b.start)[0] || null;
-  const snap = x => x && { o: x, start: x.start, dur: x.dur, words: x.words ? JSON.parse(JSON.stringify(x.words)) : null };
-  return { prev: snap(prev), next: snap(next), rollPrev: !!prev && Math.abs(prev.start + prev.dur - o.start) <= TOUCH, rollNext: !!next && Math.abs(next.start - end) <= TOUCH, words: o.words ? JSON.parse(JSON.stringify(o.words)) : null };
+  const snap = x => x && { o: x, start: x.start, dur: x.dur, words: x.words ? JSON.parse(JSON.stringify(x.words)) : null, ref: x.ref ? JSON.parse(JSON.stringify(x.ref)) : null };
+  return { prev: snap(prev), next: snap(next), rollPrev: !!prev && Math.abs(prev.start + prev.dur - o.start) <= TOUCH, rollNext: !!next && Math.abs(next.start - end) <= TOUCH, words: o.words ? JSON.parse(JSON.stringify(o.words)) : null, ref: o.ref ? JSON.parse(JSON.stringify(o.ref)) : null };
 }
 /* o começo da legenda mudou: os tempos por palavra (contados do começo) acompanham, para a fala continuar no mesmo lugar */
-function shiftWords(o, words0, delta){ if (words0) o.words = words0.map(w => ({ ...w, t: r3(Math.max(0, w.t - delta)) })); }
+function shiftWords(o, words0, delta, ref0){
+  if (words0) o.words = words0.map(w => ({ ...w, t: r3(Math.max(0, w.t - delta)) }));
+  if (ref0) o.ref = ref0.map(w => ({ ...w, t: r3(Math.max(0, w.t - delta)) }));
+}
 /* ---- arrastar itens ---- */
 let drag = null;
 itemsLayer.addEventListener("pointerdown", e => {
@@ -2050,14 +2053,14 @@ itemsLayer.addEventListener("pointermove", e => {
         if (s !== sn) snapped = null;
       }
       o.start = r3(s); o.dur = r3(g.start + g.dur - s); if (o.kind === "video") o.in = r3((g.in || 0) + (s - g.start));
-      if (drag.cap) shiftWords(o, drag.cap.words, o.start - g.start);
+      if (drag.cap) shiftWords(o, drag.cap.words, o.start - g.start, drag.cap.ref);
       previewT = o.start + 0.01;
     } else if (drag.part === "r"){
       let end = clamp(g.start + g.dur + dt, g.start + MIN_CLIP, g.start + maxLen - (o.in || 0));
       const sn = snapT(end, drag.pts); if (sn != null && sn > g.start + MIN_CLIP){ end = sn; snapped = sn; }
       if (drag.cap?.next){
         const nx = drag.cap.next, nEnd = nx.start + nx.dur;
-        if (drag.cap.rollNext && snapOn && !e.altKey){ end = Math.min(end, nEnd - MIN_CLIP); nx.o.start = r3(end); nx.o.dur = r3(nEnd - end); shiftWords(nx.o, nx.words, end - nx.start); }   // emenda: a seguinte começa onde esta termina
+        if (drag.cap.rollNext && snapOn && !e.altKey){ end = Math.min(end, nEnd - MIN_CLIP); nx.o.start = r3(end); nx.o.dur = r3(nEnd - end); shiftWords(nx.o, nx.words, end - nx.start, nx.ref); }   // emenda: a seguinte começa onde esta termina
         else { if (nx.o.start !== nx.start){ nx.o.start = nx.start; nx.o.dur = nx.dur; if (nx.words) nx.o.words = JSON.parse(JSON.stringify(nx.words)); } end = Math.min(end, nx.start); }
         if (end !== sn) snapped = null;
       }
@@ -2291,6 +2294,7 @@ function splitOverlayAt(o, T){
   if (o.kind === "caption" && Array.isArray(o.words)){
     const A = o.words.filter(w => w.t < cut), B = o.words.filter(w => w.t >= cut).map(w => ({ ...w, t: r3(w.t - cut) }));
     if (A.length && B.length){ o.words = A; b.words = B; o.text = A.map(w => w.w).join(" "); b.text = B.map(w => w.w).join(" "); }
+    delete o.ref; delete b.ref;                                  // as metades passam a ter as suas próprias palavras de referência
   }
   o.dur = r3(cut); P.overlays.push(b);
   normalize(); commit(); renderTimeline(); renderInspector(); player.invalidate(); return true;
@@ -2693,7 +2697,10 @@ function bindInspector(){
       else if (t === "num"){ v = parseFloat(el.value); if (!Number.isFinite(v)) return; }
       else v = el.value;
       o[k] = v;
-      if (k === "text" && o.kind === "caption") delete o.words;     // texto editado: tempos por palavra deixam de valer
+      if (k === "text" && o.kind === "caption" && (o.words || o.ref)){   // texto editado: os tempos por palavra são recalculados (texto novo + tamanho do bloco)
+        if (!o.ref) o.ref = JSON.parse(JSON.stringify(o.words));         // ref = palavras da transcrição, guardadas na 1ª edição
+        const w = retimeWords(o.ref, v, o.dur); if (w) o.words = w; else delete o.words;
+      }
       normalize(); renderTimeline(); fillInspectorOutputs();
       if (sel?.type === "music" && (k === "vol")) {}
       player.seek(player.T);
