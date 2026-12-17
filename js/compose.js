@@ -175,7 +175,9 @@ function drawMain(ctx, el, fr){
    amount = escala no fim do zoom (1,08 = 8% mais perto) · follow = "face" (rosto do corte que está na tela), "center" ou "custom" (x, y)
    ease = "smooth" (acelera e desacelera) ou "linear". O ponto focal fica parado na tela enquanto o resto aproxima.
    Vale igual para os três formatos e vai junto na exportação. */
-export const ZOOM_DEFAULTS = { amount: 1.08, follow: "face", x: 0.5, y: 0.42, ease: "smooth" };
+/* from = escala na entrada do bloco (1 = sem zoom) · k0, k1 = trecho da curva de suavização que o bloco percorre
+   (0 → 1 no bloco inteiro; ao cortar um bloco em dois, cada metade fica com o seu trecho e o movimento continua igual) */
+export const ZOOM_DEFAULTS = { amount: 1.08, from: 1, k0: 0, k1: 1, follow: "face", x: 0.5, y: 0.42, ease: "smooth" };
 export function zoomOf(p, T){ for (const z of p.zooms || []) if (T >= z.start - 1e-6 && T < z.start + z.dur) return z; return null; }
 export function zoomTarget(clip, z){
   z = { ...ZOOM_DEFAULTS, ...z };
@@ -185,12 +187,17 @@ export function zoomTarget(clip, z){
 }
 /* escala do zoom z no instante T (0 → 1 ao longo do zoom inteiro, não de cada corte) */
 export function zoomScale(z, T){
-  const k = Math.max(0, Math.min(1, (T - z.start) / Math.max(1e-6, z.dur))), e = (z.ease || "smooth") === "linear" ? k : 0.5 - Math.cos(Math.PI * k) / 2;
-  return 1 + (z.amount - 1) * e;
+  const k = Math.max(0, Math.min(1, (T - z.start) / Math.max(1e-6, z.dur))), from = z.from ?? 1;
+  let e = k;
+  if ((z.ease || "smooth") !== "linear"){
+    const E = v => 0.5 - Math.cos(Math.PI * v) / 2, k0 = z.k0 ?? 0, k1 = z.k1 ?? 1, e0 = E(k0), e1 = E(k1);
+    e = Math.abs(e1 - e0) < 1e-6 ? k : (E(k0 + (k1 - k0) * k) - e0) / (e1 - e0);
+  }
+  return from + (z.amount - from) * e;
 }
 /* escala e ponto fixo (em px do quadro) no instante T, para o corte que está na tela; z = força um zoom (miniaturas) */
 export function zoomAt(p, T, clip, sw, sh, z = zoomOf(p, T)){
-  if (!z || !(z.amount > 1.0001) || !sw) return null;
+  if (!z || !(Math.max(z.amount, z.from ?? 1) > 1.0001) || !sw) return null;
   const r = sourceRect(frameOf(clip), sw, sh), tg = zoomTarget(clip, z);
   return { s: zoomScale(z, T), fx: Math.max(0, Math.min(W, r.x + tg.x * r.w)), fy: Math.max(0, Math.min(H, r.y + tg.y * r.h)) };
 }

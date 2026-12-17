@@ -1585,7 +1585,7 @@ function renderTimeline(forceWaves){
   for (const z of P.zooms || []){
     seen.add(z.id);
     const ze = itemEl(z.id, "zoom", "zoom"); place(ze, z.start, z.dur, "zoom");
-    ze.querySelector(".lbl").textContent = `⤢ +${Math.round((z.amount - 1) * 100)}% · ${z.follow === "face" ? "face" : z.follow === "custom" ? "point" : "center"}`;
+    ze.querySelector(".lbl").textContent = `⤢ ${z.from > 1.001 ? "+" + Math.round((z.from - 1) * 100) + "% → " : ""}+${Math.round((z.amount - 1) * 100)}% · ${z.follow === "face" ? "face" : z.follow === "custom" ? "point" : "center"}`;
   }
   for (const o of P.overlays){
     seen.add(o.id);
@@ -1734,10 +1734,9 @@ itemsLayer.addEventListener("pointerdown", e => {
   }
   e.preventDefault(); e.stopPropagation();
   const type = it.dataset.type, id = it.dataset.id;
-  if (type === "zoom" && tool === "razor") return;
   if (tool === "razor"){
     const T = timeAtX(e.clientX);
-    if (type === "clip") splitClipAt(T); else if (type === "ov") splitOverlayAt(P.overlays.find(o => o.id === id), T); else splitMusicAt(musicSegs(P).find(m => m.id === id), T);
+    if (type === "zoom") splitZoomAt(T, true); else if (type === "clip") splitClipAt(T); else if (type === "ov") splitOverlayAt(P.overlays.find(o => o.id === id), T); else splitMusicAt(musicSegs(P).find(m => m.id === id), T);
     return;
   }
   const sObj = { type, id };
@@ -2010,7 +2009,7 @@ function normalize(){
   const total = totalDuration(P), cend = P.clips.length ? clipsDuration(P) : 1e9;   // sem vídeo principal não há fim de corte para respeitar
   // zooms: dentro do vídeo principal, em ordem e sem um em cima do outro
   { const end = clipsDuration(P); P.zooms = P.zooms.filter(z => end > 0 && z.start < end - MIN_CLIP).sort((a, b) => a.start - b.start);
-    P.zooms.forEach((z, i) => { for (const k in ZOOM_DEFAULTS) if (z[k] == null) z[k] = ZOOM_DEFAULTS[k]; z.amount = clamp(+z.amount || 1, 1, 51); z.start = r3(clamp(z.start, i ? P.zooms[i - 1].start + P.zooms[i - 1].dur : 0, end - MIN_CLIP)); z.dur = r3(clamp(z.dur, MIN_CLIP, end - z.start)); });
+    P.zooms.forEach((z, i) => { for (const k in ZOOM_DEFAULTS) if (z[k] == null) z[k] = ZOOM_DEFAULTS[k]; z.amount = clamp(+z.amount || 1, 1, 51); z.from = clamp(+z.from || 1, 1, 51); z.start = r3(clamp(z.start, i ? P.zooms[i - 1].start + P.zooms[i - 1].dur : 0, end - MIN_CLIP)); z.dur = r3(clamp(z.dur, MIN_CLIP, end - z.start)); });
     P.zooms.forEach((z, i) => { const nx = P.zooms[i + 1]; if (nx && z.start + z.dur > nx.start) z.dur = r3(Math.max(MIN_CLIP, nx.start - z.start)); }); }
   for (const o of P.overlays){
     // imagem ou vídeo pode começar até no fim do último corte e passar dele (o projeto estica); o resto fica dentro do projeto
@@ -2049,11 +2048,22 @@ function redo(){ if (!fut.length) return; const s = fut.pop(); hist.push(s); res
 function syncUndo(){ $("undo").disabled = hist.length < 2; $("redo").disabled = !fut.length; }
 $("undo").addEventListener("click", undo); $("redo").addEventListener("click", redo);
 
+/* corta o bloco de zoom em T: a 1ª metade termina no valor que o zoom tinha ali e a 2ª começa nele, então o movimento não muda */
+function splitZoomAt(T, solo){
+  const z = (P.zooms || []).find(z => T > z.start + MIN_CLIP && T < z.start + z.dur - MIN_CLIP); if (!z) return false;
+  const sc = +zoomScale(z, T).toFixed(4), k0 = z.k0 ?? 0, k1 = z.k1 ?? 1, kc = k0 + (k1 - k0) * (T - z.start) / z.dur;
+  const b = { ...z, id: uid(), start: r3(T), dur: r3(z.start + z.dur - T), from: sc, k0: kc, k1 };
+  z.dur = r3(T - z.start); z.amount = sc; z.k1 = kc;
+  P.zooms.splice(P.zooms.indexOf(z) + 1, 0, b);
+  if (solo){ commit(); renderTimeline(); renderInspector(); player.invalidate(); }
+  return true;
+}
 function splitClipAt(T){
   const at = clipAt(P, T); if (!at) return false;
   const c = at.clip; if (at.src - c.in < MIN_CLIP || c.out - at.src < MIN_CLIP){ toast("Too close to the clip edge to split."); return false; }
   const b = { ...JSON.parse(JSON.stringify(c)), id: uid(), in: r3(at.src) };
   c.out = r3(at.src); P.clips.splice(at.idx + 1, 0, b);
+  splitZoomAt(T);                                                // o zoom é cortado junto, no mesmo ponto
   commit(); renderTimeline(); renderInspector(); player.seek(player.T); return true;
 }
 function splitOverlayAt(o, T){
@@ -2084,6 +2094,7 @@ function removeMusic(m){
 function splitAtPlayhead(all){
   const T = player.T, o = selObj();
   if (sel?.type === "music" && !all){ splitMusicAt(o, T); return; }
+  if (sel?.type === "zoom" && !all){ splitZoomAt(T, true); return; }
   if (all){ for (const m of musicSegs(P).filter(m => T > m.start && T < m.start + m.dur)) splitMusicAt(m, T); for (const x of P.overlays.filter(x => isActive(x, T))) splitOverlayAt(x, T); splitClipAt(T); return; }
   if (sel?.type === "ov" && o && splitOverlayAt(o, T)) return;
   splitClipAt(T);
@@ -2446,7 +2457,8 @@ function fillInspector(){
   insp.querySelectorAll("[data-captog]").forEach(b => b.setAttribute("aria-pressed", String(!!P.capStyle[b.dataset.captog])));
   if ((P.capStyle.anim || "pop") === "fade") insp.querySelector('[data-capanim="slide"]')?.setAttribute("aria-pressed", "true");   // projetos antigos com Fade up
   insp.querySelectorAll("[data-fit]").forEach(b => b.setAttribute("aria-pressed", String(selObj() && fitOf(selObj(), fmt) === b.dataset.fit)));
-  { const zn = $("zAmtNum"), zo = objFor("zoom"); if (zn && zo && document.activeElement !== zn) zn.value = Math.round((zo.amount - 1) * 100); }
+  { const zn = $("zAmtNum"), zo = objFor("zoom"); if (zn && zo && document.activeElement !== zn) zn.value = Math.round((zo.amount - 1) * 100);
+    const zf = $("zFromNum"); if (zf && zo && document.activeElement !== zf) zf.value = Math.round(((zo.from ?? 1) - 1) * 100); }
   insp.querySelectorAll("[data-zfollow]").forEach(b => b.setAttribute("aria-pressed", String(objFor("zoom")?.follow === b.dataset.zfollow)));
   insp.querySelectorAll("[data-zease]").forEach(b => b.setAttribute("aria-pressed", String((objFor("zoom")?.ease || "smooth") === b.dataset.zease)));
   insp.querySelectorAll("[data-brand]").forEach(b => b.setAttribute("aria-pressed", String(selObj()?.L?.brand === b.dataset.brand)));
@@ -2628,7 +2640,7 @@ function renderInspector(){
     for (const k in ZOOM_DEFAULTS) if (o[k] == null) o[k] = ZOOM_DEFAULTS[k];
     const zc = clipAt(P, Math.min(o.start + 0.001, clipsDuration(P) - 0.001))?.clip;
     html = `<h3><i style="background:var(--orange)"></i>Zoom</h3>
-      <div class="zamt"><b>+</b><input id="zAmtNum" type="number" min="0" step="1" inputmode="numeric" aria-label="Zoom amount in percent (type any value)"><b>%</b><span>closer at the end · type any value</span></div>
+      <div class="zamt"><b>+</b><input id="zFromNum" type="number" min="0" step="1" inputmode="numeric" aria-label="Zoom at the start of the block, in percent"><b>%</b><b class="zto" aria-hidden="true">→</b><b>+</b><input id="zAmtNum" type="number" min="0" step="1" inputmode="numeric" aria-label="Zoom amount in percent (type any value)"><b>%</b><span>start → end of the block · type any value</span></div>
       ${range("amount", "Zoom amount (slider up to +300%)", 1, 4, 0.01, "zoom", "zoom%")}
       <div class="zthumbs"><figure><canvas id="zThA"></canvas><figcaption>Start</figcaption></figure><span class="zarrow" aria-hidden="true">→</span><figure><canvas id="zThB"></canvas><figcaption>End</figcaption></figure></div>
       <div class="sec"><b>Focal point</b>
@@ -2815,8 +2827,8 @@ function bindExtras(o){
   on("zAllCuts", () => { const z = selObj(); P.zooms = [z]; z.start = 0; z.dur = r3(clipsDuration(P)); normalize(); commit(); renderTimeline(); renderInspector(); player.invalidate(); toast("One continuous zoom over the whole video.", "ok"); });
   on("zDel", () => deleteSelected(false));
   on("zPreview", () => { const z = selObj(); zoomPlay(z); });
-  { const zn = $("zAmtNum"); if (zn){
-      const put = final => { const z = selObj(); if (sel?.type !== "zoom" || !z) return; const v = parseFloat(zn.value); if (!Number.isFinite(v)) return; z.amount = +(1 + clamp(v, 0, 5000) / 100).toFixed(4); if (final){ commit(); renderTimeline(); } fillInspector(); player.invalidate(); zoomThumbs(); };
+  for (const [zid, zkey] of [["zAmtNum", "amount"], ["zFromNum", "from"]]){ const zn = $(zid); if (zn){
+      const put = final => { const z = selObj(); if (sel?.type !== "zoom" || !z) return; const v = parseFloat(zn.value); if (!Number.isFinite(v)) return; z[zkey] = +(1 + clamp(v, 0, 5000) / 100).toFixed(4); if (final){ commit(); renderTimeline(); } fillInspector(); player.invalidate(); zoomThumbs(); };
       zn.addEventListener("input", () => put(false)); zn.addEventListener("change", () => put(true)); } }
   if (sel?.type === "zoom") zoomThumbs();
   on("zFindFace", async () => {
