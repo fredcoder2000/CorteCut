@@ -466,8 +466,11 @@ $("cutTable").addEventListener("click", e => {
 /* atalhos da janela de importar (fora dos campos de texto) */
 document.addEventListener("keydown", e => {
   if ($("importDlg").hidden || !P.source || importBusy || !$("convDlg").hidden) return;
-  if (e.target.closest("input, textarea, select, [contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
+  // + e −: zoom no gráfico de volume (valem também com o foco numa caixa de seleção ou num botão)
+  if (!$("gapBox").hidden && ["+", "=", "add", "-", "_", "subtract"].includes(k) && !e.target.closest("input:not([type=checkbox]), textarea, select, [contenteditable]")){ gapZoom(k === "+" || k === "=" || k === "add" ? 1.6 : 1 / 1.6); e.preventDefault(); return; }
+  if (e.target.closest("input, textarea, select, [contenteditable]")) return;
   if (k === "i") logMark("in", e.shiftKey);
   else if (k === "o") logMark("out");
   else if (k === " " || k === "k"){ if (e.target.closest("button") && k === " ") return; logToggle(); }
@@ -557,7 +560,7 @@ $("build").addEventListener("click", () => build());
 /* ---------- corte automático de respiros ----------
    O som dos trechos a importar vira um envelope (volume médio, 100 valores por segundo). Tudo que fica acima do
    threshold é fala e é mantido; silêncio mais longo que a "pausa mínima" é cortado, deixando a "margem" de cada lado. */
-const gap = { thr: -35, minPause: 0.4, pad: 0.1, raw: null, env: null, done: [], file: null, job: 0, busy: false, touched: false, keeps: [], prev: false, pi: 0 };
+const gap = { z: 1, off: 0, thr: -35, minPause: 0.4, pad: 0.1, raw: null, env: null, done: [], file: null, job: 0, busy: false, touched: false, keeps: [], prev: false, pi: 0 };
 const GAP_DB = 70;                                            // o gráfico vai de 0 dB (topo) a −70 dB (base)
 function gapRanges(){
   const d = P.source?.duration || 0; if (!d) return [];
@@ -629,10 +632,21 @@ function gapSuggest(){
 }
 const gapAxis = () => { const R = gapRanges(); return { R, total: R.reduce((x, r) => x + r.b - r.a, 0) }; };
 function gapPosOf(t){ const { R, total } = gapAxis(); let p = 0; for (const r of R){ if (t >= r.a && t <= r.b) return (p + t - r.a) / total; p += r.b - r.a; } return -1; }
-function gapTimeAt(f){ const { R, total } = gapAxis(); let p = f * total; for (const r of R){ if (p <= r.b - r.a) return r.a + p; p -= r.b - r.a; } return R.length ? R.at(-1).b : 0; }
+/* zoom do gráfico: z = quantas vezes aproximado, off = fração do eixo que fica na borda esquerda */
+function gapZoom(f, at){
+  const { total } = gapAxis(), zMax = Math.max(1, total / 1.5), z0 = gap.z;       // no máximo, ~1,5 s na largura do gráfico
+  const head = gapPosOf(srcVideo.currentTime || 0);
+  const c = at ?? (head >= gap.off && head <= gap.off + 1 / z0 ? head : gap.off + 0.5 / z0);   // aproxima em volta do cursor de reprodução, se ele estiver à vista
+  const k = (c - gap.off) * z0;                                 // posição do ponto fixo na tela (0..1)
+  gap.z = clamp(z0 * f, 1, zMax); gap.off = clamp(c - k / gap.z, 0, 1 - 1 / gap.z);
+  $("gapZoomOut").disabled = gap.z <= 1.001; $("gapZoomIn").disabled = gap.z >= zMax - 1e-3;
+  gapUpdate();
+}
+function gapTimeAt(x){ const { R, total } = gapAxis(), f = clamp(gap.off + x / gap.z, 0, 1); let p = f * total; for (const r of R){ if (p <= r.b - r.a) return r.a + p; p -= r.b - r.a; } return R.length ? R.at(-1).b : 0; }
 function gapUpdate(){
   if ($("gapBox").hidden) return;
   const { R, total } = gapAxis(); gap.keeps = R.map(r => gapSegs(r.a, r.b));
+  gap.z = clamp(gap.z, 1, Math.max(1, total / 1.5)); gap.off = clamp(gap.off, 0, 1 - 1 / gap.z);
   const kept = gap.keeps.flat().reduce((x, r) => x + r[1] - r[0], 0), nSeg = gap.keeps.flat().length;
   $("gapSum").textContent = gap.env && gap.done.length ? `corta ${Math.max(0, total - kept).toFixed(1)} s · fica ${fmtTime(kept, 1)} em ${nSeg} trecho${nSeg === 1 ? "" : "s"}` : "";
   const ln = $("gapLine"); ln.style.top = (-gap.thr / GAP_DB * 100) + "%"; ln.setAttribute("aria-valuenow", gap.thr);
@@ -646,8 +660,8 @@ function gapUpdate(){
   const css = getComputedStyle(document.documentElement), on = css.getPropertyValue("--accent").trim() || "#0ae448", off = "rgba(255,255,255,.2)";
   let p0 = 0;
   R.forEach((r, ri) => {
-    const x0 = p0 / total * w, x1 = (p0 + r.b - r.a) / total * w, ks = gap.keeps[ri]; let ki = 0;
-    for (let x = Math.floor(x0); x < x1; x++){
+    const x0 = (p0 / total - gap.off) * gap.z * w, x1 = ((p0 + r.b - r.a) / total - gap.off) * gap.z * w, ks = gap.keeps[ri]; let ki = 0;
+    for (let x = Math.max(0, Math.floor(x0)); x < Math.min(w, x1); x++){
       const ta = r.a + Math.max(0, (x - x0)) / (x1 - x0) * (r.b - r.a), tb = r.a + Math.min(x1 - x0, x + 1 - x0) / (x1 - x0) * (r.b - r.a);
       let m = 0; for (let i = Math.floor(ta * 100), e = Math.max(i + 1, Math.ceil(tb * 100)); i < e && i < gap.env.length; i++) if (gap.env[i] > m) m = gap.env[i];
       const db = 20 * Math.log10(Math.max(1e-5, m)), y = clamp(-db / GAP_DB, 0, 1) * h, tm = (ta + tb) / 2;
@@ -657,7 +671,7 @@ function gapUpdate(){
       g.fillStyle = keep ? on : off;
       g.fillRect(x, y, 1, h - y);
     }
-    if (ri){ g.fillStyle = "rgba(255,255,255,.55)"; g.fillRect(Math.round(x0), 0, 1, h); }
+    if (ri && x0 >= 0 && x0 < w){ g.fillStyle = "rgba(255,255,255,.55)"; g.fillRect(Math.round(x0), 0, 1, h); }
     p0 += r.b - r.a;
   });
 }
@@ -665,11 +679,20 @@ let gapTimer = 0;
 function gapCutsChanged(){ if (!$("gapOn")?.checked) return; clearTimeout(gapTimer); gapTimer = setTimeout(() => { gapUpdate(); gapAnalyze(); }, 350); }
 function gapTick(t){
   if ($("gapBox").hidden) return;
-  const f = gapPosOf(t), hd = $("gapHead"); hd.hidden = f < 0; if (f >= 0) hd.style.left = (f * 100) + "%";
-  if (!gap.prev) return;
-  const ks = gap.keeps.flat();
-  if (srcVideo.paused || !ks.length){ gapStopPrev(); return; }
-  if (t >= ks[gap.pi][1] - 0.03){ if (++gap.pi >= ks.length){ srcVideo.pause(); gapStopPrev(); return; } srcVideo.currentTime = ks[gap.pi][0]; }
+  const f = gapPosOf(t), hd = $("gapHead"), playing = !srcVideo.paused;
+  if (f >= 0 && gap.z > 1 && playing && (f < gap.off || f > gap.off + 0.92 / gap.z)){ gap.off = clamp(f - 0.1 / gap.z, 0, 1 - 1 / gap.z); gapUpdate(); }   // o gráfico aproximado acompanha a reprodução
+  const x = (f - gap.off) * gap.z; hd.hidden = f < 0 || x < 0 || x > 1; if (!hd.hidden) hd.style.left = (x * 100) + "%";
+  if (!playing){ if (gap.prev) gapStopPrev(); return; }
+  if (!gap.env || srcVideo.seeking) return;
+  // com "Cortar os respiros" ligado, tocar o vídeo aqui (play, Espaço, ▶ de um corte) já pula o que será cortado
+  const R = gapRanges(), ri = R.findIndex(r => t >= r.a - 0.02 && t < r.b);
+  if (ri < 0 || !gap.done.some(d => d[0] <= t + 0.02 && d[1] > t)) return;       // fora dos cortes, ou trecho ainda não analisado: toca normal
+  const ks = gap.keeps[ri] || [], k = ks.find(k => t < k[1] - 0.03);
+  if (k && t >= k[0] - 0.03) return;                           // dentro de um trecho mantido
+  if (k){ srcVideo.currentTime = k[0]; return; }               // num respiro: pula para a próxima fala
+  if (gap.prev){                                               // fim do corte: a prévia segue para o corte seguinte da lista
+    const nx = gap.keeps[ri + 1]?.[0]; if (nx) srcVideo.currentTime = nx[0]; else { srcVideo.pause(); gapStopPrev(); }
+  } else if (R[ri].b < (P.source?.duration || 0) - 0.1 && (stopAt == null || stopAt > R[ri].b)) srcVideo.currentTime = R[ri].b;
 }
 function gapStopPrev(){ gap.prev = false; $("gapPlay").textContent = "▶ Ouvir sem os respiros"; }
 function gapSetThr(v, final){ gap.thr = Math.round(clamp(v, -GAP_DB, 0)); gap.touched = true; gapUpdate(); }
@@ -680,11 +703,13 @@ $("gapPad").addEventListener("input", e => { const v = parseFloat(e.target.value
 $("gapAuto").addEventListener("click", () => { gapSuggest(); gap.touched = false; gapUpdate(); });
 $("gapPlay").addEventListener("click", () => {
   if (gap.prev){ srcVideo.pause(); gapStopPrev(); return; }
-  const ks = gap.keeps.flat(); if (!ks.length || !gap.env) return;
-  const t = srcVideo.currentTime; let i = ks.findIndex(k => t >= k[0] - 0.01 && t < k[1] - 0.1); if (i < 0) i = 0;
-  gap.pi = i; if (t < ks[i][0] || t >= ks[i][1]) srcVideo.currentTime = ks[i][0];
-  stopAt = null; gap.prev = true; $("gapPlay").textContent = "❚❚ Parar"; srcVideo.play();
+  const R = gapRanges(), t = srcVideo.currentTime; if (!R.length) return;
+  const last = gap.keeps.at(-1)?.at(-1);
+  if (!R.some(r => t >= r.a - 0.02 && t < r.b - 0.1) || (last && t >= last[1] - 0.1)) srcVideo.currentTime = gap.keeps[0]?.[0]?.[0] ?? R[0].a;   // fora dos cortes ou no fim: começa do início
+  stopAt = null; gap.prev = true; $("gapPlay").textContent = "❚❚ Parar"; srcVideo.play().catch(() => gapStopPrev());
 });
+$("gapZoomIn").addEventListener("click", () => gapZoom(1.6));
+$("gapZoomOut").addEventListener("click", () => gapZoom(1 / 1.6));
 { const box = $("gapGraph"); let mode = null;
   const yDb = e => { const r = box.getBoundingClientRect(); return -clamp((e.clientY - r.top) / r.height, 0, 1) * GAP_DB; };
   box.addEventListener("pointerdown", e => {
@@ -692,6 +717,11 @@ $("gapPlay").addEventListener("click", () => {
     mode = near || e.target.closest(".gthr") ? "thr" : "seek"; box.setPointerCapture(e.pointerId); e.preventDefault();
     if (mode === "seek"){ gapStopPrev(); stopAt = null; srcVideo.currentTime = gapTimeAt(clamp((e.clientX - r.left) / r.width, 0, 1)); }
   });
+  box.addEventListener("wheel", e => {                           // rolagem: zoom em volta do mouse · Shift ou rolagem lateral: anda pelo gráfico
+    e.preventDefault(); const r = box.getBoundingClientRect();
+    if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)){ gap.off = clamp(gap.off + (e.deltaX || e.deltaY) / r.width / gap.z, 0, 1 - 1 / gap.z); gapUpdate(); }
+    else gapZoom(e.deltaY < 0 ? 1.25 : 0.8, gap.off + clamp((e.clientX - r.left) / r.width, 0, 1) / gap.z);
+  }, { passive: false });
   box.addEventListener("pointermove", e => {
     if (!mode) return; const r = box.getBoundingClientRect();
     if (mode === "thr") gapSetThr(yDb(e)); else srcVideo.currentTime = gapTimeAt(clamp((e.clientX - r.left) / r.width, 0, 1));
