@@ -505,3 +505,24 @@ body>.picklist{box-shadow:0 20px 50px rgba(0,0,0,.55)}
 .gapctl{margin-top:8px;gap:8px 12px;flex-wrap:wrap;align-items:center}
 .gapctl label{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);white-space:nowrap}
 .gapctl input[type=number]{width:66px;padding:5px 7px}
+/* tela inicial */
+.welcome{position:fixed;left:0;right:0;bottom:0;top:var(--top-h,76px);z-index:40;overflow:auto;padding:clamp(20px,5vh,56px) clamp(16px,4vw,48px) 40px;
+  background:radial-gradient(700px 380px at 50% 0,rgba(var(--accent-rgb),.10),transparent),var(--bg)}
+.welcome[hidden]{display:none}
+.welcome.over{background:radial-gradient(700px 380px at 50% 0,rgba(var(--accent-rgb),.22),transparent),var(--bg)}
+.winner{max-width:1040px;margin:0 auto}
+.welcome h2{font-size:clamp(26px,3.4vw,40px);letter-spacing:-.03em;margin:0}
+.welcome .wsub{color:var(--muted);margin:6px 0 24px}
+.welcome h3{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:32px 0 12px}
+.wacts{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:12px}
+.wcard{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:20px;min-height:150px;border-radius:var(--r2);background:var(--s2);border:1px solid var(--line2);text-align:left;color:var(--fg)}
+.wcard:hover{border-color:var(--accent-bright);transform:none}
+.wcard i{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--s3);margin-bottom:auto}
+.wcard svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.wcard strong{font-size:18px;letter-spacing:-.01em;margin-top:14px}
+.wcard span{font-size:13px;font-weight:500;color:var(--muted)}
+.wcard.main{background:var(--accent);border-color:transparent;color:var(--accent-fg)}
+.wcard.main i{background:rgba(0,0,0,.16)}.wcard.main span{color:inherit;opacity:.78}
+.wcard.main:hover{background:var(--accent-2,var(--accent-bright))}
+.welcome .rec{background:var(--s2)}
+@media (max-width:760px){.wacts{grid-template-columns:1fr}.wcard{min-height:0}}

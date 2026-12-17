@@ -84,11 +84,13 @@ function setView(n){
   document.querySelectorAll("#tabs .tab").forEach(b => { if (+b.dataset.view === n) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   if (n !== 2) player.pause();
   if (n === 2) requestAnimationFrame(() => { renderTimeline(); player.invalidate(); });
+  syncWelcome();
 }
 /* compatibilidade: 1 = popup de importação, 3 = popup de exportação */
 function goStep(n){ if (n === 1) return openImport(); if (n === 3) return openExport(); setView(n === 4 || n === 5 ? n : 2); }
 $("tabs").addEventListener("click", e => {
   const b = e.target.closest(".tab"); if (!b) return;
+  if (b.id === "projNew"){ newProject(); return; }
   const n = +b.dataset.view;
   if (n === 4) openFooter(); else if (n === 5) openLetteringGen(); else setView(2);
 });
@@ -113,9 +115,15 @@ function openImport(){
 }
 $("railImport").addEventListener("click", openImport);
 $("bigAdd").addEventListener("click", () => $("fileSource").click());
+/* tela inicial: aparece na aba Edit enquanto não há projeto aberto */
+function syncWelcome(){
+  const w = $("emptyState"), show = !built && view === 2;
+  w.hidden = !show; if (show) renderRecent();
+}
+{ const top = document.querySelector("header.top"), put = () => document.documentElement.style.setProperty("--top-h", Math.round(top.getBoundingClientRect().height + 2) + "px"); put(); new ResizeObserver(put).observe(top); }
 function setBuilt(v){
   built = v; syncOffline();
-  $("emptyState").hidden = v; $("openExport").disabled = !v; $("projSave").disabled = !v; $("insp").hidden = !v;
+  syncWelcome(); $("openExport").disabled = !v; $("projSave").disabled = !v; $("insp").hidden = !v;
 }
 
 /* ================= projeto sem vídeo principal: fundo preto, só camadas e áudio ================= */
@@ -3357,23 +3365,50 @@ window.addEventListener("pagehide", () => { if (built) autosave(); });
 /* ---------- abrir projeto: popup com os recentes e área para soltar um .zip ---------- */
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "agora" : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} dia${m >= 2880 ? "s" : ""}`; };
 async function renderRecent(){
-  const list = await listRecent(), g = $("recentGrid");
-  g.innerHTML = list.length ? list.map(r => `<div class="rec" data-rec="${esc(r.id)}" role="button" tabindex="0">
+  const list = (await listRecent()).slice(0, 5);
+  const html = list.length ? list.map(r => `<div class="rec" data-rec="${esc(r.id)}" role="button" tabindex="0">
       <div class="th" style="${r.thumb ? `background-image:url(${esc(r.thumb)})` : ""}"></div>
       <b>${esc(r.name || "Projeto")}${r.id === projId && built ? ' <span class="tag ok">aberto</span>' : ""}</b>
       <span>${r.clips || 0} corte${r.clips === 1 ? "" : "s"} · ${fmtTime(r.dur || 0)} · ${ago(r.updatedAt)}</span>
       <span title="${esc(r.sourceName || "")}">${esc(r.sourceName || "")}</span>
       <button class="rdel" data-recdel="${esc(r.id)}" aria-label="Apagar ${esc(r.name || "projeto")} dos recentes">×</button>
     </div>`).join("") : `<div class="recnone">Nenhum projeto recente ainda. Os projetos passam a aparecer aqui sozinhos, conforme você edita.</div>`;
+  $("recentGrid").innerHTML = html; $("welcomeRecent").innerHTML = html;
 }
 async function openOpenDialog(){ if (built){ try { await autosave(); } catch (e) {} } openModal("openDlg"); renderRecent(); }
 $("projOpen").addEventListener("click", openOpenDialog);
-$("recentGrid").addEventListener("click", async e => {
-  const d = e.target.closest("[data-recdel]");
-  if (d){ e.stopPropagation(); if (confirm("Apagar este projeto dos recentes?")){ try { await deleteRecent(d.dataset.recdel); } catch (err) {} if (d.dataset.recdel === projId) projId = uid(); renderRecent(); } return; }
-  const c = e.target.closest("[data-rec]"); if (c) openRecent(c.dataset.rec);
-});
-$("recentGrid").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches(".rec")){ e.preventDefault(); openRecent(e.target.dataset.rec); } });
+for (const g of [$("recentGrid"), $("welcomeRecent")]){
+  g.addEventListener("click", async e => {
+    const d = e.target.closest("[data-recdel]");
+    if (d){ e.stopPropagation(); if (confirm("Apagar este projeto dos recentes?")){ try { await deleteRecent(d.dataset.recdel); } catch (err) {} if (d.dataset.recdel === projId) projId = uid(); renderRecent(); } return; }
+    const c = e.target.closest("[data-rec]"); if (c) openRecent(c.dataset.rec);
+  });
+  g.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches(".rec")){ e.preventDefault(); openRecent(e.target.dataset.rec); } });
+}
+/* tela inicial: abrir .zip, soltar um vídeo ou um projeto em qualquer ponto dela */
+$("wZip").addEventListener("click", () => $("fileProject").click());
+{ const w = $("emptyState");
+  w.addEventListener("dragover", e => { if (!e.dataTransfer.types.includes("Files")) return; e.preventDefault(); w.classList.add("over"); });
+  w.addEventListener("dragleave", e => { if (!w.contains(e.relatedTarget)) w.classList.remove("over"); });
+  w.addEventListener("drop", e => { e.preventDefault(); w.classList.remove("over"); const f = e.dataTransfer.files[0]; if (!f) return; if (/\.(zip|json)$/i.test(f.name)) openProject(f); else takeSource(f); });
+}
+/* projeto novo do zero: guarda o atual nos recentes, limpa tudo e volta para a tela inicial */
+async function newProject(){
+  if (!built){ setView(2); return; }
+  if (!confirm("Começar um projeto novo?\n\nO projeto atual continua salvo nos últimos projetos.")) return;
+  player.pause();
+  try { await autosave(); } catch (e) {}
+  if (P.source?.url) URL.revokeObjectURL(P.source.url);
+  P.source = null; P.blank = false; P.blankDur = 10; projId = null;
+  P.clips = []; P.overlays = []; P.music = null; P.musicMore = []; P.zooms = []; P.origVol = 1; P.origMute = false;
+  player.setSource(""); player.setMusic(null); mainBufPromise = null; mainPeaks = null; media.clear();
+  $("projName").value = ""; $("cutText").value = ""; $("drop").hidden = false; $("srcBox").hidden = true; setStatus($("s1Status"), "");
+  if ($("gapOn").checked){ $("gapOn").checked = false; $("gapBox").hidden = true; $("gapSum").textContent = ""; }
+  sel = null; hist = []; fut = []; clearTimeout(autoT);
+  normalize(); refreshCuts(); setBuilt(false); setView(2);
+  renderDock(); renderTimeline(true); renderInspector(); player.seek(0); player.invalidate();
+  log("info", "projeto novo: tela inicial");
+}
 const openDrop = $("openDrop");
 openDrop.addEventListener("click", () => $("fileProject").click());
 openDrop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); $("fileProject").click(); } });
