@@ -459,3 +459,14 @@ details.capsec>*+*{margin-top:9px}
 #logIn[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
 .cut[data-cut]{cursor:pointer}
 .cut.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+
+/* lista de cortes: rola acima de 10 cortes; arrastar pelo número muda a ordem */
+.cuttable{max-height:calc(10 * 49px + 9 * 6px + 2px);overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
+.cut .n{display:flex;align-items:center;gap:5px;cursor:grab}
+.cut .n:active{cursor:grabbing}
+.cut .n .grip{width:6px;height:12px;flex:none;opacity:.55;background:radial-gradient(circle,currentColor 1px,transparent 1.4px) 0 0/3px 4px}
+.cut{grid-template-columns:40px 128px 56px minmax(0,1fr) auto auto}
+.cut.dragging{opacity:.45}
+.cut.dropa{box-shadow:0 -3px 0 0 var(--accent-bright)}
+.cut.dropb{box-shadow:0 3px 0 0 var(--accent-bright)}
+body>.picklist{box-shadow:0 20px 50px rgba(0,0,0,.55)}

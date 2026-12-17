@@ -260,7 +260,7 @@ function refreshCuts(){
   } else {
     box.innerHTML = parsed.cuts.map((c, i) => `
       <div class="cut ${c.ok ? "" : "bad"} ${i === logSel ? "on" : ""}" data-cut="${i}">
-        <span class="n">${i + 1}</span>
+        <span class="n" draggable="true" data-draghandle="${i}" title="Arraste para mudar a ordem dos cortes na timeline"><i class="grip" aria-hidden="true"></i>${i + 1}</span>
         <span class="t">${fmtTime(c.start, 1)} → ${fmtTime(c.end, 1)}</span>
         <span class="d">${c.end > c.start ? (c.end - c.start).toFixed(1) + "s" : "—"}</span>
         <span class="l pick" title="${esc(c.label)}"><input type="text" data-cl="${i}" value="${esc(cutLet[i] ? entryName(cutLet[i]) : "")}" placeholder="Lettering do speaker (buscar no banco)" autocomplete="off" spellcheck="false" aria-label="Lettering do speaker no corte ${i + 1}" ${c.ok ? "" : "disabled"}></span>
@@ -290,13 +290,18 @@ function renderSpkList(){
   const res = searchDB(spkFor.value).slice(0, 30);
   spkPop.innerHTML = res.length ? res.map(e => `<button type="button" data-addspk="${esc(e.id)}"><b>${esc(entryName(e))}${e.local ? '<span class="tag">só neste navegador</span>' : ""}</b><span>${esc(String(e.L?.desc || "").split("\n")[0])}${e.L?.crmNum ? " · CRM " + esc(e.L.crmUF || "") + " " + esc(e.L.crmNum) : ""}</span></button>`).join("")
     : `<div class="none">${db.loaded ? (db.items.length ? "Nenhum lettering com esse nome." : "O banco ainda está vazio. Crie letterings na aba Lettering e clique em Salvar no banco.") : "Carregando o banco…"}</div>`;
-  spkFor.parentElement.appendChild(spkPop); spkPop.hidden = false;
+  // a lista de cortes rola: a busca abre por cima de tudo, presa ao campo
+  document.body.appendChild(spkPop); spkPop.hidden = false;
+  const r = spkFor.getBoundingClientRect(), w = Math.min(420, innerWidth - 16), below = innerHeight - r.bottom > 240 || r.top < 240;
+  Object.assign(spkPop.style, { position: "fixed", zIndex: 400, width: w + "px", left: clamp(r.right - w, 8, innerWidth - w - 8) + "px", right: "auto", maxHeight: "230px", overflowY: "auto",
+    top: below ? (r.bottom + 4) + "px" : "auto", bottom: below ? "auto" : (innerHeight - r.top + 4) + "px" });
 }
 $("cutTable").addEventListener("focusin", e => { const inp = e.target.closest("[data-cl]"); if (!inp) return; spkFor = inp; inp.select(); renderSpkList(); if (!db.loaded) loadDB().then(renderSpkList).catch(() => {}); });
 $("cutTable").addEventListener("input", e => { const inp = e.target.closest("[data-cl]"); if (!inp) return; spkFor = inp; if (!inp.value.trim()) delete cutLet[+inp.dataset.cl]; renderSpkList(); });
 $("cutTable").addEventListener("focusout", e => { const inp = e.target.closest("[data-cl]"); if (!inp) return;
   setTimeout(() => { if (spkFor === inp){ spkPop.hidden = true; spkFor = null; } const en = cutLet[+inp.dataset.cl]; inp.value = en ? entryName(en) : ""; }, 180); });   // texto solto, sem escolher da lista, não adiciona nada
 spkPop.addEventListener("mousedown", e => e.preventDefault());
+$("cutTable").addEventListener("scroll", () => { if (!spkPop.hidden && spkFor) spkFor.blur(); }, { passive: true });
 spkPop.addEventListener("click", e => {
   const b = e.target.closest("[data-addspk]"); if (!b || !spkFor) return;
   const en = db.items.find(x => x.id === b.dataset.addspk); if (!en) return;
@@ -322,23 +327,43 @@ let logSel = null, logIn = null, logDrag = null;
 const logTC = t => { t = Math.max(0, Math.round(t * 10) / 10); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = (t % 60).toFixed(1).padStart(4, "0"), p2 = n => String(n).padStart(2, "0"); return (h ? h + ":" + p2(m) : p2(m)) + ":" + sec; };
 const logDur = () => P.source?.duration || srcVideo.duration || 0;
 function logWrite(lines){ $("cutText").value = lines.join("\n"); refreshCuts(); }
+/* a lista está em ordem de tempo? (se a pessoa arrastou um corte para fora de ordem, a ordem dela é respeitada) */
+const logSorted = () => parsed.cuts.every((c, i, a) => !i || a[i - 1].start <= c.start + 1e-6);
+/* Reordena os cortes: order = índices antigos na ordem nova. As linhas de corte trocam de lugar entre si (o resto do texto fica),
+   os números "N." ficam sempre em sequência e os letterings escolhidos e a seleção acompanham os cortes. */
+function logReorder(order){
+  const lines = $("cutText").value.split("\n"), slots = parsed.cuts.map(c => c.line - 1), src = order.map(i => lines[parsed.cuts[i].line - 1]);
+  slots.forEach((ln, k) => { lines[ln] = /^\s*\d+[.)]/.test(src[k]) ? src[k].replace(/^(\s*)\d+([.)])/, (m, sp, pt) => sp + (k + 1) + pt) : src[k]; });
+  const lets = order.map(i => cutLet[i]); for (const k in cutLet) delete cutLet[k]; lets.forEach((v, k) => { if (v) cutLet[k] = v; });
+  if (logSel != null) logSel = order.indexOf(logSel);
+  logWrite(lines);
+}
+/* volta para a ordem de tempo (usado depois de marcar ou ajustar, quando a lista já estava em ordem) */
+function logSortByTime(){
+  const order = parsed.cuts.map((c, i) => i).sort((a, b) => parsed.cuts[a].start - parsed.cuts[b].start || a - b);
+  if (order.some((v, i) => v !== i)) logReorder(order); else logReorder(order);   // mesmo em ordem, renumera
+}
 function logLine(n, start, end, label){ return `${n}. ${logTC(start)}–${logTC(end)}${label ? " — " + label : ""}`; }
-function logSetCut(i, start, end){
+function logSetCut(i, start, end, sort = true){
   const c = parsed.cuts[i]; if (!c) return;
+  const was = logSorted();
   const lines = $("cutText").value.split("\n"); lines[c.line - 1] = logLine(i + 1, start, end, c.label); logWrite(lines);
+  if (sort && was && !logSorted()) logSortByTime();
 }
 function logAddCut(start, end){
   const lines = $("cutText").value.replace(/\s+$/, "").split("\n").filter((l, i, a) => l.trim() || a.length > 1);
   if (lines.length === 1 && !lines[0].trim()) lines.length = 0;
+  const was = logSorted();
   lines.push(logLine(parsed.cuts.length + 1, start, end, "")); logWrite(lines);
+  if (was) logSortByTime();                                     // lista em ordem de tempo: o corte novo entra no lugar dele e tudo é renumerado
 }
 function logDelCut(i){
   const c = parsed.cuts[i]; if (!c) return;
   const lines = $("cutText").value.split("\n"); lines.splice(c.line - 1, 1);
   for (let k = i; k < parsed.cuts.length; k++) cutLet[k] = cutLet[k + 1];        // os letterings escolhidos acompanham os cortes seguintes
   if (logSel === i) logSel = null; else if (logSel > i) logSel--;
-  let n = 0; for (let k = 0; k < lines.length; k++) if (/^\s*\d+[.)]\s/.test(lines[k])) lines[k] = lines[k].replace(/^(\s*)\d+([.)])/, (m, sp, pt) => sp + (++n) + pt);   // renumera as linhas "N."
   logWrite(lines);
+  logReorder(parsed.cuts.map((c, k) => k));                     // renumera as linhas "N." em sequência
 }
 function logMark(which, adjust = false){
   if (!P.source) return;
@@ -399,7 +424,7 @@ const logAt = e => { const r = logStrip.getBoundingClientRect(); return clamp((e
 logStrip.addEventListener("pointerdown", e => {
   if (!P.source) return;
   const blk = e.target.closest("[data-blk]"), edge = e.target.closest(".e");
-  if (blk && edge){ const i = +blk.dataset.blk; logSelect(i, false); logDrag = { i, side: edge.classList.contains("l") ? "l" : "r" }; }
+  if (blk && edge){ const i = +blk.dataset.blk; logSelect(i, false); logDrag = { i, side: edge.classList.contains("l") ? "l" : "r", sorted: logSorted() }; }
   else { if (blk) logSelect(+blk.dataset.blk, false); logDrag = { scrub: true }; srcVideo.pause(); logSeek(logAt(e)); }
   logStrip.setPointerCapture(e.pointerId); e.preventDefault();
 });
@@ -408,10 +433,28 @@ logStrip.addEventListener("pointermove", e => {
   const t = logAt(e);
   if (logDrag.scrub){ logSeek(t); return; }
   const c = parsed.cuts[logDrag.i]; if (!c) return;
-  if (logDrag.side === "l"){ const s0 = Math.min(t, c.end - MIN_CLIP); logSetCut(logDrag.i, s0, c.end); srcVideo.currentTime = s0; }
-  else { const e1 = Math.max(t, c.start + MIN_CLIP); logSetCut(logDrag.i, c.start, e1); srcVideo.currentTime = e1; }
+  if (logDrag.side === "l"){ const s0 = Math.min(t, c.end - MIN_CLIP); logSetCut(logDrag.i, s0, c.end, false); srcVideo.currentTime = s0; }
+  else { const e1 = Math.max(t, c.start + MIN_CLIP); logSetCut(logDrag.i, c.start, e1, false); srcVideo.currentTime = e1; }
 });
-for (const ev of ["pointerup", "pointercancel"]) logStrip.addEventListener(ev, () => { logDrag = null; });
+for (const ev of ["pointerup", "pointercancel"]) logStrip.addEventListener(ev, () => { const d = logDrag; logDrag = null; if (d && !d.scrub && d.sorted && !logSorted()) logSortByTime(); });
+/* lista: arrastar pelo número muda a ordem dos cortes (a timeline segue a ordem da lista) */
+let rowDrag = null;
+const cutTable = $("cutTable");
+cutTable.addEventListener("dragstart", e => { const h = e.target.closest("[data-draghandle]"); if (!h){ e.preventDefault(); return; } rowDrag = +h.dataset.draghandle; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/x-cut", String(rowDrag)); const row = h.closest(".cut"); row.classList.add("dragging"); try { e.dataTransfer.setDragImage(row, 20, 20); } catch (x) {} });
+const rowMark = (row, pos) => { cutTable.querySelectorAll(".dropa, .dropb").forEach(x => x.classList.remove("dropa", "dropb")); if (row) row.classList.add(pos); };
+cutTable.addEventListener("dragover", e => {
+  if (rowDrag == null) return; const row = e.target.closest("[data-cut]"); if (!row) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = "move";
+  const r = row.getBoundingClientRect(); rowMark(row, e.clientY < r.top + r.height / 2 ? "dropa" : "dropb");
+});
+cutTable.addEventListener("drop", e => {
+  if (rowDrag == null) return; e.preventDefault();
+  const row = e.target.closest("[data-cut]"), from = rowDrag; rowDrag = null; rowMark(null); if (!row) return;
+  const r = row.getBoundingClientRect(); let to = +row.dataset.cut + (e.clientY < r.top + r.height / 2 ? 0 : 1);
+  const order = parsed.cuts.map((c, i) => i); order.splice(from, 1); order.splice(to > from ? to - 1 : to, 0, from);
+  if (order.some((v, i) => v !== i)) logReorder(order);
+});
+cutTable.addEventListener("dragend", () => { rowDrag = null; rowMark(null); cutTable.querySelectorAll(".dragging").forEach(x => x.classList.remove("dragging")); });
 /* lista: clicar na linha seleciona o corte (e leva o vídeo ao começo dele); × apaga */
 $("cutTable").addEventListener("click", e => {
   const del = e.target.closest("[data-delcut]"); if (del){ logDelCut(+del.dataset.delcut); return; }

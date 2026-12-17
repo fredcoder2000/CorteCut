@@ -24,6 +24,7 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 - **Decupagem (marcar os cortes no vídeo):** na janela de importar, abaixo do vídeo, há uma faixa com o vídeo inteiro, o transporte e os botões **Entrada** e **Saída**.
   - Toque o vídeo e aperte **I** no começo do trecho e **O** no fim: o corte entra como uma linha nova na lista de cortes e como um bloco na faixa.
   - A lista em texto e as marcas são a mesma coisa: editar o texto move os blocos, e marcar ou arrastar reescreve a linha (a descrição da linha é preservada).
+  - **Ordem e numeração:** os cortes ficam em ordem de tempo e numerados em sequência (1, 2, 3…), mesmo quando são marcados fora de ordem. Para mudar a ordem na timeline, arraste a linha do corte pelo número (o pontilhado à esquerda): a timeline segue a ordem da lista. Depois de uma ordem manual, os cortes novos entram no fim. Os letterings escolhidos acompanham os cortes. A lista rola quando passa de 10 cortes.
   - **I sempre começa um corte novo**, mesmo com outro corte selecionado: marque I, vá até o fim do trecho e marque O.
   - Clique numa linha da lista ou num bloco para **selecionar o corte**: aí **O** ajusta a saída dele, **Shift+I** ajusta a entrada, e dá para arrastar as bordas do bloco. Esc tira a seleção; **×** (ou Delete) apaga o corte.
   - Atalhos, fora dos campos de texto: **I** / **O** marcam, **Espaço** ou **K** toca e pausa, **←** / **→** andam um quadro (com Shift, 1 s), **J** / **L** pulam 5 s. Há também velocidade de 0,5× a 3×. Clicar no vídeo toca e pausa.
