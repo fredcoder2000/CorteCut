@@ -4,13 +4,7 @@
 /* Layout: preview fixo à esquerda (palco + linha do tempo), painel de parâmetros rolável à direita; empilha no celular */
 /* Tokens de cor da INTERFACE (não do vídeo). Usam a identidade TribeMD: roxo #563f99, roxo secundário #b58fff,
    cinzas #2a2a2a / #7f7f7f e branco #f3f3f3. Há versão clara e escura, conforme o tema do sistema. */
-:root{
-  --bg:#f3f3f3; --panel:#ffffff; --line:#e2e0e8; --fg:#2a2a2a; --muted:#7f7f7f;
-  --accent:#563f99; --accent-2:#b58fff; --accent-fg:#ffffff; --field:#f7f6fa; --stage:#1d1b22;
-  --ok:#2f7d4f; --warn:#a15c00;
-  --font:"Montserrat", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-}
+/* tokens: ver RivatoolsTheme v1/tokens.css */
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#17151c; --panel:#211e28; --line:#353140; --fg:#f3f3f3; --muted:#a39fae;
   --accent:#b58fff; --accent-2:#563f99; --accent-fg:#17151c; --field:#2a2632; --stage:#0f0e12;
