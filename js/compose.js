@@ -169,25 +169,30 @@ function drawMain(ctx, el, fr){
   ctx.drawImage(el, r.x, r.y, r.w, r.h);
 }
 
-/* ---------- camada de zoom: um zoom in lento em cada corte inteiro ----------
-   clip.zoom = { amount, follow, x, y, ease }:
-   amount = escala no fim do corte (1,08 = 8% mais perto) · follow = "face" (rosto do corte), "center" ou "custom" (x, y)
-   ease = "smooth" (acelera e desacelera) ou "linear". O ponto escolhido fica parado na tela enquanto o resto aproxima,
-   então o zoom "entra" no rosto. Vale igual para os três formatos e vai junto na exportação. */
+/* ---------- camada de zoom: um zoom in lento, independente dos cortes ----------
+   p.zooms = [{ id, start, dur, amount, follow, x, y, ease }] são itens da timeline. Um zoom pode cobrir vários cortes:
+   a aproximação continua de um corte para o outro, sem voltar ao começo.
+   amount = escala no fim do zoom (1,08 = 8% mais perto) · follow = "face" (rosto do corte que está na tela), "center" ou "custom" (x, y)
+   ease = "smooth" (acelera e desacelera) ou "linear". O ponto focal fica parado na tela enquanto o resto aproxima.
+   Vale igual para os três formatos e vai junto na exportação. */
 export const ZOOM_DEFAULTS = { amount: 1.08, follow: "face", x: 0.5, y: 0.42, ease: "smooth" };
-export function zoomTarget(clip){
-  const z = { ...ZOOM_DEFAULTS, ...clip.zoom };
-  if (z.follow === "face" && clip.face) return { x: clip.face.x, y: clip.face.y };
+export function zoomOf(p, T){ for (const z of p.zooms || []) if (T >= z.start - 1e-6 && T < z.start + z.dur) return z; return null; }
+export function zoomTarget(clip, z){
+  z = { ...ZOOM_DEFAULTS, ...z };
+  if (z.follow === "face" && clip?.face) return { x: clip.face.x, y: clip.face.y };
   if (z.follow === "custom") return { x: z.x, y: z.y };
   return { x: 0.5, y: 0.45 };
 }
-/* escala e ponto fixo (em px do quadro) do zoom no instante t (0..1 do corte) */
-export function zoomAt(clip, t, sw, sh){
-  const z = clip.zoom; if (!z || !(z.amount > 1.0001) || !sw) return null;
-  const k = Math.max(0, Math.min(1, t)), e = (z.ease || "smooth") === "linear" ? k : 0.5 - Math.cos(Math.PI * k) / 2;
-  const r = sourceRect(frameOf(clip), sw, sh), tg = zoomTarget(clip);
-  return { s: 1 + (z.amount - 1) * e,
-    fx: Math.max(0, Math.min(W, r.x + tg.x * r.w)), fy: Math.max(0, Math.min(H, r.y + tg.y * r.h)) };
+/* escala do zoom z no instante T (0 → 1 ao longo do zoom inteiro, não de cada corte) */
+export function zoomScale(z, T){
+  const k = Math.max(0, Math.min(1, (T - z.start) / Math.max(1e-6, z.dur))), e = (z.ease || "smooth") === "linear" ? k : 0.5 - Math.cos(Math.PI * k) / 2;
+  return 1 + (z.amount - 1) * e;
+}
+/* escala e ponto fixo (em px do quadro) no instante T, para o corte que está na tela; z = força um zoom (miniaturas) */
+export function zoomAt(p, T, clip, sw, sh, z = zoomOf(p, T)){
+  if (!z || !(z.amount > 1.0001) || !sw) return null;
+  const r = sourceRect(frameOf(clip), sw, sh), tg = zoomTarget(clip, z);
+  return { s: zoomScale(z, T), fx: Math.max(0, Math.min(W, r.x + tg.x * r.w)), fy: Math.max(0, Math.min(H, r.y + tg.y * r.h)) };
 }
 
 /* ---------- sobreposições ---------- */
@@ -234,7 +239,7 @@ export function drawFrame(ctx, p, T, src, scale = 1, fid){
   if (at){
     const el = src.main(at.clip);
     if (el){
-      const c = at.clip, d = c.out - c.in, z = zoomAt(c, d > 0 ? (T - at.start) / d : 0, el.videoWidth || el.naturalWidth, el.videoHeight || el.naturalHeight);
+      const c = at.clip, z = zoomAt(p, T, c, el.videoWidth || el.naturalWidth, el.videoHeight || el.naturalHeight);
       if (z){ ctx.save(); ctx.translate(z.fx, z.fy); ctx.scale(z.s, z.s); ctx.translate(-z.fx, -z.fy); drawMain(ctx, el, frameOf(c)); ctx.restore(); }
       else drawMain(ctx, el, frameOf(c));
       const fg = clipFade(c, T - at.start);                    // fade in / fade out do corte: escurece até o preto

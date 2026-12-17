@@ -4,7 +4,7 @@
 
 import { probeVideo, convertVideo, outSize } from "./convert.js";
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
-import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, capMigrate, capStyleFor, capPos, CAP_FONTS, ensureCapFont, captionThumb, ZOOM_DEFAULTS, zoomAt, mediaIdOf, fitOf } from "./compose.js";
+import { defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, capMigrate, capStyleFor, capPos, CAP_FONTS, ensureCapFont, captionThumb, ZOOM_DEFAULTS, zoomAt, zoomOf, zoomScale, zoomTarget, mediaIdOf, fitOf } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
 import { decodeFile, computePeaks, drawPeaks, musicSegs } from "./audio.js";
 import { openMainAudio, fillPeaks } from "./mainaudio.js";
@@ -497,7 +497,7 @@ async function build(){
   P.blank = false;                                            // o projeto passa a ter vídeo principal
   P.clips = cuts.map(({ c }) => ({ id: uid(), in: r3(c.start), out: r3(Math.min(c.end, S.duration)), label: c.label || "", frames: { reels: defaultFrame("reels"), square: defaultFrame("square"), wide: defaultFrame("wide") } }));
   const clipSpk = cuts.map(({ i }) => cutLet[i] || null);
-  if ($("autoZoom").checked) for (const c of P.clips) c.zoom = newZoom(c);
+  if ($("autoZoom").checked){ P.zooms = []; for (const c of P.clips) c.zoom = newZoom(c); }   // um zoom por corte; normalize() transforma em itens da camada Zoom
   importBusy = true;
   log("info", `montando timeline com ${P.clips.length} corte(s)`);
   srcVideo.pause();
@@ -702,6 +702,7 @@ function updateGizmo(){
   if (ghost.width !== gw || ghost.height !== gh){ ghost.width = gw; ghost.height = gh; }
   gctx.setTransform(dpr, 0, 0, dpr, 0, 0); gctx.clearRect(0, 0, m.sw, m.sh);
   const capBar = $("capBar");
+  if (sel?.type !== "zoom") zoomDot.hidden = true;
   if (sel?.type === "zoom"){ giz.hidden = true; zbar.hidden = true; capBar.hidden = true; $("capGuide").hidden = true; drawZoomTarget(m); return; }
   if (!s){ giz.hidden = true; zbar.hidden = true; capBar.hidden = true; $("capGuide").hidden = true; return; }
   const b = s.b;
@@ -731,22 +732,20 @@ function updateGizmo(){
     if (v.readyState >= 2){ gctx.globalAlpha = 0.3; gctx.drawImage(v, m.ox + b.x * m.k, m.oy + b.y * m.k, b.w * m.k, b.h * m.k); gctx.globalAlpha = 1; }
   }
 }
-/* alvo do zoom (ponto que fica parado na tela) desenhado no preview; arrastar muda para "Custom point" */
+/* ponto focal do zoom (o ponto que fica parado na tela enquanto a imagem aproxima): bolinha laranja no preview, arrastável */
 function zoomInfo(){
   if (sel?.type !== "zoom" || !P.source) return null;
-  const at = clipAt(P, player.T), c = P.clips.find(x => x.id === sel.id); if (!c?.zoom || !at || at.clip !== c) return null;
-  const d = c.out - c.in; useFormat(fmt);
-  return { c, z: zoomAt(c, d > 0 ? (player.T - at.start) / d : 0, P.source.w, P.source.h), r: sourceRect(F(c), P.source.w, P.source.h) };
+  const z = selObj(), at = clipAt(P, player.T); if (!z || !at || player.T >= clipsDuration(P)) return null;
+  useFormat(fmt);
+  const inside = player.T >= z.start && player.T < z.start + z.dur;
+  return { c: at.clip, zo: z, z: inside ? zoomAt(P, player.T, at.clip, P.source.w, P.source.h, z) : null, r: sourceRect(F(at.clip), P.source.w, P.source.h) };
 }
+const zoomDot = $("zoomDot");
 function drawZoomTarget(m){
-  const zi = zoomInfo(); if (!zi?.z) return;
-  const x = m.ox + zi.z.fx * m.k, y = m.oy + zi.z.fy * m.k;
-  gctx.save(); gctx.lineWidth = 2;
-  gctx.strokeStyle = "rgba(0,0,0,.55)"; gctx.beginPath(); gctx.arc(x, y, 13, 0, Math.PI * 2); gctx.stroke();
-  gctx.strokeStyle = "#ff8709"; gctx.beginPath(); gctx.arc(x, y, 12, 0, Math.PI * 2); gctx.stroke();
-  gctx.fillStyle = "#ff8709"; gctx.beginPath(); gctx.arc(x, y, 4.5, 0, Math.PI * 2); gctx.fill();
-  gctx.beginPath(); gctx.moveTo(x - 20, y); gctx.lineTo(x - 15, y); gctx.moveTo(x + 15, y); gctx.lineTo(x + 20, y); gctx.moveTo(x, y - 20); gctx.lineTo(x, y - 15); gctx.moveTo(x, y + 15); gctx.lineTo(x, y + 20); gctx.stroke();
-  gctx.restore();
+  const zi = zoomInfo(); if (!zi){ zoomDot.hidden = true; return; }
+  // dentro do zoom o ponto focal não sai do lugar; fora dele, mostra onde ele cairia neste quadro
+  const tg = zoomTarget(zi.c, zi.zo), fx = zi.z ? zi.z.fx : clamp(zi.r.x + tg.x * zi.r.w, 0, W), fy = zi.z ? zi.z.fy : clamp(zi.r.y + tg.y * zi.r.h, 0, H);
+  zoomDot.hidden = false; zoomDot.style.left = (m.ox + fx * m.k) + "px"; zoomDot.style.top = (m.oy + fy * m.k) + "px";
 }
 player.afterRender = () => { updateGizmo(); drawMinis(); };
 new ResizeObserver(() => player.invalidate()).observe($("stage"));
@@ -850,11 +849,17 @@ function flashGuide(ax){ const g = $(ax === "X" ? "capGuide" : "capGuideH"); g.c
 /* ponto clicado no preview → ponto do vídeo original (desfazendo o zoom que está na tela) */
 function moveZoomTarget(pt){
   const zi = zoomInfo(); if (!zi) return;
-  const { c, z, r } = zi, px = z ? z.fx + (pt.x - z.fx) / z.s : pt.x, py = z ? z.fy + (pt.y - z.fy) / z.s : pt.y;
-  c.zoom.follow = "custom"; c.zoom.x = r3(clamp((px - r.x) / r.w, 0, 1)); c.zoom.y = r3(clamp((py - r.y) / r.h, 0, 1));
-  fillInspector();
+  const { zo, z, r } = zi, px = z ? z.fx + (pt.x - z.fx) / z.s : pt.x, py = z ? z.fy + (pt.y - z.fy) / z.s : pt.y;
+  const was = zo.follow;
+  zo.follow = "custom"; zo.x = r3(clamp((px - r.x) / r.w, 0, 1)); zo.y = r3(clamp((py - r.y) / r.h, 0, 1));
+  if (was !== "custom") renderInspector(); else fillInspector();
+  zoomThumbs();
 }
 canvas.addEventListener("pointercancel", () => { pdrag = null; });
+{ let zd = false; const toPt = e => { const r = canvas.getBoundingClientRect(); useFormat(fmt); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; };
+  zoomDot.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); zd = true; zoomDot.setPointerCapture(e.pointerId); player.pause(); });
+  zoomDot.addEventListener("pointermove", e => { if (!zd) return; moveZoomTarget(toPt(e)); player.invalidate(); });
+  for (const ev of ["pointerup", "pointercancel"]) zoomDot.addEventListener(ev, () => { if (!zd) return; zd = false; commit(); renderTimeline(); }); }
 
 /* ================= mídias ================= */
 function guessKind(file, forceAudio){
@@ -1569,14 +1574,12 @@ function renderTimeline(forceWaves){
     wave(ae, mainPeaks, c.in, c.out, "#0e100f", forceWaves);
     envelope(ae, c.out - c.in, c.aFadeIn || 0, c.aFadeOut || 0, c.vol ?? 1);
     el.style.setProperty("--fi", ((c.fadeIn || 0) * pps).toFixed(1) + "px"); el.style.setProperty("--fo", ((c.fadeOut || 0) * pps).toFixed(1) + "px");
-    if (c.zoom){
-      const zid = "z:" + c.id; seen.add(zid);
-      const ze = itemEl(zid, "zoom", "zoom"); ze.dataset.sid = c.id;
-      place(ze, starts[i], c.out - c.in, "zoom");
-      const z = { ...ZOOM_DEFAULTS, ...c.zoom };
-      ze.querySelector(".lbl").textContent = `⤢ ${Math.round((z.amount - 1) * 100)}% · ${z.follow === "face" ? (c.face ? "face" : "center (no face)") : z.follow}`;
-    }
   });
+  for (const z of P.zooms || []){
+    seen.add(z.id);
+    const ze = itemEl(z.id, "zoom", "zoom"); place(ze, z.start, z.dur, "zoom");
+    ze.querySelector(".lbl").textContent = `⤢ +${Math.round((z.amount - 1) * 100)}% · ${z.follow === "face" ? "face" : z.follow === "custom" ? "point" : "center"}`;
+  }
   for (const o of P.overlays){
     seen.add(o.id);
     const el = itemEl(o.id, "ov", o.kind);
@@ -1683,6 +1686,7 @@ function snapPoints(exclude){
   let t = 0; for (const c of P.clips){ t += c.out - c.in; if (c.id !== exclude) pts.push(t); }
   for (const o of P.overlays) if (o.id !== exclude) pts.push(o.start, o.start + o.dur);
   for (const m of musicSegs(P)) if (m.id !== exclude) pts.push(m.start, m.start + m.dur);
+  for (const z of P.zooms || []) if (z.id !== exclude) pts.push(z.start, z.start + z.dur);
   return pts;
 }
 function snapT(t, pts){ if (!snapOn) return null; const th = 8 / pps; let best = null; for (const p of pts) if (Math.abs(p - t) < th && (best == null || Math.abs(p - t) < Math.abs(best - t))) best = p; return best; }
@@ -1722,13 +1726,7 @@ itemsLayer.addEventListener("pointerdown", e => {
   }
   e.preventDefault(); e.stopPropagation();
   const type = it.dataset.type, id = it.dataset.id;
-  if (type === "zoom"){                                        // o zoom acompanha o corte: só seleciona
-    const zs = { type: "zoom", id: it.dataset.sid };
-    if (e.shiftKey || e.ctrlKey || e.metaKey) select(zs, "toggle"); else select(zs);
-    const i = P.clips.findIndex(c => c.id === zs.id), st = clipStarts(P)[i], d = P.clips[i].out - P.clips[i].in;
-    if (player.T < st || player.T >= st + d) player.seek(st + 0.001);
-    return;
-  }
+  if (type === "zoom" && tool === "razor") return;
   if (tool === "razor"){
     const T = timeAtX(e.clientX);
     if (type === "clip") splitClipAt(T); else if (type === "ov") splitOverlayAt(P.overlays.find(o => o.id === id), T); else splitMusicAt(musicSegs(P).find(m => m.id === id), T);
@@ -1740,9 +1738,10 @@ itemsLayer.addEventListener("pointerdown", e => {
   if (type === "clip" && multi.length < 2){ const i = P.clips.findIndex(c => c.id === id), st = clipStarts(P)[i], d = P.clips[i].out - P.clips[i].in; if (player.T < st || player.T >= st + d) player.seek(st + 0.001); }
   const cl = e.target.classList;
   const part = cl.contains("h-l") ? "l" : cl.contains("h-r") ? "r" : cl.contains("fi") ? "fi" : cl.contains("fo") ? "fo" : cl.contains("vol") ? "vol" : "move";
-  const obj = type === "clip" ? P.clips.find(c => c.id === id) : type === "ov" ? P.overlays.find(o => o.id === id) : musicSegs(P).find(m => m.id === id);
+  const obj = type === "clip" ? P.clips.find(c => c.id === id) : type === "ov" ? P.overlays.find(o => o.id === id) : type === "zoom" ? P.zooms.find(z => z.id === id) : musicSegs(P).find(m => m.id === id);
+  if (type === "zoom" && obj && (player.T < obj.start || player.T >= obj.start + obj.dur)) player.seek(obj.start + 0.001);   // mostra o ponto focal
   // mover em grupo: as outras sobreposições/trilha selecionadas andam junto
-  const group = part === "move" && type !== "clip" ? selItems().filter(x => x.type !== "clip" && x.o !== obj).map(x => ({ o: x.o, start: x.o.start })) : [];
+  const group = part === "move" && type !== "clip" && type !== "zoom" ? selItems().filter(x => x.type !== "clip" && x.o !== obj).map(x => ({ o: x.o, start: x.o.start })) : [];
   drag = { type, id, part, obj, group, mod: e.shiftKey || e.ctrlKey || e.metaKey, x0: e.clientX, y0: e.clientY, orig: JSON.parse(JSON.stringify(obj)), moved: false, el: it, pts: snapPoints(id) };
   if (type === "ov" && obj.kind === "caption") drag.cap = capNeighbors(obj, group);
   it.setPointerCapture(e.pointerId);
@@ -1754,6 +1753,24 @@ itemsLayer.addEventListener("pointermove", e => {
   drag.moved = true;
   const dt = dxPx / pps, { obj: o, orig: g } = drag;
   let snapped = null, previewT = null;
+  if (drag.type === "zoom"){
+    // zoom: move e apara livre na camada dele; gruda nos cortes e para nos zooms vizinhos
+    const zs = P.zooms.filter(z => z !== o), end = clipsDuration(P);
+    const lo = Math.max(0, ...zs.filter(z => z.start + z.dur <= g.start + 1e-6).map(z => z.start + z.dur)), hi = Math.min(end, ...zs.filter(z => z.start >= g.start + g.dur - 1e-6).map(z => z.start));
+    let snapped = null;
+    if (drag.part === "move"){
+      let st = g.start + dt; const s1 = snapT(st, drag.pts), s2 = snapT(st + g.dur, drag.pts);
+      if (s1 != null){ st = s1; snapped = s1; } else if (s2 != null){ st = s2 - g.dur; snapped = s2; }
+      o.start = r3(clamp(st, lo, Math.max(lo, hi - g.dur)));
+    } else if (drag.part === "l"){
+      let st = g.start + dt; const sn = snapT(st, drag.pts); if (sn != null){ st = sn; snapped = sn; }
+      st = clamp(st, lo, g.start + g.dur - MIN_CLIP); o.start = r3(st); o.dur = r3(g.start + g.dur - st);
+    } else {
+      let en = g.start + g.dur + dt; const sn = snapT(en, drag.pts); if (sn != null){ en = sn; snapped = sn; }
+      o.dur = r3(clamp(en, g.start + MIN_CLIP, hi) - g.start);
+    }
+    showSnap(snapped); renderTimeline(); fillInspector(); player.invalidate(); return;
+  }
   if (drag.type === "caud"){
     const d = o.out - o.in;
     if (drag.part === "fi") o.aFadeIn = r3(clamp((g.aFadeIn || 0) + dt, 0, d - (o.aFadeOut || 0)));
@@ -1896,7 +1913,7 @@ content.addEventListener("pointermove", e => {
   for (const [id, el] of itemEls){
     const a = el.offsetLeft, b = el.offsetTop, c = a + el.offsetWidth, d = b + el.offsetHeight;
     if (c > L && a < L + Wd && d > T && b < T + Hd){
-      const type = el.dataset.type; if (type === "caud") continue; hits.push({ type, id: type === "zoom" ? el.dataset.sid : id });
+      const type = el.dataset.type; if (type === "caud") continue; hits.push({ type, id });
     }
   }
   multi = [...marq.base.filter(m => !hits.some(h => keyOf(h) === keyOf(m))), ...hits];
@@ -1945,10 +1962,10 @@ function selObj(){
   if (sel.type === "clip") return P.clips.find(c => c.id === sel.id) || null;
   if (sel.type === "ov") return P.overlays.find(o => o.id === sel.id) || null;
   if (sel.type === "music") return musicSegs(P).find(m => m.id === sel.id) || null;
-  if (sel.type === "zoom") return P.clips.find(c => c.id === sel.id)?.zoom || null;
+  if (sel.type === "zoom") return (P.zooms || []).find(z => z.id === sel.id) || null;
   return null;
 }
-const keyOf = s => s.type === "zoom" ? "z:" + s.id : s.id;
+const keyOf = s => s.id;
 const isSelKey = k => multi.some(m => keyOf(m) === k);
 function syncSelClasses(){ for (const [id, el] of itemEls) el.classList.toggle("sel", isSelKey(el.dataset.type === "caud" ? el.dataset.cid : id)); }
 /* mode: undefined = só este · "toggle" = soma/tira da seleção · "keep" = mantém a seleção múltipla e muda o principal */
@@ -1966,12 +1983,15 @@ function select(s, mode){
 }
 /* objetos da seleção múltipla */
 function selItems(){
-  return multi.map(m => ({ type: m.type, o: m.type === "clip" ? P.clips.find(c => c.id === m.id) : m.type === "ov" ? P.overlays.find(o => o.id === m.id) : m.type === "zoom" ? P.clips.find(c => c.id === m.id)?.zoom : musicSegs(P).find(x => x.id === m.id) })).filter(x => x.o);
+  return multi.map(m => ({ type: m.type, o: m.type === "clip" ? P.clips.find(c => c.id === m.id) : m.type === "ov" ? P.overlays.find(o => o.id === m.id) : m.type === "zoom" ? (P.zooms || []).find(z => z.id === m.id) : musicSegs(P).find(x => x.id === m.id) })).filter(x => x.o);
 }
 
 /* Mantém tudo dentro dos limites depois de qualquer edição. */
 function normalize(){
   const sd = P.source?.duration ?? 0;
+  // zoom: camada independente dos cortes. Zoom antigo, preso ao corte (clip.zoom), vira um item no lugar do corte.
+  P.zooms = P.zooms || [];
+  { const st = clipStarts(P); P.clips.forEach((c, i) => { if (c.zoom){ P.zooms.push({ ...ZOOM_DEFAULTS, ...c.zoom, id: uid(), start: r3(st[i]), dur: r3(c.out - c.in) }); } delete c.zoom; }); }
   // projetos antigos: um enquadramento só (reels) e posições em px → enquadramento por formato e posições relativas
   for (const c of P.clips){ for (const fid of FORMAT_IDS) frameOf(c, fid); delete c.frame; }
   for (const o of P.overlays) if (o.kind !== "caption") relOf(o);
@@ -1979,6 +1999,10 @@ function normalize(){
     const d = c.out - c.in; c.fadeIn = clamp(c.fadeIn ?? 0, 0, d / 2); c.fadeOut = clamp(c.fadeOut ?? 0, 0, d / 2);
     c.aFadeIn = clamp(c.aFadeIn ?? 0, 0, d); c.aFadeOut = clamp(c.aFadeOut ?? 0, 0, d - c.aFadeIn); }
   const total = totalDuration(P), cend = P.clips.length ? clipsDuration(P) : 1e9;   // sem vídeo principal não há fim de corte para respeitar
+  // zooms: dentro do vídeo principal, em ordem e sem um em cima do outro
+  { const end = clipsDuration(P); P.zooms = P.zooms.filter(z => end > 0 && z.start < end - MIN_CLIP).sort((a, b) => a.start - b.start);
+    P.zooms.forEach((z, i) => { for (const k in ZOOM_DEFAULTS) if (z[k] == null) z[k] = ZOOM_DEFAULTS[k]; z.start = r3(clamp(z.start, i ? P.zooms[i - 1].start + P.zooms[i - 1].dur : 0, end - MIN_CLIP)); z.dur = r3(clamp(z.dur, MIN_CLIP, end - z.start)); });
+    P.zooms.forEach((z, i) => { const nx = P.zooms[i + 1]; if (nx && z.start + z.dur > nx.start) z.dur = r3(Math.max(MIN_CLIP, nx.start - z.start)); }); }
   for (const o of P.overlays){
     // imagem ou vídeo pode começar até no fim do último corte e passar dele (o projeto estica); o resto fica dentro do projeto
     o.start = o.kind === "image" || o.kind === "video" ? clamp(o.start, 0, cend) : clamp(o.start, 0, Math.max(0, total - MIN_CLIP));
@@ -2002,7 +2026,7 @@ function normalize(){
 }
 
 let hist = [], fut = [];
-const snapshot = () => JSON.stringify({ clips: P.clips, overlays: P.overlays, music: P.music, musicMore: P.musicMore || [], origVol: P.origVol, origMute: P.origMute, capLayers: P.capLayers, capRows: P.capRows });
+const snapshot = () => JSON.stringify({ clips: P.clips, overlays: P.overlays, music: P.music, musicMore: P.musicMore || [], origVol: P.origVol, origMute: P.origMute, capLayers: P.capLayers, capRows: P.capRows, zooms: P.zooms || [] });
 function commit(){ schedulePeaks(); scheduleAutosave(); const s = snapshot(); if (hist.at(-1) === s) return; hist.push(s); if (hist.length > 150) hist.shift(); fut = []; syncUndo(); }
 function restore(s){
   Object.assign(P, JSON.parse(s));
@@ -2065,7 +2089,7 @@ function deleteSelected(ripple){
     const ovIds = new Set(items.filter(x => x.type === "ov").map(x => x.o.id));
     P.overlays = P.overlays.filter(o => !ovIds.has(o.id));
     for (const x of items) if (x.type === "music") removeMusic(x.o);
-    for (const m of multi) if (m.type === "zoom"){ const c = P.clips.find(x => x.id === m.id); if (c) c.zoom = null; }
+    { const zi = new Set(multi.filter(m => m.type === "zoom").map(m => m.id)); P.zooms = P.zooms.filter(z => !zi.has(z.id)); }
     multi = []; sel = null; normalize(); commit(); renderTimeline(); renderInspector(); player.seek(player.T); return;
   }
   if (ripple && sel.type === "ov"){
@@ -2075,7 +2099,7 @@ function deleteSelected(ripple){
   if (sel.type === "clip"){ if (P.clips.length < 2){ toast("The reel needs at least one clip."); return; } P.clips = P.clips.filter(c => c.id !== sel.id); }
   else if (sel.type === "ov") P.overlays = P.overlays.filter(o => o.id !== sel.id);
   else if (sel.type === "music") removeMusic(selObj());
-  else if (sel.type === "zoom"){ const c = P.clips.find(x => x.id === sel.id); if (c) c.zoom = null; }
+  else if (sel.type === "zoom") P.zooms = P.zooms.filter(z => z.id !== sel.id);
   sel = null; multi = []; normalize(); commit(); renderTimeline(); renderInspector(); player.seek(player.T);
 }
 $("split").addEventListener("click", () => splitAtPlayhead(false));
@@ -2223,6 +2247,46 @@ function capPlay(tail = 0, pastEnd = false){
     };
     capPlayRaf = requestAnimationFrame(watch);
   }, 40);
+}
+/* ---- zoom: tocar o trecho e miniaturas do primeiro e do último quadro ---- */
+insp.addEventListener("input", () => { if (sel?.type === "zoom") zoomThumbs(); });
+insp.addEventListener("change", () => { if (sel?.type === "zoom") zoomThumbs(); });
+/* duplo clique na faixa Zoom: cria um zoom novo ali (até o fim do corte, ou até o próximo zoom) */
+tl.addEventListener("dblclick", e => {
+  if (!built || !P.clips.length || e.target.closest(".item")) return;
+  const row = rowAtY(yInContent(e.clientY)); if (row?.key !== "zoom") return;
+  const T = timeAtX(e.clientX), end = clipsDuration(P); if (T >= end - MIN_CLIP || zoomOf(P, T)) return;
+  const at = clipAt(P, T), nx = Math.min(end, ...P.zooms.filter(z => z.start > T).map(z => z.start)), stop = Math.min(nx, at ? at.start + (at.clip.out - at.clip.in) : end);
+  const z = { ...ZOOM_DEFAULTS, amount: +($("zoomAmt")?.value || ZOOM_DEFAULTS.amount), id: uid(), start: r3(T), dur: r3(Math.max(MIN_CLIP, stop - T)) };
+  P.zooms.push(z); normalize(); commit(); renderTimeline(); select({ type: "zoom", id: z.id }); player.seek(z.start + 0.001);
+});
+let zoomPlayRaf = 0;
+function zoomPlay(z){
+  cancelAnimationFrame(zoomPlayRaf); if (!z) return;
+  const stop = z.start + z.dur - 0.03; player.pause(); player.seek(z.start + 0.001);
+  setTimeout(() => { player.setRate(1); player.play(); const w = () => { if (!player.playing) return; if (player.T >= stop){ player.pause(); return; } zoomPlayRaf = requestAnimationFrame(w); }; zoomPlayRaf = requestAnimationFrame(w); }, 40);
+}
+/* Miniaturas "Start" e "End": o quadro real do vídeo no começo e no fim do zoom, já com o enquadramento e a aproximação,
+   e a bolinha do ponto focal. Usa um <video> só para isso (não mexe no preview). */
+let zProbe = null, zThumbT = 0, zThumbJob = 0;
+function zoomThumbs(){ clearTimeout(zThumbT); zThumbT = setTimeout(zoomThumbsNow, 140); }
+async function zoomThumbsNow(){
+  const z = sel?.type === "zoom" ? selObj() : null, A = $("zThA"), B = $("zThB"); if (!z || !A || !B || !P.source?.url) return;
+  const job = ++zThumbJob, F0 = FORMATS[fmt], w = 150, h = Math.round(w * F0.H / F0.W);
+  if (!zProbe || zProbe.dataset.src !== P.source.url){ zProbe = document.createElement("video"); zProbe.muted = true; zProbe.playsInline = true; zProbe.preload = "auto"; zProbe.src = P.source.url; zProbe.dataset.src = P.source.url; }
+  const seekTo = t => new Promise(res => { let done = false; const ok = () => { if (!done){ done = true; res(); } }; zProbe.addEventListener("seeked", ok, { once: true }); setTimeout(ok, 1500); zProbe.currentTime = t; });
+  const end = clipsDuration(P);
+  for (const [cv, T] of [[A, z.start + 0.001], [B, Math.min(end - 0.002, z.start + z.dur - 0.002)]]){
+    const at = clipAt(P, T); if (!at) continue;
+    if (zProbe.readyState < 1) await new Promise(res => { zProbe.addEventListener("loadedmetadata", res, { once: true }); setTimeout(res, 2000); });
+    await seekTo(at.src); if (job !== zThumbJob || !cv.isConnected) return;
+    cv.width = w * 2; cv.height = h * 2; const ctx = cv.getContext("2d", { alpha: false });
+    const src = { main: () => (zProbe.readyState >= 2 ? zProbe : null), media: () => null };
+    drawFrame(ctx, { ...P, overlays: [], zooms: [z], capLayers: P.capLayers }, T, src, cv.width / F0.W, fmt);
+    // ponto focal
+    useFormat(fmt); const zi = zoomAt(P, T, at.clip, P.source.w, P.source.h, z);
+    if (zi){ const k = cv.width / F0.W, x = zi.fx * k, y = zi.fy * k; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.lineWidth = 3; ctx.strokeStyle = "#fff"; ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = "#ff8709"; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill(); }
+  }
 }
 /* estilos prontos de legenda: trocam o visual de todas de uma vez */
 const CAP_PRESETS = {
@@ -2517,23 +2581,28 @@ function renderInspector(){
         ${range("x", "Position X", 0, 1, 0.001, "frame", "%")}
         ${range("y", "Position Y", 0, 1, 0.001, "frame", "%")}
         <div class="row"><button class="seg" id="faceOne">Reframe on face</button><button class="seg" id="centerOne">Reset</button><button class="seg" id="frameAll">Apply to all clips</button></div>
-        <div class="row"><button class="seg" id="clipZoom">${o.zoom ? "Edit zoom" : "+ Add zoom"}</button></div>
+        <div class="row"><button class="seg" id="clipZoom">${"Zoom on this cut"}</button></div>
         <p class="hint" style="margin:0">Drag the video in the preview to reposition; use the corner handles or the vertical bar to scale.</p>
       </div>
       ${audioSec("Original audio (all clips)")}`;
   } else if (sel.type === "zoom"){
-    const c = P.clips.find(x => x.id === sel.id), i = P.clips.indexOf(c) + 1;
     for (const k in ZOOM_DEFAULTS) if (o[k] == null) o[k] = ZOOM_DEFAULTS[k];
-    html = `<h3><i style="background:var(--orange)"></i>Zoom · Clip ${i}</h3>
-      <p class="hint" style="margin:0">A slow zoom in over the whole clip. The chosen point stays still on screen while the image gets closer. Same in all three formats.</p>
-      ${range("amount", "Zoom amount", 1, 1.5, 0.005, "zoom", "zoom%")}
-      <div class="sec"><b>Zoom into</b>
-        <div class="row"><button class="seg" data-zfollow="face">Face</button><button class="seg" data-zfollow="center">Center</button><button class="seg" data-zfollow="custom">Custom point</button></div>
-        ${o.follow === "face" && !c.face ? `<p class="hint" style="margin:0">No face found for this clip yet: using the center. <button class="seg" id="zFindFace">Find face</button></p>` : ""}
-        ${o.follow === "custom" ? range("x", "Point X", 0, 1, 0.001, "zoom", "%") + range("y", "Point Y", 0, 1, 0.001, "zoom", "%") + `<p class="hint" style="margin:0">Tip: drag the orange dot in the preview.</p>` : ""}
+    const zc = clipAt(P, Math.min(o.start + 0.001, clipsDuration(P) - 0.001))?.clip;
+    html = `<h3><i style="background:var(--orange)"></i>Zoom</h3>
+      <div class="zamt"><output data-out="zoom.amount" data-fmt="zoom%" id="zAmtOut"></output><span>closer at the end</span></div>
+      ${range("amount", "Zoom amount", 1, 1.6, 0.005, "zoom", "zoom%")}
+      <div class="zthumbs"><figure><canvas id="zThA"></canvas><figcaption>Start</figcaption></figure><span class="zarrow" aria-hidden="true">→</span><figure><canvas id="zThB"></canvas><figcaption>End</figcaption></figure></div>
+      <div class="sec"><b>Focal point</b>
+        <div class="row"><button class="seg" data-zfollow="face">Face</button><button class="seg" data-zfollow="center">Center</button><button class="seg" data-zfollow="custom">Custom</button></div>
+        <p class="hint" style="margin:0">The orange dot in the preview is the point the zoom goes to: drag it to move.${o.follow === "face" ? " With Face, each cut uses its own face." : ""}</p>
+        ${o.follow === "face" && zc && !zc.face ? `<p class="hint" style="margin:0">No face found for this cut yet: using the center. <button class="seg" id="zFindFace">Find face</button></p>` : ""}
       </div>
-      <div class="sec"><b>Motion</b><div class="row"><button class="seg" data-zease="smooth">Smooth</button><button class="seg" data-zease="linear">Linear</button><button class="seg" id="zPreview">▶ Preview clip</button></div></div>
-      <div class="row"><button class="seg" id="zAll">Apply to all clips</button><button class="seg" id="zDel">Remove zoom</button></div>`;
+      <div class="sec"><b>Timing</b>
+        <div class="fields">${timeIn("start", "Start")}${numIn("dur", "Duration (s)", 0.2, 36000, 0.1)}</div>
+        <div class="row"><button class="seg" data-zease="smooth">Smooth</button><button class="seg" data-zease="linear">Linear</button></div>
+        <p class="hint" style="margin:0">The zoom is its own layer: drag or stretch it on the timeline over as many cuts as you want and the push-in keeps going across them.</p>
+      </div>
+      <div class="row"><button class="seg" id="zPreview">▶ Preview</button><button class="seg" id="zAllCuts">Stretch over the whole video</button><button class="seg" id="zDel">Remove</button></div>`;
   } else if (sel.type === "ov" && o.kind === "caption"){
     const cs = P.capStyle = capMigrate(P.capStyle);           // estilo antigo → chaves novas (fundo, contorno e sombra independentes)
     html = `<h3><i style="background:#e8d36a"></i>Caption</h3>
@@ -2696,14 +2765,20 @@ function bindExtras(o){
   on("musicSplit", () => splitMusicAt(selObj(), player.T));
   on("musicFit", () => { const m = selObj(), len = media.get(m.mediaId)?.duration || 3600; m.dur = r3(Math.min(totalDuration(P) - m.start, len - m.in)); normalize(); commit(); renderTimeline(); fillInspector(); });
   on("musicSwap", () => $("fileMusic").click());
-  on("clipZoom", () => { const c = selObj(); if (!c.zoom) c.zoom = newZoom(c); commit(); renderTimeline(); select({ type: "zoom", id: c.id }); });
+  on("clipZoom", () => {                                       // zoom novo no lugar deste corte (ou seleciona o que já existe ali)
+    const c = selObj(), i = P.clips.indexOf(c), st = clipStarts(P)[i], d = c.out - c.in;
+    let z = P.zooms.find(x => x.start < st + d - 1e-3 && st < x.start + x.dur - 1e-3);
+    if (!z){ z = { ...newZoom(c), id: uid(), start: r3(st), dur: r3(d) }; P.zooms.push(z); normalize(); commit(); renderTimeline(); }
+    select({ type: "zoom", id: z.id }); player.seek(z.start + 0.001);
+  });
   insp.querySelectorAll("[data-zfollow]").forEach(b => b.addEventListener("click", () => { const z = selObj(); z.follow = b.dataset.zfollow; commit(); renderTimeline(); renderInspector(); player.invalidate(); }));
   insp.querySelectorAll("[data-zease]").forEach(b => b.addEventListener("click", () => { selObj().ease = b.dataset.zease; commit(); fillInspector(); player.invalidate(); }));
-  on("zAll", () => { const z = selObj(); for (const c of P.clips) c.zoom = { ...z }; commit(); renderTimeline(); player.invalidate(); toast("Zoom applied to all clips.", "ok"); });
+  on("zAllCuts", () => { const z = selObj(); P.zooms = [z]; z.start = 0; z.dur = r3(clipsDuration(P)); normalize(); commit(); renderTimeline(); renderInspector(); player.invalidate(); toast("One continuous zoom over the whole video.", "ok"); });
   on("zDel", () => deleteSelected(false));
-  on("zPreview", () => { const i = P.clips.findIndex(c => c.id === sel.id); player.seek(clipStarts(P)[i] + 0.001); player.setRate(1); player.play(); });
+  on("zPreview", () => { const z = selObj(); zoomPlay(z); });
+  if (sel?.type === "zoom") zoomThumbs();
   on("zFindFace", async () => {
-    const c = P.clips.find(x => x.id === sel.id), b = $("zFindFace"); b.disabled = true; b.textContent = "Searching…";
+    const c = clipAt(P, Math.min(selObj().start + 0.001, clipsDuration(P) - 0.001))?.clip, b = $("zFindFace"); if (!c) return; b.disabled = true; b.textContent = "Searching…";
     if (needSource()){ b.disabled = false; b.textContent = "Find face"; return; }
     try { const [fc] = await findFaces(P.source.url, [c]); if (fc){ setFace(c, fc); commit(); renderTimeline(); renderInspector(); player.invalidate(); } else toast("No face found in this clip.", "warn"); }
     catch (e){ toast("Could not load the face detector.", "warn"); }
@@ -2962,7 +3037,7 @@ function projectJSON(withSrc){
     cutText: $("cutText").value,
     blank: !!P.blank, blankDur: P.blankDur || 10,
     source: !P.source ? null : { name: P.source.name, size: k.size, lastModified: k.lastModified, type: P.source.file?.type ?? P.source.type ?? "", duration: P.source.duration, w: P.source.w, h: P.source.h, path: withSrc ? "source/" + safeName(P.source.name) : null },
-    clips: P.clips, overlays: P.overlays, music: P.music, musicMore: P.musicMore || [], origVol: P.origVol, origMute: P.origMute, capStyle: P.capLayers[0], capLayers: P.capLayers, capRows: P.capRows,
+    clips: P.clips, overlays: P.overlays, music: P.music, musicMore: P.musicMore || [], origVol: P.origVol, origMute: P.origMute, capStyle: P.capLayers[0], capLayers: P.capLayers, capRows: P.capRows, zooms: P.zooms || [],
     media: [...media.values()].map(metaOf),
     transcripts: getTranscripts(k),
     settings: { capModel: $("capModel").value },
@@ -3125,7 +3200,7 @@ function applyProject(json, srcFile, id, off = pendingOff){
     $("drop").hidden = false; $("srcBox").hidden = true; setStatus($("s1Status"), "");
   }
   P.clips = json.clips || []; P.overlays = json.overlays || []; P.music = json.music || null; P.musicMore = json.musicMore || [];
-  P.origVol = json.origVol ?? 1; P.origMute = !!json.origMute; P.capLayers = Array.isArray(json.capLayers) && json.capLayers.length ? json.capLayers.map(x => capMigrate(x || {})) : [capMigrate(json.capStyle || {})]; P.capRows = json.capRows || 1; loadCapFont();
+  P.origVol = json.origVol ?? 1; P.origMute = !!json.origMute; P.zooms = Array.isArray(json.zooms) ? json.zooms : []; P.capLayers = Array.isArray(json.capLayers) && json.capLayers.length ? json.capLayers.map(x => capMigrate(x || {})) : [capMigrate(json.capStyle || {})]; P.capRows = json.capRows || 1; loadCapFont();
   normalize();
   setBuilt(true); sel = null;
   player.setMusic(P.music ? media.get(P.music.mediaId)?.url : null);
