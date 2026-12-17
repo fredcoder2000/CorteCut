@@ -17,7 +17,7 @@ function getWorker(){
     d.type === "result" ? p.res(d) : p.rej(new Error(d.message));
   };
   worker.onerror = e => {
-    const err = new Error(e.message || "falha ao iniciar a transcrição");
+    const err = new Error(e.message || "failed to start the transcription");
     for (const p of pending.values()) p.rej(err);
     pending.clear(); worker = null;
   };
@@ -96,7 +96,7 @@ async function groqTranscribe(model, f32, key, onWait){
 /* confere a chave (lista de modelos: não gasta cota de áudio) */
 export async function testGroqKey(key){
   const r = await fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + key } });
-  if (r.status === 401) throw new Error("chave inválida");
+  if (r.status === 401) throw new Error("invalid key");
   if (!r.ok) throw new Error("a Groq respondeu " + r.status);
   return true;
 }
@@ -127,7 +127,7 @@ export async function transcribeRanges(file, buf, ranges, model, onStatus = () =
   const segs = cache[fk] || (cache[fk] = []);
   const out = [];
   const groq = isGroq(model), key = groq ? getGroqKey() : "";
-  if (groq && !key) throw new Error("add your Groq API key in step 1 (Vídeo e cortes)");
+  if (groq && !key) throw new Error("add your Groq API key in the Import video window");
   const dl = {};
   progressFn = d => {
     if (d.stage === "download" && d.total){ dl[d.file] = [d.loaded, d.total];

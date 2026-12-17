@@ -2,7 +2,7 @@
  "transicoes": [
   {
    "id": "stinger",
-   "nome": "Stinger roxo (TribeMD)",
+   "nome": "Purple stinger (TribeMD)",
    "capa": 0.6,
    "arquivos": {
     "reels": "assets/transicoes/stinger-reels.webm",
@@ -13,7 +13,7 @@
   },
   {
    "id": "stinger-hemomeeting",
-   "nome": "Stinger vermelho (Hemomeeting)",
+   "nome": "Red stinger (Hemomeeting)",
    "cor": "#dc2828",
    "capa": 0.6,
    "arquivos": {
@@ -24,7 +24,7 @@
   },
   {
    "id": "stinger-obr",
-   "nome": "Stinger azul (Oncologia Brasil)",
+   "nome": "Blue stinger (Oncologia Brasil)",
    "cor": "#144c6f",
    "capa": 0.6,
    "arquivos": {
@@ -35,7 +35,7 @@
   },
   {
    "id": "stinger-bipp",
-   "nome": "Stinger amarelo (Bipp)",
+   "nome": "Yellow stinger (Bipp)",
    "cor": "#fbb500",
    "capa": 0.6,
    "arquivos": {
@@ -46,7 +46,7 @@
   },
   {
    "id": "stinger-cortecut",
-   "nome": "Stinger verde",
+   "nome": "Green stinger",
    "cor": "#0ae448",
    "capa": 0.6,
    "arquivos": {
@@ -57,7 +57,7 @@
   },
   {
    "id": "stinger-academy",
-   "nome": "Stinger laranja (TribeMD Academy)",
+   "nome": "Orange stinger (TribeMD Academy)",
    "cor": "#f39200",
    "capa": 0.6,
    "arquivos": {
@@ -68,7 +68,7 @@
   },
   {
    "id": "stinger-propor",
-   "nome": "Stinger laranja (Propor Health)",
+   "nome": "Orange stinger (Propor Health)",
    "cor": "#fe5131",
    "capa": 0.6,
    "arquivos": {
@@ -81,7 +81,7 @@
  "midias": [
   {
    "id": "vinheta-tribemd",
-   "nome": "Vinheta TribeMD",
+   "nome": "TribeMD bumper",
    "tipo": "Vinheta",
    "arquivos": {
     "reels": "assets/midias/vinheta-tribemd-reels.mp4",
@@ -93,7 +93,7 @@
   },
   {
    "id": "vinheta-obr",
-   "nome": "Vinheta Oncologia Brasil",
+   "nome": "Oncologia Brasil bumper",
    "tipo": "Vinheta",
    "arquivos": {
     "reels": "assets/midias/vinheta-obr-reels.mp4",
@@ -105,7 +105,7 @@
   },
   {
    "id": "vinheta-hemomeeting",
-   "nome": "Vinheta Hemomeeting",
+   "nome": "Hemomeeting bumper",
    "tipo": "Vinheta",
    "arquivos": {
     "reels": "assets/midias/vinheta-hemomeeting-reels.mp4",

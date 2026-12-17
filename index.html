@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -23,32 +23,32 @@
   <div class="brand">
     <h1 class="logo"><img src="assets/logo-cortecut.png" alt="CorteCut" width="442" height="96"></h1>
     <span class="slash" aria-hidden="true">/</span>
-    <input id="projName" class="projname" type="text" placeholder="Projeto sem nome" aria-label="Nome do projeto" spellcheck="false">
+    <input id="projName" class="projname" type="text" placeholder="Untitled project" aria-label="Project name" spellcheck="false">
   </div>
   <!-- abas: Edit (timeline) e os dois geradores, sempre abertos -->
-  <nav class="tabs" id="tabs" aria-label="Áreas">
-    <button class="tab" id="projNew" type="button" title="Começar um projeto novo do zero (volta para a tela inicial)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Novo</button>
+  <nav class="tabs" id="tabs" aria-label="Areas">
+    <button class="tab" id="projNew" type="button" title="Start a new project from scratch (back to the welcome screen)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New</button>
     <button class="tab" data-view="2" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 15h18M8 15v4M14 15v4"/></svg>Edit</button>
-    <button class="tab" data-view="4"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><rect x="5.5" y="13.5" width="13" height="4.5" rx="1.2" fill="currentColor" stroke="none"/></svg>Rodapé</button>
+    <button class="tab" data-view="4"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><rect x="5.5" y="13.5" width="13" height="4.5" rx="1.2" fill="currentColor" stroke="none"/></svg>Footer</button>
     <button class="tab" data-view="5"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18 10 6l5 12M7 14h6M17 10v8M15 12.5c.5-1.6 4-2 4 .5V18"/></svg>Lettering</button>
   </nav>
   <!-- Exportar: segure 0,3 s (o botão enche e toca um som que sobe); ao completar abre o popup -->
   <div class="exwrap">
-    <button id="openExport" class="shine" disabled aria-describedby="holdHint"><i class="fill" aria-hidden="true"></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg><span>Exportar</span></button>
-    <span id="holdHint" class="holdhint" role="status">Segure para exportar</span>
+    <button id="openExport" class="shine" disabled aria-describedby="holdHint"><i class="fill" aria-hidden="true"></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg><span>Export</span></button>
+    <span id="holdHint" class="holdhint" role="status">Hold to export</span>
   </div>
 </header>
 
 <!-- ============ ÍCONES DA ESQUERDA: vídeo e cortes · abrir · salvar · banco de letterings · mídias ============ -->
-<nav class="rail" aria-label="Projeto">
-  <button id="projOpen" class="ri" aria-label="Abrir projeto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-2 8a2 2 0 0 1-2 1.5H5A2 2 0 0 1 3 18z"/></svg><span class="tip">Abrir projeto (recentes ou .zip)</span></button>
-  <button id="projSave" class="ri" aria-label="Salvar projeto" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l4 4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 1-2z"/><path d="M8 3v5h7V3M8 21v-6h8v6"/></svg><span class="tip">Salvar projeto</span></button>
+<nav class="rail" aria-label="Project">
+  <button id="projOpen" class="ri" aria-label="Open project"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-2 8a2 2 0 0 1-2 1.5H5A2 2 0 0 1 3 18z"/></svg><span class="tip">Open project (recent or .zip)</span></button>
+  <button id="projSave" class="ri" aria-label="Save project" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l4 4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 1-2z"/><path d="M8 3v5h7V3M8 21v-6h8v6"/></svg><span class="tip">Save project</span></button>
   <i class="rsep" aria-hidden="true"></i>
-  <button id="railDB" class="ri" aria-label="Assets"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg><span class="tip">Assets (letterings e mídias)</span></button>
+  <button id="railDB" class="ri" aria-label="Assets"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg><span class="tip">Assets (letterings and media)</span></button>
   <button id="railLib" class="ri" data-act="lib" aria-label="Project media" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="12" rx="2.5"/><path d="M6 5h12M8 2.5h8"/></svg><span id="libCnt" class="cnt" hidden></span><span class="tip">Project media</span></button>
   <i class="rsep" aria-hidden="true"></i>
   <!-- vídeo e cortes + mídias e itens para a timeline (arraste para a timeline ou clique) -->
-  <button id="railImport" class="ri main" aria-label="Vídeo principal"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg><span class="tip">Vídeo principal (vídeo e cortes)</span></button>
+  <button id="railImport" class="ri main" aria-label="Main video"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg><span class="tip">Main video (video and cuts)</span></button>
   <div id="dock" class="dock" role="group" aria-label="Media"></div>
   <input id="fileRelink" type="file" accept="image/*,video/*,audio/*" hidden>
   <input id="fileSrcRelink" type="file" accept="video/*" hidden>
@@ -69,11 +69,11 @@
       <div class="stage" id="stage" data-fmt="reels">
         <canvas id="ghost" aria-hidden="true"></canvas>
         <canvas id="view" width="540" height="960" aria-label="Reel preview"></canvas>
-        <div id="offlineBar" class="offbar" hidden><span id="offlineText"></span><button id="offlineFind" class="primary">Localizar vídeo</button></div>
-        <i id="zoomDot" class="zoomdot" hidden title="Ponto focal do zoom: arraste para mudar"></i>
+        <div id="offlineBar" class="offbar" hidden><span id="offlineText"></span><button id="offlineFind" class="primary">Locate video</button></div>
+        <i id="zoomDot" class="zoomdot" hidden title="Zoom focal point: drag to move"></i>
         <i id="capGuide" class="capguide" hidden aria-hidden="true"></i>
         <i id="capGuideH" class="capguide h" hidden aria-hidden="true"></i>
-        <div id="capBar" class="capbar" hidden role="group" aria-label="Posição da legenda"><span>Posição da legenda</span><button type="button" data-capbar="layer" title="A posição vale para todas as legendas desta camada">Todas</button><button type="button" data-capbar="own" title="Só esta legenda fica nesta posição">Independente</button></div>
+        <div id="capBar" class="capbar" hidden role="group" aria-label="Caption position"><span>Caption position</span><button type="button" data-capbar="layer" title="The position applies to every caption on this layer">All</button><button type="button" data-capbar="own" title="Only this caption sits at this position">Independent</button></div>
         <div id="gizmo" class="gizmo" hidden><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div>
         <div id="zoomBar" class="zoombar" hidden><span>+</span><input id="zoomV" type="range" min="0.5" max="4" step="0.01" orient="vertical" aria-label="Video scale"><span>−</span><output id="zoomOut">100%</output></div>
       </div>
@@ -85,7 +85,7 @@
         <span class="pvzoom" role="group" aria-label="Preview zoom"><button id="pvOut" class="seg ib" title="Zoom out preview" aria-label="Zoom out preview">−</button><output id="pvVal" title="Preview zoom (Ctrl + scroll)">100%</output><button id="pvIn" class="seg ib" title="Zoom in preview (Ctrl + scroll)" aria-label="Zoom in preview">+</button><button id="pvReset" class="seg" title="Reset preview zoom">Fit</button></span>
       </div>
       <!-- telas pequenas: mini timeline (uma linha com uma bolinha = cursor), sincronizada com a timeline principal -->
-      <input id="miniTl" class="minitl" type="range" min="0" max="1" step="0.01" value="0" aria-label="Posição no vídeo (mini timeline)">
+      <input id="miniTl" class="minitl" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position in the video (mini timeline)">
     </section>
     <aside class="panel insp" id="insp" aria-label="Properties"></aside>
   </div>
@@ -132,114 +132,114 @@
 <!-- ============ ABA DO RODAPÉ: o Gerador de Rodapé dentro do app ============ -->
 <main id="step4" class="view s4" hidden>
   <div class="footbar">
-    <p class="hint">Monte o rodapé e clique em <b>Adicionar ao vídeo</b>. Ele entra na timeline por cima do vídeo, durante o corte inteiro, ajustado aos três formatos.</p>
-    <button id="footAdd" class="primary">Adicionar ao vídeo</button>
+    <p class="hint">Build the footer and click <b>Add to video</b>. It goes on the timeline above the video, for the whole cut, fitted to the three formats.</p>
+    <button id="footAdd" class="primary">Add to video</button>
   </div>
   <div id="footNote" class="card" hidden>
-    <h2>Gerador de rodapé</h2>
-    <p class="hint">Nesta visualização o gerador de rodapé não abre aqui dentro. Use a versão publicada, onde ele abre nesta aba: <a href="https://rafaelrriva.github.io/CorteCut/" target="_blank" rel="noopener">rafaelrriva.github.io/CorteCut</a>. Ou baixe o PNG no <a href="https://rafaelrriva.github.io/GeradorRodapeTribe/" target="_blank" rel="noopener">Gerador de Rodapé</a> e importe abaixo.</p>
-    <div class="row"><button id="footImport" class="primary">Importar PNG do rodapé</button><input id="fileFooter" type="file" accept="image/png" hidden></div>
+    <h2>Footer generator</h2>
+    <p class="hint">In this preview the footer generator doesn't open here. Use the published version, where it opens in this tab: <a href="https://rafaelrriva.github.io/CorteCut/" target="_blank" rel="noopener">rafaelrriva.github.io/CorteCut</a>. Or download the PNG from the <a href="https://rafaelrriva.github.io/GeradorRodapeTribe/" target="_blank" rel="noopener">Footer Generator</a> and import it below.</p>
+    <div class="row"><button id="footImport" class="primary">Import footer PNG</button><input id="fileFooter" type="file" accept="image/png" hidden></div>
   </div>
-  <iframe id="footFrame" class="footframe" title="Gerador de rodapé"></iframe>
+  <iframe id="footFrame" class="footframe" title="Footer generator"></iframe>
 </main>
 
 <!-- ============ ABA DO LETTERING: o Gerador de Lettering dentro do app ============ -->
 <main id="step5" class="view s4" hidden>
   <div class="footbar">
-    <p class="hint">Monte o lettering (nome, CRM, descrição, estilo). <b id="letAddLabel">Adicionar ao vídeo</b> coloca no cursor da timeline; <b>Salvar no banco</b> deixa ele disponível para toda a equipe.</p>
-    <button id="letSave" class="ghost">Salvar no banco</button>
-    <button id="letAdd" class="primary">Adicionar ao vídeo</button>
+    <p class="hint">Build the lettering (name, CRM, description, style). <b id="letAddLabel">Add to video</b> places it at the timeline cursor; <b>Save to library</b> makes it available to the whole team.</p>
+    <button id="letSave" class="ghost">Save to library</button>
+    <button id="letAdd" class="primary">Add to video</button>
   </div>
   <div id="letNote" class="card" hidden>
-    <h2>Gerador de lettering</h2>
-    <p class="hint">Nesta visualização o gerador de lettering não abre aqui dentro. Use a versão publicada (<a href="https://rafaelrriva.github.io/CorteCut/" target="_blank" rel="noopener">rafaelrriva.github.io/CorteCut</a>) ou adicione um lettering simples e edite pelo painel da timeline.</p>
-    <div class="row"><button id="letBasic" class="primary">Adicionar lettering simples</button></div>
+    <h2>Lettering generator</h2>
+    <p class="hint">In this preview the lettering generator doesn't open here. Use the published version (<a href="https://rafaelrriva.github.io/CorteCut/" target="_blank" rel="noopener">rafaelrriva.github.io/CorteCut</a>) or add a simple lettering and edit it in the timeline panel.</p>
+    <div class="row"><button id="letBasic" class="primary">Add simple lettering</button></div>
   </div>
-  <iframe id="letFrame" class="footframe" title="Gerador de lettering"></iframe>
+  <iframe id="letFrame" class="footframe" title="Lettering generator"></iframe>
 </main>
 
 <!-- ============ POPUP: importar vídeo (cortes, speakers, legendas) ============ -->
 <div id="importDlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="impTitle">
   <div class="sheet wide imp">
-    <div class="row between"><h2 id="impTitle">Importar vídeo</h2><button class="x" data-close aria-label="Fechar">×</button></div>
+    <div class="row between"><h2 id="impTitle">Import video</h2><button class="x" data-close aria-label="Close">×</button></div>
     <div class="impgrid">
       <section class="impcol">
         <label id="drop" class="drop" for="fileSource" tabindex="0">
           <span class="dropicon" aria-hidden="true"></span>
-          <strong>Solte o vídeo aqui</strong>
-          <span>ou clique para escolher (MP4, MOV, WebM). Vídeos de até 3 horas.</span>
+          <strong>Drop the video here</strong>
+          <span>or click to choose (MP4, MOV, WebM). Videos up to 3 hours.</span>
         </label>
         <input id="fileSource" type="file" accept="video/*,.zip" hidden>
         <div id="srcBox" class="srcbox" hidden>
-          <video id="srcVideo" playsinline preload="auto" title="Clique para tocar ou pausar"></video>
+          <video id="srcVideo" playsinline preload="auto" title="Click to play or pause"></video>
           <!-- decupagem: marcar entrada e saída dos cortes direto no vídeo; cada marcação escreve na lista de cortes e vice-versa -->
           <div class="logbar" id="logBar">
-            <div id="logStrip" class="logstrip" tabindex="0" role="slider" aria-label="Posição no vídeo" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><div id="logCuts"></div><i id="logInMark" class="inmark" hidden></i><i id="logHead" class="head"></i></div>
+            <div id="logStrip" class="logstrip" tabindex="0" role="slider" aria-label="Position in the video" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><div id="logCuts"></div><i id="logInMark" class="inmark" hidden></i><i id="logHead" class="head"></i></div>
             <div class="row between logrow">
               <div class="row logtrans">
-                <button type="button" class="seg ico" id="logBack" title="Voltar 1 s (Shift+←)" aria-label="Voltar 1 segundo">«</button>
-                <button type="button" class="seg ico" id="logPrevF" title="Quadro anterior (←)" aria-label="Quadro anterior">‹</button>
-                <button type="button" class="seg ico" id="logPlay" title="Tocar / pausar (Espaço)" aria-label="Tocar ou pausar">▶</button>
-                <button type="button" class="seg ico" id="logNextF" title="Próximo quadro (→)" aria-label="Próximo quadro">›</button>
-                <button type="button" class="seg ico" id="logFwd" title="Avançar 1 s (Shift+→)" aria-label="Avançar 1 segundo">»</button>
-                <select id="logRate" aria-label="Velocidade" style="width:auto"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="3">3×</option></select>
+                <button type="button" class="seg ico" id="logBack" title="Back 1 s (Shift+←)" aria-label="Back 1 second">«</button>
+                <button type="button" class="seg ico" id="logPrevF" title="Previous frame (←)" aria-label="Previous frame">‹</button>
+                <button type="button" class="seg ico" id="logPlay" title="Play / pause (Space)" aria-label="Play or pause">▶</button>
+                <button type="button" class="seg ico" id="logNextF" title="Next frame (→)" aria-label="Next frame">›</button>
+                <button type="button" class="seg ico" id="logFwd" title="Forward 1 s (Shift+→)" aria-label="Forward 1 second">»</button>
+                <select id="logRate" aria-label="Speed" style="width:auto"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="3">3×</option></select>
                 <span id="logTc" class="logtc">00:00.0</span>
               </div>
               <div class="row">
-                <button type="button" class="seg" id="logIn" title="Começar um corte novo no ponto atual (Shift+I ajusta a entrada do corte selecionado)">Entrada <span class="kbd">I</span></button>
-                <button type="button" class="seg" id="logOut" title="Marcar a saída do corte no ponto atual">Saída <span class="kbd">O</span></button>
+                <button type="button" class="seg" id="logIn" title="Start a new cut at the current point (Shift+I adjusts the In of the selected cut)">In <span class="kbd">I</span></button>
+                <button type="button" class="seg" id="logOut" title="Mark the Out of the cut at the current point">Out <span class="kbd">O</span></button>
               </div>
             </div>
             <div class="row between"><span id="logMsg" class="hint" style="margin:0" role="status" aria-live="polite"></span></div>
           </div>
-          <div class="row between"><span id="srcInfo" class="muted small"></span><span class="row"><button id="convDl" type="button" class="seg" hidden>Baixar o otimizado</button><label class="btn seg" for="fileSource">Trocar vídeo</label></span></div>
+          <div class="row between"><span id="srcInfo" class="muted small"></span><span class="row"><button id="convDl" type="button" class="seg" hidden>Download the optimized file</button><label class="btn seg" for="fileSource">Change video</label></span></div>
         </div>
       </section>
       <section class="impcol">
         <div class="impsec">
-          <b>Lista de cortes</b>
-          <textarea id="cutText" rows="7" spellcheck="false" placeholder="1. 00:12–00:32 — Remo apresenta…&#10;2. 01:14–01:42 — &quot;Fui aluno da primeira turma…&quot;&#10;3. 03:48–04:06 — &quot;Nas aulas a gente tinha aula com quem faz os trials…&quot;"></textarea>
+          <b>Cut list</b>
+          <textarea id="cutText" rows="7" spellcheck="false" placeholder="1. 00:12–00:32 — Remo introduces…&#10;2. 01:14–01:42 — &quot;I was a student in the first class…&quot;&#10;3. 03:48–04:06 — &quot;In class we learned from the people who run the trials…&quot;"></textarea>
           <div id="cutTable" class="cuttable" aria-live="polite"></div>
         </div>
         <!-- corte automático de respiros: o volume vira um gráfico; o que fica acima da linha é mantido, o silêncio abaixo dela é cortado -->
         <div class="impsec" id="gapSec">
-          <div class="row between"><label class="check"><input id="gapOn" type="checkbox"> Cortar os respiros automaticamente</label><span id="gapSum" class="hint" style="margin:0" role="status" aria-live="polite"></span></div>
+          <div class="row between"><label class="check"><input id="gapOn" type="checkbox"> Cut the breaths automatically</label><span id="gapSum" class="hint" style="margin:0" role="status" aria-live="polite"></span></div>
           <div id="gapBox" hidden>
             <div class="gapgraph" id="gapGraph">
-              <canvas id="gapCv" aria-label="Gráfico do volume do vídeo: em verde o que fica, apagado o que é cortado"></canvas>
+              <canvas id="gapCv" aria-label="Volume graph of the video: green is kept, dimmed is cut"></canvas>
               <i id="gapHead" class="ghead" hidden></i>
-              <div id="gapLine" class="gthr" tabindex="0" role="slider" aria-label="Threshold de volume em dB" aria-valuemin="-70" aria-valuemax="0" aria-valuenow="-35" title="Arraste a linha: o som acima dela fica, o silêncio abaixo é cortado"><b id="gapThrLbl">−35 dB</b></div>
+              <div id="gapLine" class="gthr" tabindex="0" role="slider" aria-label="Volume threshold in dB" aria-valuemin="-70" aria-valuemax="0" aria-valuenow="-35" title="Drag the line: sound above it stays, silence below it is cut"><b id="gapThrLbl">−35 dB</b></div>
             </div>
             <div class="row gapctl">
               <label>Threshold <input id="gapThr" type="number" step="1" min="-70" max="0" value="-35"> dB</label>
-              <button id="gapAuto" type="button" class="seg" title="Calcula o threshold pelo ruído de fundo e pelo volume da fala">Sugerir</button>
-              <label title="Só corta silêncios mais longos que isto">Pausa mínima <input id="gapMin" type="number" step="0.05" min="0.1" max="5" value="0.4"> s</label>
-              <label title="Sobra de som antes e depois de cada fala, para não comer sílabas">Margem <input id="gapPad" type="number" step="0.01" min="0" max="1" value="0.1"> s</label>
-              <button id="gapPlay" type="button" class="seg" title="Toca o vídeo pulando os trechos que serão cortados">▶ Ouvir sem os respiros</button>
-              <span class="row" style="gap:4px;margin-left:auto"><button id="gapZoomOut" type="button" class="seg ico" title="Afastar o gráfico (−)" aria-label="Afastar o gráfico" disabled>−</button><button id="gapZoomIn" type="button" class="seg ico" title="Aproximar o gráfico (+)" aria-label="Aproximar o gráfico">+</button></span>
+              <button id="gapAuto" type="button" class="seg" title="Works out the threshold from the background noise and the speech volume">Suggest</button>
+              <label title="Only cuts silences longer than this">Minimum pause <input id="gapMin" type="number" step="0.05" min="0.1" max="5" value="0.4"> s</label>
+              <label title="Sound left before and after each phrase, so syllables aren't clipped">Padding <input id="gapPad" type="number" step="0.01" min="0" max="1" value="0.1"> s</label>
+              <button id="gapPlay" type="button" class="seg" title="Plays the video skipping the parts that will be cut">▶ Listen without the breaths</button>
+              <span class="row" style="gap:4px;margin-left:auto"><button id="gapZoomOut" type="button" class="seg ico" title="Zoom out the graph (−)" aria-label="Zoom out the graph" disabled>−</button><button id="gapZoomIn" type="button" class="seg ico" title="Zoom in the graph (+)" aria-label="Zoom in the graph">+</button></span>
             </div>
             <p id="gapMsg" class="hint" style="margin:0" role="status" aria-live="polite"></p>
           </div>
         </div>
         <div class="impsec">
-          <label class="check"><input id="autoFace" type="checkbox" checked> Enquadrar no rosto</label>
+          <label class="check"><input id="autoFace" type="checkbox" checked> Frame on the face</label>
           <div class="row">
-            <label class="check"><input id="autoZoom" type="checkbox" checked> Zoom in leve em cada corte, entrando no rosto</label>
-            <select id="zoomAmt" aria-label="Intensidade do zoom" style="width:auto"><option value="1.05">Sutil (5%)</option><option value="1.08" selected>Leve (8%)</option><option value="1.12">Médio (12%)</option><option value="1.2">Forte (20%)</option></select>
+            <label class="check"><input id="autoZoom" type="checkbox" checked> Slight zoom in on each cut, toward the face</label>
+            <select id="zoomAmt" aria-label="Zoom strength" style="width:auto"><option value="1.05">Subtle (5%)</option><option value="1.08" selected>Light (8%)</option><option value="1.12">Medium (12%)</option><option value="1.2">Strong (20%)</option></select>
           </div>
           <div class="row">
-            <label class="check"><input id="autoCap" type="checkbox" checked> Legendas automáticas (animação Pop)</label>
-            <select id="capModel" aria-label="Qualidade da transcrição" style="width:auto">
-              <option value="onnx-community/whisper-small_timestamped">No navegador · precisa (baixa ~250 MB na 1ª vez)</option>
-              <option value="onnx-community/whisper-base_timestamped">No navegador · rápida (~80 MB)</option>
-              <option value="groq:whisper-large-v3">Groq · Whisper Large v3 (nuvem, grátis, mais precisa)</option>
-              <option value="groq:whisper-large-v3-turbo">Groq · Whisper Large v3 Turbo (nuvem, grátis, mais rápida)</option>
+            <label class="check"><input id="autoCap" type="checkbox" checked> Auto captions (Pop animation)</label>
+            <select id="capModel" aria-label="Transcription quality" style="width:auto">
+              <option value="onnx-community/whisper-small_timestamped">In the browser · accurate (downloads ~250 MB the first time)</option>
+              <option value="onnx-community/whisper-base_timestamped">In the browser · fast (~80 MB)</option>
+              <option value="groq:whisper-large-v3">Groq · Whisper Large v3 (cloud, free, most accurate)</option>
+              <option value="groq:whisper-large-v3-turbo">Groq · Whisper Large v3 Turbo (cloud, free, fastest)</option>
             </select>
           </div>
           <div class="row groqkey" id="groqRow" hidden>
-            <input id="groqKey" type="password" autocomplete="off" spellcheck="false" placeholder="Chave da API Groq (gsk_…)" aria-label="Chave da API Groq" style="flex:1;min-width:220px">
-            <button id="groqTest" type="button" class="seg">Testar chave</button>
-            <p class="hint" style="flex-basis:100%">Crie uma chave grátis em <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> (não pede cartão). A chave fica só neste navegador. Com a Groq, só o áudio dos cortes é enviado para transcrever; o vídeo não sai do computador.</p>
+            <input id="groqKey" type="password" autocomplete="off" spellcheck="false" placeholder="Groq API key (gsk_…)" aria-label="Groq API key" style="flex:1;min-width:220px">
+            <button id="groqTest" type="button" class="seg">Test key</button>
+            <p class="hint" style="flex-basis:100%">Create a free key at <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> (no card needed). The key stays only in this browser. With Groq, only the audio of the cuts is sent for transcription; the video never leaves your computer.</p>
             <p id="groqMsg" class="hint" style="flex-basis:100%" role="status"></p>
           </div>
         </div>
@@ -247,7 +247,7 @@
     </div>
     <div class="row between impfoot">
       <div id="s1Status" class="status" role="status" aria-live="polite"></div>
-      <button id="build" class="primary" disabled>Importar para a timeline →</button>
+      <button id="build" class="primary" disabled>Import to timeline →</button>
     </div>
   </div>
 </div>
@@ -255,52 +255,52 @@
 <!-- ============ POPUP: conversor (vídeo principal muito grande) ============ -->
 <div id="convDlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="convTitle">
   <div class="sheet">
-    <div class="row between"><h2 id="convTitle">Vídeo grande: otimizar antes de editar?</h2><button class="x" id="convX" aria-label="Fechar">×</button></div>
+    <div class="row between"><h2 id="convTitle">Large video: optimize before editing?</h2><button class="x" id="convX" aria-label="Close">×</button></div>
     <p id="convInfo" class="hint"></p>
     <div class="fields">
-      <div class="f"><label for="convRes">Resolução do vídeo otimizado</label><select id="convRes"><option value="540">540p (mais leve)</option><option value="720" selected>720p (recomendado)</option><option value="1080">1080p</option></select></div>
-      <div class="f"><label for="convQ">Qualidade</label><select id="convQ"><option value="0.065">Leve</option><option value="0.11" selected>Padrão</option><option value="0.18">Alta</option></select></div>
+      <div class="f"><label for="convRes">Resolution of the optimized video</label><select id="convRes"><option value="540">540p (lightest)</option><option value="720" selected>720p (recommended)</option><option value="1080">1080p</option></select></div>
+      <div class="f"><label for="convQ">Quality</label><select id="convQ"><option value="0.065">Light</option><option value="0.11" selected>Standard</option><option value="0.18">High</option></select></div>
     </div>
     <p id="convEst" class="hint"></p>
-    <p class="hint convwarn"><b>Atenção:</b> a conversão é feita neste computador e pode demorar bastante em vídeos longos. Deixe esta aba aberta e visível até terminar; a estimativa de tempo aparece assim que ela começa. O original não é alterado e continua disponível para o export.</p>
+    <p class="hint convwarn"><b>Heads up:</b> the conversion runs on this computer and can take a long time on long videos. Keep this tab open and visible until it finishes; the time estimate shows as soon as it starts. The original is not changed and stays available for the export.</p>
     <div class="bar"><i id="convProg"></i></div>
     <div id="convStatus" class="status" role="status" aria-live="polite"></div>
-    <div class="row end"><button id="convSkip" class="ghost">Usar o original assim mesmo</button><button id="convCancel" hidden>Cancelar</button><button id="convGo" class="primary">Converter</button></div>
+    <div class="row end"><button id="convSkip" class="ghost">Use the original anyway</button><button id="convCancel" hidden>Cancel</button><button id="convGo" class="primary">Convert</button></div>
   </div>
 </div>
 
 <!-- ============ POPUP: exportar ============ -->
 <div id="exportDlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="expTitle">
   <div class="sheet wide">
-    <div class="row between"><h2 id="expTitle">Exportar</h2><button class="x" data-close aria-label="Fechar">×</button></div>
+    <div class="row between"><h2 id="expTitle">Export</h2><button class="x" data-close aria-label="Close">×</button></div>
     <div class="s3">
       <section class="exp">
         <div class="fields">
-          <div class="f full"><label>Formatos</label><div class="row" id="expFmts">
+          <div class="f full"><label>Formats</label><div class="row" id="expFmts">
             <label class="check"><input type="checkbox" value="reels" checked> Reels 9:16 <span class="muted small">1080×1920</span></label>
-            <label class="check"><input type="checkbox" value="square" checked> Quadrado 1:1 <span class="muted small">1080×1080</span></label>
+            <label class="check"><input type="checkbox" value="square" checked> Square 1:1 <span class="muted small">1080×1080</span></label>
             <label class="check"><input type="checkbox" value="wide" checked> Wide 16:9 <span class="muted small">1920×1080</span></label>
           </div></div>
-          <div class="f full" id="expSrcRow" hidden><label for="expSrc">Vídeo usado no export</label><select id="expSrc"><option value="orig">Original (qualidade máxima)</option><option value="conv">Convertido / otimizado (mais rápido)</option></select></div>
-          <div class="f"><label for="expRes">Resolução</label><select id="expRes"><option value="1">Full HD (lado menor 1080 px)</option><option value="0.6667">Leve (lado menor 720 px)</option></select></div>
+          <div class="f full" id="expSrcRow" hidden><label for="expSrc">Video used in the export</label><select id="expSrc"><option value="orig">Original (maximum quality)</option><option value="conv">Converted / optimized (faster)</option></select></div>
+          <div class="f"><label for="expRes">Resolution</label><select id="expRes"><option value="1">Full HD (short side 1080 px)</option><option value="0.6667">Light (short side 720 px)</option></select></div>
           <div class="f"><label for="expFps">FPS</label><select id="expFps"><option>24</option><option>25</option><option selected>30</option><option>60</option></select></div>
-          <div class="f"><label for="expQ">Qualidade</label><select id="expQ"><option value="14000000">Alta</option><option value="8000000" selected>Padrão</option><option value="4000000">Leve</option></select></div>
-          <div class="f full"><label for="expName">Nome do arquivo (cada formato ganha um final: _reels, _square, _wide)</label><input id="expName" type="text" spellcheck="false"></div>
+          <div class="f"><label for="expQ">Quality</label><select id="expQ"><option value="14000000">High</option><option value="8000000" selected>Standard</option><option value="4000000">Light</option></select></div>
+          <div class="f full"><label for="expName">File name (each format gets a suffix: _reels, _square, _wide)</label><input id="expName" type="text" spellcheck="false"></div>
         </div>
-        <div class="row"><button id="doExport" class="primary">Exportar MP4</button><button id="cancelExport" hidden>Cancelar</button></div>
+        <div class="row"><button id="doExport" class="primary">Export MP4</button><button id="cancelExport" hidden>Cancel</button></div>
         <div class="bar"><i id="expProg"></i></div>
         <div id="expStatus" class="status" role="status" aria-live="polite"></div>
         <div class="prem">
           <b>Premiere Pro</b>
-          <p class="hint">Pacote .zip para continuar a edição no Premiere: uma sequência (XML) por formato com cortes, enquadramento, mídias e trilha, os letterings em vídeo com transparência e as legendas em .srt.</p>
-          <label class="check"><input id="prSrc" type="checkbox"> Incluir o vídeo original <span id="prSrcSize" class="muted small"></span></label>
-          <div class="row"><button id="doPremiere">Exportar para o Premiere</button></div>
+          <p class="hint">A .zip package to keep editing in Premiere: one sequence (XML) per format with cuts, framing, media and music, the letterings as video with transparency and the captions as .srt.</p>
+          <label class="check"><input id="prSrc" type="checkbox"> Include the original video <span id="prSrcSize" class="muted small"></span></label>
+          <div class="row"><button id="doPremiere">Export to Premiere</button></div>
           <div class="bar"><i id="prProg"></i></div>
           <div id="prStatus" class="status" role="status" aria-live="polite"></div>
         </div>
       </section>
       <section>
-        <b class="small muted">Resumo</b>
+        <b class="small muted">Summary</b>
         <div id="summary" class="summary"></div>
       </section>
     </div>
@@ -312,14 +312,14 @@
 <section id="emptyState" class="welcome" aria-labelledby="wTitle">
   <div class="winner">
     <img class="wlogo" src="assets/logo-cortecut.png" alt="CorteCut" width="442" height="96">
-    <h2 id="wTitle">Bem-vindo</h2>
-    <p class="wsub">Comece por um vídeo novo, abra um projeto salvo ou continue um dos últimos.</p>
+    <h2 id="wTitle">Welcome</h2>
+    <p class="wsub">Start with a new video, open a saved project or continue one of your latest.</p>
     <div class="wacts">
-      <button id="bigAdd" type="button" class="wcard main"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></i><strong>Vídeo novo</strong><span>Clique ou solte aqui o vídeo original</span></button>
-      <button id="wZip" type="button" class="wcard"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-2 8a2 2 0 0 1-2 1.5H5A2 2 0 0 1 3 18z"/></svg></i><strong>Abrir projeto .zip</strong><span>Um projeto salvo no computador</span></button>
-      <button id="blankStart" type="button" class="wcard"><i aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/></svg></i><strong>Começar sem vídeo</strong><span>Fundo preto: só camadas, legendas e áudio</span></button>
+      <button id="bigAdd" type="button" class="wcard main"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></i><strong>New video</strong><span>Click or drop the original video here</span></button>
+      <button id="wZip" type="button" class="wcard"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-2 8a2 2 0 0 1-2 1.5H5A2 2 0 0 1 3 18z"/></svg></i><strong>Open project .zip</strong><span>A project saved on your computer</span></button>
+      <button id="blankStart" type="button" class="wcard"><i aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/></svg></i><strong>Start without a video</strong><span>Black background: layers, captions and audio only</span></button>
     </div>
-    <h3>Últimos projetos</h3>
+    <h3>Recent projects</h3>
     <div id="welcomeRecent" class="recgrid"></div>
   </div>
 </section>
@@ -327,32 +327,32 @@
 <!-- ============ POPUP: abrir projeto (5 recentes, salvos sozinhos, ou um .zip) ============ -->
 <div id="openDlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="openTitle">
   <div class="sheet wide">
-    <div class="row between"><h2 id="openTitle">Abrir projeto</h2><button class="x" data-close aria-label="Fechar">×</button></div>
-    <p class="hint">Os 5 últimos projetos ficam salvos sozinhos neste navegador, sem os vídeos. Ao abrir um deles, os vídeos aparecem como <b>mídia offline</b> para você localizar no computador.</p>
+    <div class="row between"><h2 id="openTitle">Open project</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="hint">The 5 latest projects are saved automatically in this browser, without the videos. When you open one, the videos show up as <b>offline media</b> for you to locate on your computer.</p>
     <div id="recentGrid" class="recgrid"></div>
-    <label id="openDrop" class="drop slim" tabindex="0" role="button"><strong>Solte aqui o .zip de um projeto salvo</strong><span>ou clique para escolher o arquivo</span></label>
+    <label id="openDrop" class="drop slim" tabindex="0" role="button"><strong>Drop the .zip of a saved project here</strong><span>or click to choose the file</span></label>
   </div>
 </div>
 
 <!-- ============ POPUP: salvar projeto ============ -->
 <div id="saveDlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="saveTitle">
   <div class="sheet">
-    <h2 id="saveTitle">Salvar projeto</h2>
-    <p class="hint">O pacote (.zip) leva a edição inteira: cortes, letterings, legendas, mídias, trilha e as transcrições já feitas.</p>
-    <label class="check"><input id="saveSrc" type="checkbox"> Incluir o vídeo original <span id="saveSrcSize" class="muted small"></span></label>
-    <p class="hint" id="saveSrcHint">Sem o vídeo original o arquivo fica leve; ao abrir, o app pede para você escolher o vídeo de novo.</p>
+    <h2 id="saveTitle">Save project</h2>
+    <p class="hint">The package (.zip) carries the whole edit: cuts, letterings, captions, media, music and the transcriptions already made.</p>
+    <label class="check"><input id="saveSrc" type="checkbox"> Include the original video <span id="saveSrcSize" class="muted small"></span></label>
+    <p class="hint" id="saveSrcHint">Without the original video the file stays small; when you open it, the app asks you to pick the video again.</p>
     <div class="bar"><i id="saveProg"></i></div>
     <div id="saveStatus" class="status"></div>
-    <div class="row end"><button id="saveCancel" class="ghost">Cancelar</button><button id="saveGo" class="primary">Salvar .zip</button></div>
+    <div class="row end"><button id="saveCancel" class="ghost">Cancel</button><button id="saveGo" class="primary">Save .zip</button></div>
   </div>
 </div>
 
 <!-- ============ POPUP: adicionar lettering (novo ou do banco) ============ -->
 <div id="letPick" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="lpTitle">
   <div class="sheet">
-    <div class="row between"><h2 id="lpTitle">Adicionar lettering</h2><button class="x" data-close aria-label="Fechar">×</button></div>
-    <button id="lpNew" class="choice"><b>+ Criar novo</b><span>Abre o Gerador de Lettering para montar um lettering novo.</span></button>
-    <div class="f"><label for="lpSearch">Ou escolha do banco</label><input id="lpSearch" type="text" placeholder="Buscar por nome, CRM ou descrição" autocomplete="off" spellcheck="false"></div>
+    <div class="row between"><h2 id="lpTitle">Add lettering</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <button id="lpNew" class="choice"><b>+ Create new</b><span>Opens the Lettering Generator to build a new lettering.</span></button>
+    <div class="f"><label for="lpSearch">Or pick from the library</label><input id="lpSearch" type="text" placeholder="Search by name, CRM or description" autocomplete="off" spellcheck="false"></div>
     <div id="lpList" class="picklist static"></div>
     <p id="lpNote" class="hint"></p>
   </div>
@@ -361,8 +361,8 @@
 <!-- ============ POPUP: versões da mídia por formato (ex.: vinheta reels, square e wide) ============ -->
 <div id="varDlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="varTitle">
   <div class="sheet wide">
-    <div class="row between"><h2 id="varTitle">Versões por formato</h2><button class="x" data-close aria-label="Fechar">×</button></div>
-    <p class="hint">Cada formato pode usar um arquivo próprio desta mídia (por exemplo, a vinheta em reels, square e wide). O tempo é o mesmo nas três timelines. Sem arquivo próprio, o formato usa o original. Clique em um card para carregar ou solte o arquivo nele.</p>
+    <div class="row between"><h2 id="varTitle">Versions per format</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="hint">Each format can use its own file for this media (for example, the bumper in reels, square and wide). The timing is the same on the three timelines. Without its own file, the format uses the original. Click a card to load a file or drop the file on it.</p>
     <div id="varGrid" class="vargrid"></div>
     <input id="fileVariant" type="file" accept="image/*,video/*" hidden>
   </div>
@@ -371,46 +371,46 @@
 <!-- ============ POPUP: banco de letterings (lista + administrador) ============ -->
 <div id="dbDlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="dbTitle">
   <div class="sheet wide">
-    <div class="row between"><h2 id="dbTitle">Assets</h2><button class="x" data-close aria-label="Fechar">×</button></div>
-    <div class="tabs atabs" id="assetTabs" role="tablist"><button class="tab" data-atab="let" role="tab" aria-current="page">Letterings</button><button class="tab" data-atab="med" role="tab">Mídias</button><button class="tab" data-atab="tra" role="tab">Transições</button><button class="tab" data-atab="cap" role="tab">Captions</button></div>
+    <div class="row between"><h2 id="dbTitle">Assets</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="tabs atabs" id="assetTabs" role="tablist"><button class="tab" data-atab="let" role="tab" aria-current="page">Letterings</button><button class="tab" data-atab="med" role="tab">Media</button><button class="tab" data-atab="tra" role="tab">Transitions</button><button class="tab" data-atab="cap" role="tab">Captions</button></div>
     <div id="assetCap" class="apane" hidden>
       <p id="capAssetInfo" class="hint"></p>
       <div id="capAssetGrid" class="bankgrid"></div>
     </div>
     <div id="assetTra" class="apane" hidden>
-      <p class="hint">Transições prontas, com transparência e uma versão para cada formato. <b>Use</b> coloca a transição por cima do corte mais próximo do cursor, já com o arquivo certo em Reels, Square e Wide.</p>
+      <p class="hint">Ready-made transitions, with transparency and one version for each format. <b>Use</b> places the transition over the cut closest to the cursor, already with the right file for Reels, Square and Wide.</p>
       <div id="traGrid" class="bankgrid"></div>
     </div>
     <div id="assetMed" class="apane" hidden>
-      <p class="hint">Banco de mídias: vinhetas, logos, trilhas e outros arquivos que você usa sempre. Fica salvo <b>neste navegador</b>, neste computador (não vai para o GitHub nem para outras pessoas). Projetos recentes religam sozinhos as mídias que estiverem aqui.</p>
-      <b class="small">Mídias do site (para todos)</b>
+      <p class="hint">Media library: bumpers, logos, music and other files you use all the time. It is saved <b>in this browser</b>, on this computer (it doesn't go to GitHub or to other people). Recent projects relink the media found here automatically.</p>
+      <b class="small">Site media (for everyone)</b>
       <div id="siteGrid" class="bankgrid"></div>
-      <b class="small">Suas mídias (neste navegador)</b>
-      <label id="bankDrop" class="drop slim" for="fileBank" tabindex="0"><strong>Solte mídias aqui</strong><span>ou clique para escolher (imagens, vídeos e áudio)</span></label>
+      <b class="small">Your media (in this browser)</b>
+      <label id="bankDrop" class="drop slim" for="fileBank" tabindex="0"><strong>Drop media here</strong><span>or click to choose (images, videos and audio)</span></label>
       <input id="fileBank" type="file" accept="image/*,video/*,audio/*" multiple hidden>
       <p id="bankInfo" class="hint" role="status"></p>
       <div id="bankGrid" class="bankgrid"></div>
     </div>
     <div id="assetLet" class="apane">
     <p id="dbMode" class="hint"></p>
-    <div class="row"><input id="dbSearch" type="text" placeholder="Buscar" autocomplete="off" spellcheck="false" style="flex:1"><button id="dbReload" class="seg">Atualizar</button></div>
+    <div class="row"><input id="dbSearch" type="text" placeholder="Search" autocomplete="off" spellcheck="false" style="flex:1"><button id="dbReload" class="seg">Refresh</button></div>
     <div id="dbList" class="dblist"></div>
     <details id="dbAdmin" class="adm">
-      <summary>Área do administrador</summary>
-      <p class="hint">Com uma chave do GitHub (fine-grained token com <b>Contents: Read and write</b> só no repositório <code>rafaelrriva/CorteCut</code>) você altera e exclui letterings. Cada mudança vira um commit em <code>dados/letterings.json</code>. A chave fica só neste navegador.</p>
+      <summary>Admin area</summary>
+      <p class="hint">With a GitHub key (fine-grained token with <b>Contents: Read and write</b> only on the repository <code>rafaelrriva/CorteCut</code>) you edit and delete letterings. Each change becomes a commit in <code>dados/letterings.json</code>. The key stays only in this browser.</p>
       <div id="admOff" class="row">
-        <input id="admToken" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false" style="flex:1;min-width:220px" aria-label="Chave do GitHub">
-        <label class="check small"><input id="admRemember" type="checkbox" checked> Lembrar neste navegador</label>
-        <button id="admConnect" class="primary">Conectar</button>
+        <input id="admToken" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false" style="flex:1;min-width:220px" aria-label="GitHub key">
+        <label class="check small"><input id="admRemember" type="checkbox" checked> Remember in this browser</label>
+        <button id="admConnect" class="primary">Connect</button>
       </div>
       <div id="admOn" class="row" hidden>
         <span id="admWho" class="small"></span>
-        <button id="admPublish" class="seg" hidden>Enviar os salvos só neste navegador</button>
-        <button id="admOut" class="seg">Desconectar</button>
+        <button id="admPublish" class="seg" hidden>Upload the ones saved only in this browser</button>
+        <button id="admOut" class="seg">Disconnect</button>
       </div>
       <div id="admWorker" class="adm-w" hidden>
-        <p class="hint">Para que <b>qualquer pessoa</b> (sem conta no GitHub) consiga adicionar letterings, publique o Worker gratuito da Cloudflare (instruções no README, pasta <code>worker/</code>) e cole o endereço dele aqui. Vale para todos.</p>
-        <div class="row"><input id="admWorkerUrl" type="text" placeholder="https://letterings.seu-usuario.workers.dev" spellcheck="false" style="flex:1;min-width:220px"><button id="admWorkerSave" class="seg">Salvar endereço</button></div>
+        <p class="hint">So that <b>anyone</b> (with no GitHub account) can add letterings, publish the free Cloudflare Worker (instructions in the README, folder <code>worker/</code>) and paste its address here. It applies to everyone.</p>
+        <div class="row"><input id="admWorkerUrl" type="text" placeholder="https://letterings.your-user.workers.dev" spellcheck="false" style="flex:1;min-width:220px"><button id="admWorkerSave" class="seg">Save address</button></div>
       </div>
       <p id="admMsg" class="status" role="status"></p>
     </details>

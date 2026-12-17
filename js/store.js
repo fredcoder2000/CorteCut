@@ -14,8 +14,8 @@ function open(){
       if (!d.objectStoreNames.contains("mediabank")) d.createObjectStore("mediabank", { keyPath: "id" });
     };
     r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error || new Error("armazenamento do navegador indisponível"));
-    r.onblocked = () => rej(new Error("armazenamento do navegador bloqueado"));
+    r.onerror = () => rej(r.error || new Error("browser storage unavailable"));
+    r.onblocked = () => rej(new Error("browser storage blocked"));
   });
   dbp.catch(() => { dbp = null; });
   return dbp;
@@ -26,7 +26,7 @@ async function tx(store, mode, fn){
     const t = d.transaction(store, mode), s = t.objectStore(store); let out;
     try { const q = fn(s); if (q) q.onsuccess = () => { out = q.result; }; } catch (e) { return rej(e); }
     t.oncomplete = () => res(out);
-    t.onerror = t.onabort = () => rej(t.error || new Error("não coube no armazenamento do navegador"));
+    t.onerror = t.onabort = () => rej(t.error || new Error("didn't fit in the browser storage"));
   });
 }
 const all = store => tx(store, "readonly", s => s.getAll());

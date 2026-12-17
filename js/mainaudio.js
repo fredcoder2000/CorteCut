@@ -41,7 +41,7 @@ export async function openMainAudio(file){
   try { src = await openMp4Audio(file); } catch (e) { console.warn("leitura por trechos indisponível:", e); }
   if (src && (!(src instanceof AacSource) || await AacSource.supported(src))) return new RangeAudio(src);
   // caminho antigo: decodifica tudo (limite de tamanho para não travar a aba)
-  if (file.size > 1.6e9) throw new Error("arquivo grande demais para ler o áudio neste formato (use MP4 ou MOV)");
+  if (file.size > 1.6e9) throw new Error("file too large to read the audio in this format (use MP4 or MOV)");
   const buf = await decodeFile(file);
   return buf ? new BufferAudio(buf) : null;
 }

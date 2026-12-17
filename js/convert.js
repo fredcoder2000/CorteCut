@@ -97,12 +97,12 @@ export const convertSupported = () => typeof VideoDecoder !== "undefined" && typ
 /* Lê o arquivo e diz se dá para converter e com que tamanho de saída.
    → { ok, reason?, w, h (já com a rotação), duration, fps, codec, hasAudio } */
 export async function probeVideo(file){
-  if (!convertSupported()) return { ok: false, reason: "Este navegador não tem o conversor de vídeo (WebCodecs). Use o Chrome ou o Edge atualizados." };
+  if (!convertSupported()) return { ok: false, reason: "This browser has no video converter (WebCodecs). Use an up-to-date Chrome or Edge." };
   let v = null; try { v = await openMp4Video(file); } catch (e) { console.warn(e); }
-  if (!v) return { ok: false, reason: "O conversor lê arquivos MP4 e MOV. Este arquivo tem outro formato." };
-  if (v.unsupported) return { ok: false, reason: `O vídeo está em ${v.unsupported.trim()}, que o conversor não lê (ele lê H.264 e HEVC).` };
+  if (!v) return { ok: false, reason: "The converter reads MP4 and MOV files. This file is in another format." };
+  if (v.unsupported) return { ok: false, reason: `The video is in ${v.unsupported.trim()}, which the converter can't read (it reads H.264 and HEVC).` };
   let sup = false; try { sup = (await VideoDecoder.isConfigSupported({ codec: v.codec, description: v.description, codedWidth: v.w, codedHeight: v.h })).supported; } catch (e) {}
-  if (!sup) return { ok: false, reason: `Este navegador não decodifica o vídeo (${v.codec}). ${v.fmt.startsWith("h") ? "Vídeos HEVC precisam do Chrome ou Edge recentes num computador com suporte a HEVC." : ""}` };
+  if (!sup) return { ok: false, reason: `This browser can't decode the video (${v.codec}). ${v.fmt.startsWith("h") ? "HEVC videos need a recent Chrome or Edge on a computer with HEVC support." : ""}` };
   const sw = v.rot % 180 ? v.h : v.w, sh = v.rot % 180 ? v.w : v.h;
   return { ok: true, v, w: sw, h: sh, duration: v.duration, fps: v.fps, codec: v.codec };
 }
@@ -116,7 +116,7 @@ export async function convertVideo(file, opts = {}){
   const pr = opts.probe || await probeVideo(file); if (!pr.ok) throw new Error(pr.reason);
   const v = pr.v, out = outSize(pr.w, pr.h, short), fpsOut = Math.min(maxFps, Math.max(1, Math.round(v.fps)));
   const ecfg = await pickEncoder(out.w, out.h, fpsOut, bitrate);
-  if (!ecfg) throw new Error("Este navegador não consegue gerar vídeo H.264. Use o Chrome ou o Edge atualizados.");
+  if (!ecfg) throw new Error("This browser can't encode H.264 video. Use an up-to-date Chrome or Edge.");
 
   // ---- som: AAC copiado como está; PCM codificado em AAC ----
   let aud = null; try { aud = await openMp4Audio(file); } catch (e) { console.warn("som:", e); }
@@ -138,7 +138,7 @@ export async function convertVideo(file, opts = {}){
     target = new FileSystemWritableFileStreamTarget(writable);
   } catch (e){
     handle = writable = null;
-    if (estBytes > 1.2e9) throw new Error("Este navegador não deixou gravar o vídeo convertido no disco, e ele é grande demais para ficar na memória. Abra o CorteCut no Chrome ou no Edge, fora de janela anônima.");
+    if (estBytes > 1.2e9) throw new Error("This browser didn't allow saving the converted video to disk, and it is too large to keep in memory. Open CorteCut in Chrome or Edge, outside a private window.");
     target = new ArrayBufferTarget();
   }
   const muxer = new Muxer({ target, video: { codec: "avc", width: out.w, height: out.h, frameRate: fpsOut },

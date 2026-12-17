@@ -40,7 +40,7 @@ function seek(v, t){
 function makeVideo(url){
   const v = document.createElement("video");
   v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;
-  return new Promise((res, rej) => { v.onloadeddata = () => res(v); v.onerror = () => rej(new Error("não consegui abrir um dos vídeos")); });
+  return new Promise((res, rej) => { v.onloadeddata = () => res(v); v.onerror = () => rej(new Error("couldn't open one of the videos")); });
 }
 
 /* opts: { fps, scale (1 = 1080×1920), bitrate, mainBuf, musicBuf, onProgress(fração, texto), signal }
@@ -56,11 +56,11 @@ export async function exportMp4(p, media, opts){
   const N = Math.max(1, Math.round(dur * fps));
 
   const vcfg = await pickVideoConfig(w, h, fps, bitrate);
-  if (!vcfg) throw new Error("Este navegador não consegue gerar vídeo H.264. Use o Chrome ou o Edge atualizados.");
+  if (!vcfg) throw new Error("This browser can't encode H.264 video. Use an up-to-date Chrome or Edge.");
   const wantsAudio = !!(opts.mainBuf && !p.origMute && p.origVol > 0) || !!(p.music && opts.musicBuf?.size);
   const acfg = wantsAudio ? await pickAudioConfig() : null;
-  if (acfg?.mux === "opus") warnings.push("Este navegador não gera áudio AAC, então o som saiu em Opus (toca no Chrome e no VLC). Para máxima compatibilidade, exporte pelo Chrome ou Edge no Windows ou no Mac.");
-  if (wantsAudio && !acfg) warnings.push("Este navegador não codifica áudio: o vídeo saiu sem som. Use o Chrome ou o Edge.");
+  if (acfg?.mux === "opus") warnings.push("This browser can't encode AAC audio, so the sound was exported as Opus (plays in Chrome and VLC). For maximum compatibility, export from Chrome or Edge on Windows or Mac.");
+  if (wantsAudio && !acfg) warnings.push("This browser can't encode audio: the video was exported without sound. Use Chrome or Edge.");
 
   const muxer = new Muxer({
     target: new ArrayBufferTarget(),
@@ -72,7 +72,7 @@ export async function exportMp4(p, media, opts){
 
   // ---- áudio ----
   if (acfg){
-    onProgress(0, "Mixando o áudio…");
+    onProgress(0, "Mixing the audio…");
     const mix = await mixdown(p, opts.mainBuf, opts.musicBuf);
     let aerr = null;
     const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: e => { aerr = e; } });
@@ -89,7 +89,7 @@ export async function exportMp4(p, media, opts){
   }
 
   // ---- vídeo ----
-  onProgress(0, "Preparando os vídeos…");
+  onProgress(0, "Preparing the videos…");
   useFormat(fid); await loadAllFonts(p);
   const mainUrl = opts.sourceUrl || p.source?.url, main = mainUrl && p.clips.length ? await makeVideo(mainUrl) : null;   // sem vídeo principal: fundo preto e as camadas   // sourceUrl: exportar a partir do original quando a edição usa o vídeo convertido
   const ovVideos = new Map();
@@ -125,7 +125,7 @@ export async function exportMp4(p, media, opts){
     while (venc.encodeQueueSize > 8) await new Promise(r => setTimeout(r, 4));
     if (i % 5 === 0){
       const el = (performance.now() - t0) / 1000, left = el / (i + 1) * (N - i - 1);
-      onProgress((i + 1) / N, `Quadro ${i + 1} de ${N} · faltam ~${Math.ceil(left)} s`);
+      onProgress((i + 1) / N, `Frame ${i + 1} of ${N} · ~${Math.ceil(left)} s left`);
     }
   }
   await venc.flush(); venc.close();

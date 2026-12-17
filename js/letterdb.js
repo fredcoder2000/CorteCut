@@ -21,7 +21,7 @@ const SKIP = new Set(["res", "fps", "fname", "fitAuto", "pos", "offX", "offY", "
 export function cleanL(L){ const o = {}; for (const k in L) if (!SKIP.has(k)) o[k] = L[k]; return o; }
 const firstLine = s => String(s || "").split("\n")[0].trim();
 const norm = s => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
-export const entryName = e => e.nome || firstLine(e.L?.title) || "Sem nome";
+export const entryName = e => e.nome || firstLine(e.L?.title) || "Untitled";
 export const sameLettering = (a, b) => norm(firstLine(a.title)) === norm(firstLine(b.title)) && String(a.crmNum || "") === String(b.crmNum || "");
 
 export const db = { items: [], sha: null, workerUrl: "", mode: "", error: "", admin: loadAdmin(), loaded: false };
@@ -39,7 +39,7 @@ async function gh(path, opts = {}){
     headers: { Accept: "application/vnd.github+json", Authorization: "Bearer " + db.admin.token, "X-GitHub-Api-Version": "2022-11-28", ...(opts.body ? { "Content-Type": "application/json" } : {}) } });
   if (!r.ok){
     let msg = ""; try { msg = (await r.json()).message || ""; } catch (e) {}
-    const err = new Error(r.status === 401 ? "chave do GitHub inválida ou vencida" : r.status === 403 || r.status === 404 ? "a chave não tem permissão de escrita (Contents: Read and write) em " + REPO : `GitHub ${r.status}: ${msg}`);
+    const err = new Error(r.status === 401 ? "invalid or expired GitHub key" : r.status === 403 || r.status === 404 ? "the key has no write permission (Contents: Read and write) on " + REPO : `GitHub ${r.status}: ${msg}`);
     err.status = r.status; throw err;
   }
   return r.json();
@@ -65,11 +65,11 @@ async function ghUpdate(change, message){
     try { db.sha = await ghWrite(DB_PATH, doc, sha, message); db.items = doc.letterings; return res; }
     catch (e){ if (e.status === 409 || e.status === 422) continue; throw e; }
   }
-  throw new Error("o banco foi alterado ao mesmo tempo por outra pessoa; tente de novo");
+  throw new Error("the library was changed by someone else at the same time; try again");
 }
 export async function connectAdmin(token, remember = true){
   db.admin = { token: token.trim(), login: "" };
-  try { const r = await gh(""); if (!r.permissions?.push) throw Object.assign(new Error("a chave não tem permissão de escrita em " + REPO), { status: 403 }); }
+  try { const r = await gh(""); if (!r.permissions?.push) throw Object.assign(new Error("the key has no write permission on " + REPO), { status: 403 }); }
   catch (e){ db.admin = { token: "", login: "" }; throw e; }
   try { const u = await fetch("https://api.github.com/user", { headers: { Authorization: "Bearer " + db.admin.token } }); if (u.ok) db.admin.login = (await u.json()).login || ""; } catch (e) {}
   saveAdmin(remember);
@@ -111,14 +111,14 @@ export async function addToDB(L, nome){
   const clean = cleanL(L);
   const dup = db.items.find(x => sameLettering(x.L || {}, clean));
   if (dup) return { entry: dup, where: dup.local ? "local" : "remote", dup: true };
-  const entry = { id: uid(), nome: (nome || firstLine(clean.title) || "Sem nome").slice(0, 120), L: clean, criadoEm: new Date().toISOString() };
+  const entry = { id: uid(), nome: (nome || firstLine(clean.title) || "Untitled").slice(0, 120), L: clean, criadoEm: new Date().toISOString() };
   if (isAdmin()){
     await ghUpdate(list => { list.push(entry); }, `Banco de letterings: adiciona ${entry.nome}`);
     return { entry, where: "admin" };
   }
   if (db.workerUrl){
     const r = await fetch(db.workerUrl.replace(/\/$/, "") + "/letterings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nome: entry.nome, L: clean }) });
-    if (!r.ok){ let m = ""; try { m = (await r.json()).error || ""; } catch (e) {} throw new Error("o banco recusou: " + (m || r.status)); }
+    if (!r.ok){ let m = ""; try { m = (await r.json()).error || ""; } catch (e) {} throw new Error("the library refused: " + (m || r.status)); }
     const saved = (await r.json()).lettering || entry;
     db.items.push(saved);
     return { entry: saved, where: "worker" };
@@ -128,21 +128,21 @@ export async function addToDB(L, nome){
   return { entry, where: "local" };
 }
 export async function renameInDB(id, nome){
-  if (!isAdmin()) throw new Error("só o administrador renomeia");
-  await ghUpdate(list => { const e = list.find(x => x.id === id); if (!e) throw new Error("lettering não encontrado"); e.nome = nome.slice(0, 120); }, `Banco de letterings: renomeia para ${nome}`);
+  if (!isAdmin()) throw new Error("only the administrator can rename");
+  await ghUpdate(list => { const e = list.find(x => x.id === id); if (!e) throw new Error("lettering not found"); e.nome = nome.slice(0, 120); }, `Banco de letterings: renomeia para ${nome}`);
 }
 export async function updateInDB(id, L){
-  if (!isAdmin()) throw new Error("só o administrador altera");
-  await ghUpdate(list => { const e = list.find(x => x.id === id); if (!e) throw new Error("lettering não encontrado"); e.L = cleanL(L); }, `Banco de letterings: atualiza ${id}`);
+  if (!isAdmin()) throw new Error("only the administrator can edit");
+  await ghUpdate(list => { const e = list.find(x => x.id === id); if (!e) throw new Error("lettering not found"); e.L = cleanL(L); }, `Banco de letterings: atualiza ${id}`);
 }
 /* altera nome e conteúdo de uma entrada (só o administrador) */
 export async function editInDB(id, nome, L){
-  if (!isAdmin()) throw new Error("só o administrador altera");
-  await ghUpdate(list => { const e = list.find(x => x.id === id); if (!e) throw new Error("lettering não encontrado"); e.nome = String(nome).slice(0, 120); e.L = cleanL(L); e.alteradoEm = new Date().toISOString(); }, `Banco de letterings: altera ${nome}`);
+  if (!isAdmin()) throw new Error("only the administrator can edit");
+  await ghUpdate(list => { const e = list.find(x => x.id === id); if (!e) throw new Error("lettering not found"); e.nome = String(nome).slice(0, 120); e.L = cleanL(L); e.alteradoEm = new Date().toISOString(); }, `Banco de letterings: altera ${nome}`);
 }
 export async function removeFromDB(id){
   const loc = localItems(); if (loc.some(x => x.id === id)){ setLocalItems(loc.filter(x => x.id !== id)); db.items = db.items.filter(x => x.id !== id); return; }
-  if (!isAdmin()) throw new Error("só o administrador exclui");
+  if (!isAdmin()) throw new Error("only the administrator can delete");
   await ghUpdate(list => { const i = list.findIndex(x => x.id === id); if (i >= 0) list.splice(i, 1); }, "Banco de letterings: exclui um lettering");
 }
 /* o administrador envia os que estavam só neste navegador */
@@ -153,9 +153,9 @@ export async function publishLocals(){
 }
 /* endereço do Worker (só o administrador muda; vale para todos) */
 export async function setWorkerUrl(url){
-  if (!isAdmin()) throw new Error("só o administrador configura o Worker");
+  if (!isAdmin()) throw new Error("only the administrator can set up the Worker");
   const clean = url.trim().replace(/\/$/, "");
-  if (clean && !/^https:\/\/[^\s/]+(\/[^\s]*)?$/.test(clean)) throw new Error("o endereço precisa começar com https://");
+  if (clean && !/^https:\/\/[^\s/]+(\/[^\s]*)?$/.test(clean)) throw new Error("the address must start with https://");
   const { sha } = await ghRead(CFG_PATH);
   await ghWrite(CFG_PATH, { workerUrl: clean }, sha, "Banco de letterings: endereço do Worker");
   db.workerUrl = clean;
@@ -187,7 +187,7 @@ async function capUpdate(change, message){
     try { await ghWrite(CAP_PATH, doc, sha, message); capDB.shared = doc.presets; return; }
     catch (e){ if (e.status === 409 || e.status === 422) continue; throw e; }
   }
-  throw new Error("os presets foram alterados ao mesmo tempo por outra pessoa; tente de novo");
+  throw new Error("the presets were changed by someone else at the same time; try again");
 }
 /* administrador conectado: grava no site (para todos, aparece em Assets); senão, só neste navegador. → "shared" | "local" */
 export async function saveCapPreset(nome, style){
@@ -198,6 +198,6 @@ export async function saveCapPreset(nome, style){
 }
 export async function removeCapPreset(id){
   if (capLocal().some(x => x.id === id)){ setCapLocal(capLocal().filter(x => x.id !== id)); return; }
-  if (!isAdmin()) throw new Error("só o administrador apaga presets do site");
+  if (!isAdmin()) throw new Error("only the administrator can delete site presets");
   await capUpdate(list => { const i = list.findIndex(x => x.id === id); if (i >= 0) list.splice(i, 1); }, "Preset de legenda removido");
 }

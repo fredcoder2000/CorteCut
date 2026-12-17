@@ -8,7 +8,7 @@ const MAX_DECODE = 1.6e9;   // acima disso o navegador pode ficar sem memória a
 
 /* Decodifica o áudio de um arquivo (vídeo ou música). Devolve AudioBuffer ou null se não tiver áudio. */
 export async function decodeFile(file){
-  if (file.size > MAX_DECODE) throw new Error("arquivo grande demais para ler o áudio no navegador");
+  if (file.size > MAX_DECODE) throw new Error("file too large to read the audio in the browser");
   const data = await file.arrayBuffer();
   const ctx = new OfflineAudioContext(2, 1, RATE);
   try { return await ctx.decodeAudioData(data); }

@@ -131,14 +131,14 @@ function setBuilt(v){
 function startBlank(){
   if (built) return;
   P.blank = true; P.blankDur = 10; projId = uid();
-  if (!$("projName").value.trim()) $("projName").value = "Projeto sem vídeo";
+  if (!$("projName").value.trim()) $("projName").value = "Project without video";
   normalize(); setBuilt(true); sel = null; hist = []; fut = []; commit();
   closeModal("importDlg"); setView(2);
   requestAnimationFrame(() => { fitZoom(); player.seek(0); renderInspector(); });
   log("info", "projeto sem vídeo principal");
 }
 /* qualquer "adicionar" sem projeto aberto começa um projeto sem vídeo principal */
-function ensureProject(){ if (!built){ startBlank(); toast("Projeto sem vídeo principal: fundo preto. O ícone verde adiciona o vídeo depois.", "ok"); } return true; }
+function ensureProject(){ if (!built){ startBlank(); toast("Project without a main video: black background. The green icon adds the video later.", "ok"); } return true; }
 $("blankStart").addEventListener("click", e => { e.stopPropagation(); startBlank(); });
 
 /* ================= conversor: vídeo principal muito grande ================= */
@@ -150,19 +150,19 @@ function convEstimate(){
   if (!convProbe?.ok){ $("convEst").textContent = ""; return null; }
   const sz = outSize(convProbe.w, convProbe.h, +$("convRes").value), fps = Math.min(30, Math.max(1, Math.round(convProbe.fps)));
   const bitrate = Math.round(sz.w * sz.h * fps * +$("convQ").value), bytes = convProbe.duration * (bitrate + 160000) / 8;
-  $("convEst").textContent = `Saída: ${sz.w}×${sz.h} a ${fps} fps, cerca de ${fmtBig(bytes)} (o original tem ${fmtBig(convFile.size)}).` + (sz.w >= convProbe.w && bytes > convFile.size * 0.8 ? " Nessa opção o ganho é pequeno: escolha uma resolução ou qualidade menor." : "");
+  $("convEst").textContent = `Output: ${sz.w}×${sz.h} at ${fps} fps, about ${fmtBig(bytes)} (the original is ${fmtBig(convFile.size)}).` + (sz.w >= convProbe.w && bytes > convFile.size * 0.8 ? " The gain is small with this option: pick a lower resolution or quality." : "");
   return { short: +$("convRes").value, bitrate };
 }
 async function openConverter(file){
   convFile = file; convProbe = null; convAbort = null;
-  $("convInfo").textContent = `${file.name} tem ${fmtBig(file.size)}. Arquivos assim deixam a edição pesada. O conversor cria uma cópia menor só para editar; o original fica guardado e, na hora de exportar, você escolhe qual dos dois usar.`;
-  $("convEst").textContent = "Lendo o vídeo…"; $("convProg").style.width = "0"; setStatus($("convStatus"), "");
+  $("convInfo").textContent = `${file.name} is ${fmtBig(file.size)}. Files this size make editing heavy. The converter creates a smaller copy just for editing; the original is kept and, when exporting, you choose which one to use.`;
+  $("convEst").textContent = "Reading the video…"; $("convProg").style.width = "0"; setStatus($("convStatus"), "");
   $("convGo").hidden = false; $("convGo").disabled = true; $("convSkip").hidden = false; $("convSkip").disabled = false; $("convCancel").hidden = true; $("convRes").disabled = $("convQ").disabled = false;
   openModal("convDlg");
   const pr = await probeVideo(file); if (convFile !== file) return;
   convProbe = pr;
-  if (!pr.ok){ $("convEst").textContent = ""; setStatus($("convStatus"), pr.reason + " Você pode usar o original assim mesmo.", "warn"); return; }
-  $("convInfo").textContent += ` Vídeo: ${pr.w}×${pr.h}, ${fmtDur(pr.duration)}.`;
+  if (!pr.ok){ $("convEst").textContent = ""; setStatus($("convStatus"), pr.reason + " You can use the original anyway.", "warn"); return; }
+  $("convInfo").textContent += ` Video: ${pr.w}×${pr.h}, ${fmtDur(pr.duration)}.`;
   for (const op of $("convRes").options) op.disabled = +op.value > Math.min(pr.w, pr.h) && +op.value !== 540;
   if ($("convRes").selectedOptions[0].disabled) $("convRes").value = "540";
   $("convGo").disabled = false; convEstimate();
@@ -176,25 +176,25 @@ $("convGo").addEventListener("click", async () => {
   const file = convFile, o = convEstimate(); if (!file || !o) return;
   convAbort = new AbortController();
   $("convGo").hidden = true; $("convSkip").disabled = true; $("convCancel").hidden = false; $("convRes").disabled = $("convQ").disabled = true;
-  setStatus($("convStatus"), "Começando…"); log("info", `conversor: ${file.name} · ${fmtBig(file.size)} → ${o.short}p · ${(o.bitrate / 1e6).toFixed(1)} Mbps`);
+  setStatus($("convStatus"), "Starting…"); log("info", `conversor: ${file.name} · ${fmtBig(file.size)} → ${o.short}p · ${(o.bitrate / 1e6).toFixed(1)} Mbps`);
   try {
     const r = await convertVideo(file, { ...o, probe: convProbe, signal: convAbort.signal, onProgress: (f, txt, i) => {
       $("convProg").style.width = (f * 100).toFixed(1) + "%";
-      setStatus($("convStatus"), `${Math.round(f * 100)}% · ${i.left != null ? "faltam cerca de " + fmtDur(i.left) : "calculando o tempo…"} · ${i.speed.toFixed(1)}× a velocidade do vídeo`);
+      setStatus($("convStatus"), `${Math.round(f * 100)}% · ${i.left != null ? "about " + fmtDur(i.left) + " left" : "estimating the time…"} · ${i.speed.toFixed(1)}× the video speed`);
     } });
     log("ok", `conversor: pronto em ${r.seconds.toFixed(1)}s · ${fmtBig(r.file.size)} · ${r.w}×${r.h} · som ${r.audio} · ${r.onDisk ? "no disco" : "na memória"}`);
     if (convFile !== file) return;
     convFile = null; closeModal("convDlg");
     loadSource(r.file, { skipConv: true, orig: file }); if ($("importDlg").hidden) openImport();
-    if (r.lostAudio) toast("Atenção: este navegador não conseguiu converter o som deste vídeo; o otimizado ficou sem som. Use o Chrome ou o Edge, ou edite com o original.", "warn");
-    else toast(`Vídeo otimizado: ${fmtBig(file.size)} → ${fmtBig(r.file.size)}. No export você escolhe entre ele e o original.`, "ok");
+    if (r.lostAudio) toast("Heads up: this browser couldn't convert the audio of this video; the optimized file has no sound. Use Chrome or Edge, or edit with the original.", "warn");
+    else toast(`Video optimized: ${fmtBig(file.size)} → ${fmtBig(r.file.size)}. On export you choose between it and the original.`, "ok");
   } catch (err){
-    if (err?.name === "AbortError"){ setStatus($("convStatus"), "Conversão cancelada."); }
-    else { log("erro", "conversor:", err); setStatus($("convStatus"), "A conversão falhou: " + (err?.message || err) + " Você pode tentar de novo ou usar o original.", "err"); }
+    if (err?.name === "AbortError"){ setStatus($("convStatus"), "Conversion cancelled."); }
+    else { log("erro", "conversor:", err); setStatus($("convStatus"), "The conversion failed: " + (err?.message || err) + " You can try again or use the original.", "err"); }
     $("convGo").hidden = false; $("convSkip").disabled = false; $("convCancel").hidden = true; $("convRes").disabled = $("convQ").disabled = false; $("convProg").style.width = "0";
   }
 });
-$("convDl").addEventListener("click", async () => { if (!P.source?.orig || !P.source.file) return; try { await deliverFile(P.source.file, P.source.name); } catch (err){ if (err?.code !== "declined") toast("Não deu para baixar: " + (err?.message || err?.code || err), "warn"); } });
+$("convDl").addEventListener("click", async () => { if (!P.source?.orig || !P.source.file) return; try { await deliverFile(P.source.file, P.source.name); } catch (err){ if (err?.code !== "declined") toast("Couldn't download: " + (err?.message || err?.code || err), "warn"); } });
 
 /* ================= etapa 1: vídeo + cortes ================= */
 const srcVideo = $("srcVideo");
@@ -203,7 +203,7 @@ try { $("cutText").value = localStorage.getItem(CUT_KEY) || ""; } catch (e) {}
 
 function loadSource(file, o = {}){
   if (file && /\.(zip|json)$/i.test(file.name)) return openProject(file);
-  if (!file || !(file.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name))){ setStatus($("s1Status"), "Esse arquivo não parece ser um vídeo.", "warn"); return; }
+  if (!file || !(file.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name))){ setStatus($("s1Status"), "This file doesn't look like a video.", "warn"); return; }
   const relink = !!(built && P.source?.offline && !pendingProject), old = P.source;
   // vídeo muito grande: oferece o conversor antes de abrir (religar um projeto salvo não passa por aqui)
   if (!o.skipConv && !relink && !pendingProject && file.size > convMin){ openConverter(file); return; }
@@ -211,22 +211,22 @@ function loadSource(file, o = {}){
   if (P.source?.url) URL.revokeObjectURL(P.source.url);
   const url = URL.createObjectURL(file);
   srcVideo.src = url;
-  setStatus($("s1Status"), "Abrindo o vídeo…");
+  setStatus($("s1Status"), "Opening the video…");
   srcVideo.onloadedmetadata = () => {
     P.source = { file, url, name: file.name, duration: srcVideo.duration, w: srcVideo.videoWidth, h: srcVideo.videoHeight };
     if (o.orig) P.source.orig = { file: o.orig, name: o.orig.name, size: o.orig.size };   // edição no convertido; o original fica guardado para o export
     $("convDl").hidden = !o.orig;
     $("drop").hidden = true; $("srcBox").hidden = false;
     const mb = (file.size / 1e6).toFixed(file.size > 1e8 ? 0 : 1);
-    $("srcInfo").textContent = `${file.name} · ${fmtTime(P.source.duration)} · ${P.source.w}×${P.source.h} · ${mb} MB` + (o.orig ? ` · otimizado de ${o.orig.name} (${fmtBig(o.orig.size)})` : "");
+    $("srcInfo").textContent = `${file.name} · ${fmtTime(P.source.duration)} · ${P.source.w}×${P.source.h} · ${mb} MB` + (o.orig ? ` · optimized from ${o.orig.name} (${fmtBig(o.orig.size)})` : "");
     player.setSource(url);
     if (relink){
-      if (old.name !== file.name || (old.size && old.size !== file.size)) toast(`Atenção: o vídeo escolhido (${file.name}) não é o mesmo do projeto (${old.name}). Os tempos podem não bater.`, "warn");
-      else toast("Vídeo original online de novo.", "ok");
+      if (old.name !== file.name || (old.size && old.size !== file.size)) toast(`Heads up: the chosen video (${file.name}) is not the project's video (${old.name}). The timings may not match.`, "warn");
+      else toast("Original video back online.", "ok");
       putTranscripts(file, getTranscripts({ name: old.name, size: old.size || 0, lastModified: old.lastModified || 0 }));
       normalize(); syncOffline(); renderTimeline(true); renderInspector(); player.seek(player.T); scheduleAutosave();
     }
-    else if (!pendingProject) $("projName").value = (o.orig || file).name.replace(/\.[^.]+$/, "") + " corte";   // nome do projeto: "arquivo corte"
+    else if (!pendingProject) $("projName").value = (o.orig || file).name.replace(/\.[^.]+$/, "") + " cut";   // nome do projeto: "arquivo corte"
     log("ok", `vídeo aberto: ${file.name} · ${P.source.w}×${P.source.h} · ${P.source.duration.toFixed(2)}s · ${file.type || "tipo?"}`);
     setStatus($("s1Status"), "");
     refreshCuts();
@@ -239,9 +239,9 @@ function loadSource(file, o = {}){
       mainPeaks = new Float32Array(Math.ceil(a.duration * 100) + 1); peaksDone = [];
       schedulePeaks();
       return a;
-    }).catch(err => { console.warn(err); setStatus($("s1Status"), "Não consegui ler o áudio deste vídeo no navegador: a exportação sairá só com a trilha. (" + (err.message || err) + ")", "warn"); return null; });
+    }).catch(err => { console.warn(err); setStatus($("s1Status"), "Couldn't read this video's audio in the browser: the export will only have the music. (" + (err.message || err) + ")", "warn"); return null; });
   };
-  srcVideo.onerror = () => log("erro", "o <video> não abriu o arquivo", srcVideo.error?.message || srcVideo.error?.code) || setStatus($("s1Status"), "O navegador não conseguiu abrir este vídeo. Tente MP4 (H.264).", "err");
+  srcVideo.onerror = () => log("erro", "o <video> não abriu o arquivo", srcVideo.error?.message || srcVideo.error?.code) || setStatus($("s1Status"), "The browser couldn't open this video. Try MP4 (H.264).", "err");
 }
 /* vídeo escolhido (botão central, popup ou arrastado): abre o popup de importação */
 function takeSource(file){
@@ -265,16 +265,16 @@ function refreshCuts(){
   parsed = parseCuts(text, { duration: P.source?.duration ?? Infinity });
   const box = $("cutTable");
   if (!parsed.cuts.length && !parsed.problems.length){
-    box.innerHTML = text.trim() ? `<div class="empty">Não encontrei tempos no texto. Use algo como 00:12–00:32.</div>` : "";
+    box.innerHTML = text.trim() ? `<div class="empty">No timecodes found in the text. Use something like 00:12–00:32.</div>` : "";
   } else {
     box.innerHTML = parsed.cuts.map((c, i) => `
       <div class="cut ${c.ok ? "" : "bad"} ${i === logSel ? "on" : ""}" data-cut="${i}">
-        <span class="n" draggable="true" data-draghandle="${i}" title="Arraste para mudar a ordem dos cortes na timeline"><i class="grip" aria-hidden="true"></i>${i + 1}</span>
+        <span class="n" draggable="true" data-draghandle="${i}" title="Drag to change the order of the cuts on the timeline"><i class="grip" aria-hidden="true"></i>${i + 1}</span>
         <span class="t">${fmtTime(c.start, 1)} → ${fmtTime(c.end, 1)}</span>
         <span class="d">${c.end > c.start ? (c.end - c.start).toFixed(1) + "s" : "—"}</span>
-        <span class="l pick" title="${esc(c.label)}"><input type="text" data-cl="${i}" value="${esc(cutLet[i] ? entryName(cutLet[i]) : "")}" placeholder="Lettering do speaker (buscar no banco)" autocomplete="off" spellcheck="false" aria-label="Lettering do speaker no corte ${i + 1}" ${c.ok ? "" : "disabled"}></span>
-        <button class="seg" data-prev="${i}" ${c.ok && P.source ? "" : "disabled"} aria-label="Assistir corte ${i + 1}">▶</button>
-        <button class="seg" data-delcut="${i}" aria-label="Apagar corte ${i + 1}" title="Apagar este corte">×</button>
+        <span class="l pick" title="${esc(c.label)}"><input type="text" data-cl="${i}" value="${esc(cutLet[i] ? entryName(cutLet[i]) : "")}" placeholder="Speaker lettering (search the library)" autocomplete="off" spellcheck="false" aria-label="Speaker lettering for cut ${i + 1}" ${c.ok ? "" : "disabled"}></span>
+        <button class="seg" data-prev="${i}" ${c.ok && P.source ? "" : "disabled"} aria-label="Watch cut ${i + 1}">▶</button>
+        <button class="seg" data-delcut="${i}" aria-label="Delete cut ${i + 1}" title="Delete this cut">×</button>
         ${c.issues.length ? `<span class="iss">Linha ${c.line}: ${esc(c.issues.join(", "))}</span>` : ""}
       </div>`).join("") + parsed.problems.map(p => `<div class="empty">Linha ${p.line}: ${esc(p.msg)}</div>`).join("");
   }
@@ -282,11 +282,11 @@ function refreshCuts(){
   logRender(); gapCutsChanged();
   const okCount = parsed.cuts.filter(c => c.ok).length;
   $("build").disabled = !P.source;                           // sempre ligado com um vídeo: sem cortes válidos, usa o vídeo todo
-  const nTxt = okCount ? `${okCount} corte${okCount === 1 ? "" : "s"}` : "vídeo todo";
-  $("build").textContent = built && P.clips.length ? `Atualizar a timeline (${nTxt}) →` : `Importar para a timeline (${nTxt}) →`;
+  const nTxt = okCount ? `${okCount} cut${okCount === 1 ? "" : "s"}` : "whole video";
+  $("build").textContent = built && P.clips.length ? `Atualizar a timeline (${nTxt}) →` : `Import to timeline (${nTxt}) →`;
   if (P.source && okCount){
     const total = parsed.cuts.filter(c => c.ok).reduce((a, c) => a + Math.min(c.end, P.source.duration) - c.start, 0);
-    setStatus($("s1Status"), `Duração do reels: ${fmtTime(total, 1)}${total > 90 ? " (o Reels aceita até 3 min, mas vídeos curtos performam melhor)" : ""}`);
+    setStatus($("s1Status"), `Reel length: ${fmtTime(total, 1)}${total > 90 ? " (Reels accepts up to 3 min, but short videos perform better)" : ""}`);
   }
 }
 $("cutText").addEventListener("input", refreshCuts);
@@ -297,8 +297,8 @@ let spkFor = null;                 // campo que está com a lista aberta
 function renderSpkList(){
   if (!spkFor) return;
   const res = searchDB(spkFor.value).slice(0, 30);
-  spkPop.innerHTML = res.length ? res.map(e => `<button type="button" data-addspk="${esc(e.id)}"><b>${esc(entryName(e))}${e.local ? '<span class="tag">só neste navegador</span>' : ""}</b><span>${esc(String(e.L?.desc || "").split("\n")[0])}${e.L?.crmNum ? " · CRM " + esc(e.L.crmUF || "") + " " + esc(e.L.crmNum) : ""}</span></button>`).join("")
-    : `<div class="none">${db.loaded ? (db.items.length ? "Nenhum lettering com esse nome." : "O banco ainda está vazio. Crie letterings na aba Lettering e clique em Salvar no banco.") : "Carregando o banco…"}</div>`;
+  spkPop.innerHTML = res.length ? res.map(e => `<button type="button" data-addspk="${esc(e.id)}"><b>${esc(entryName(e))}${e.local ? '<span class="tag">this browser only</span>' : ""}</b><span>${esc(String(e.L?.desc || "").split("\n")[0])}${e.L?.crmNum ? " · CRM " + esc(e.L.crmUF || "") + " " + esc(e.L.crmNum) : ""}</span></button>`).join("")
+    : `<div class="none">${db.loaded ? (db.items.length ? "No lettering with that name." : "The library is still empty. Create letterings in the Lettering tab and click Save to library.") : "Loading the library…"}</div>`;
   // a lista de cortes rola: a busca abre por cima de tudo, presa ao campo
   document.body.appendChild(spkPop); spkPop.hidden = false;
   const r = spkFor.getBoundingClientRect(), w = Math.min(420, innerWidth - 16), below = innerHeight - r.bottom > 240 || r.top < 240;
@@ -378,12 +378,12 @@ function logMark(which, adjust = false){
   if (!P.source) return;
   const t = Math.min(logDur(), Math.max(0, srcVideo.currentTime)), c = logSel != null ? parsed.cuts[logSel] : null;
   // Entrada (I) sempre começa um corte novo, mesmo com outro selecionado. Shift+I ajusta a entrada do corte selecionado.
-  if (which === "in" && c && adjust){ if (t >= c.end - MIN_CLIP){ logSay("A entrada precisa ficar antes da saída deste corte.", true); return; } logSetCut(logSel, t, c.end); return; }
+  if (which === "in" && c && adjust){ if (t >= c.end - MIN_CLIP){ logSay("The In must be before the Out of this cut.", true); return; } logSetCut(logSel, t, c.end); return; }
   if (which === "in"){ logIn = t; if (logSel != null) logSelect(null, false); else logRender(); return; }
   // Saída (O): fecha o corte novo se há uma entrada marcada; senão, ajusta a saída do corte selecionado
-  if (logIn == null && c){ if (t <= c.start + MIN_CLIP){ logSay("A saída precisa ficar depois da entrada deste corte.", true); return; } logSetCut(logSel, c.start, t); return; }
-  if (logIn == null){ logSay("Marque primeiro a entrada (I) e depois a saída (O).", true); return; }
-  if (t <= logIn + MIN_CLIP){ logSay("A saída precisa ficar depois da entrada.", true); return; }
+  if (logIn == null && c){ if (t <= c.start + MIN_CLIP){ logSay("The Out must be after the In of this cut.", true); return; } logSetCut(logSel, c.start, t); return; }
+  if (logIn == null){ logSay("Mark the In (I) first, then the Out (O).", true); return; }
+  if (t <= logIn + MIN_CLIP){ logSay("The Out must be after the In.", true); return; }
   const a = logIn; logIn = null; logAddCut(a, t);
   $("cutTable").lastElementChild?.scrollIntoView({ block: "nearest" });
 }
@@ -399,14 +399,14 @@ function logSelect(i, seek = true){
 function logRender(){
   const d = logDur(), box = $("logCuts"); if (!box) return;
   $("logBar").hidden = !P.source;
-  box.innerHTML = d ? parsed.cuts.map((c, i) => c.ok ? `<div class="blk ${i === logSel ? "on" : ""}" data-blk="${i}" style="left:${(c.start / d * 100).toFixed(3)}%;width:${(Math.max(0, Math.min(c.end, d) - c.start) / d * 100).toFixed(3)}%" title="Corte ${i + 1}: ${logTC(c.start)} – ${logTC(c.end)}"><i class="e l"></i><b>${i + 1}</b><i class="e r"></i></div>` : "").join("") : "";
+  box.innerHTML = d ? parsed.cuts.map((c, i) => c.ok ? `<div class="blk ${i === logSel ? "on" : ""}" data-blk="${i}" style="left:${(c.start / d * 100).toFixed(3)}%;width:${(Math.max(0, Math.min(c.end, d) - c.start) / d * 100).toFixed(3)}%" title="Cut ${i + 1}: ${logTC(c.start)} – ${logTC(c.end)}"><i class="e l"></i><b>${i + 1}</b><i class="e r"></i></div>` : "").join("") : "";
   const im = $("logInMark"); im.hidden = logIn == null || !d; if (!im.hidden) im.style.left = (logIn / d * 100) + "%";
   const c = logSel != null ? parsed.cuts[logSel] : null;
   $("logIn").setAttribute("aria-pressed", String(!c && logIn != null));
   const el = $("logMsg"); el.classList.remove("warn");
-  el.textContent = c ? `Corte ${logSel + 1} selecionado: O ajusta a saída, Shift+I ajusta a entrada, e as bordas do bloco arrastam. I começa um corte novo.`
-    : logIn != null ? `Entrada em ${logTC(logIn)}. Vá até o fim do trecho e marque a saída (O).`
-    : "Toque o vídeo e marque a entrada (I) e a saída (O) de cada corte.";
+  el.textContent = c ? `Cut ${logSel + 1} selected: O adjusts the Out, Shift+I adjusts the In, and the block edges can be dragged. I starts a new cut.`
+    : logIn != null ? `In at ${logTC(logIn)}. Go to the end of the part and mark the Out (O).`
+    : "Play the video and mark the In (I) and Out (O) of each cut.";
 }
 function logTick(){
   if (!$("importDlg").hidden && P.source){
@@ -506,14 +506,14 @@ async function build(){
   if (needSource()) return;
   if (!built) projId = uid();
   let cuts = parsed.cuts.map((c, i) => ({ c, i })).filter(x => x.c.ok && Math.min(x.c.end, S.duration) - x.c.start >= MIN_CLIP);
-  if (!cuts.length) cuts = [{ c: { start: 0, end: S.duration, label: "Vídeo inteiro", ok: true }, i: -1 }];   // lista vazia: o vídeo todo
+  if (!cuts.length) cuts = [{ c: { start: 0, end: S.duration, label: "Whole video", ok: true }, i: -1 }];   // lista vazia: o vídeo todo
   P.blank = false;                                            // o projeto passa a ter vídeo principal
   // corte de respiros: cada corte da lista vira os trechos com som (grp = de qual corte da lista cada trecho veio)
   const gapOn = $("gapOn").checked; let gapCut = 0;
   if (gapOn){
-    $("build").disabled = true; setStatus($("s1Status"), "Analisando o som para cortar os respiros…");
+    $("build").disabled = true; setStatus($("s1Status"), "Analyzing the audio to cut the breaths…");
     const ok = await gapAnalyze(true); $("build").disabled = false;
-    if (!ok){ setStatus($("s1Status"), "Não consegui ler o som deste vídeo: os respiros não foram cortados.", "warn"); }
+    if (!ok){ setStatus($("s1Status"), "Couldn't read this video's audio: the breaths were not cut.", "warn"); }
   }
   const parts = [];
   cuts.forEach(({ c }, g) => {
@@ -534,17 +534,17 @@ async function build(){
   srcVideo.pause();
   if ($("autoFace").checked){                            // qualquer proporção: algum formato sempre corta o original
     $("build").disabled = true;
-    setStatus($("s1Status"), "Procurando o rosto em cada corte… (na primeira vez baixa o detector, ~15 MB)");
+    setStatus($("s1Status"), "Looking for the face in each cut… (the first time it downloads the detector, ~15 MB)");
     try {
-      const xg = await findFaces(S.url, cuts.map(({ c }) => ({ in: r3(c.start), out: r3(Math.min(c.end, S.duration)) })), (d, t) => setStatus($("s1Status"), `Procurando o rosto em cada corte… ${Math.round(d / t * 100)}%`));
+      const xg = await findFaces(S.url, cuts.map(({ c }) => ({ in: r3(c.start), out: r3(Math.min(c.end, S.duration)) })), (d, t) => setStatus($("s1Status"), `Looking for the face in each cut… ${Math.round(d / t * 100)}%`));
       const xs = grp.map(g => xg[g]);                           // um rosto por corte da lista, repetido nos seus trechos
       log("info", "rostos (centro x por corte):", xg);
       let found = 0;
       xs.forEach((fc, i) => { if (fc){ setFace(P.clips[i], fc); applyFace(P.clips[i]); found++; } });
-      setStatus($("s1Status"), `Rosto encontrado em ${found} de ${P.clips.length} cortes. Os outros ficaram centralizados.`, "ok");
+      setStatus($("s1Status"), `Face found in ${found} of ${P.clips.length} cuts. The others were centered.`, "ok");
     } catch (err){
       console.warn(err);
-      setStatus($("s1Status"), "Não consegui usar o detector de rosto agora; os cortes ficaram centralizados. Ajuste arrastando o vídeo no preview.", "warn");
+      setStatus($("s1Status"), "Couldn't use the face detector right now; the cuts were centered. Adjust by dragging the video in the preview.", "warn");
     }
     $("build").disabled = false;
   }
@@ -560,8 +560,8 @@ async function build(){
   refreshCuts();
   closeModal("importDlg"); setView(2);
   requestAnimationFrame(() => { fitZoom(); player.seek(0); renderInspector(); });
-  if (nSpk) toast(`${nSpk} lettering${nSpk > 1 ? "s" : ""} de speaker na timeline.`, "ok");
-  if (gapOn && gapCut > 0.05){ toast(`Respiros cortados: ${gapCut.toFixed(1)} s a menos, em ${P.clips.length} trechos.`, "ok"); log("ok", `respiros: ${gapCut.toFixed(2)}s removidos, ${P.clips.length} trechos (threshold ${gap.thr} dB, pausa ${gap.minPause}s, margem ${gap.pad}s)`); }
+  if (nSpk) toast(`${nSpk} speaker lettering${nSpk > 1 ? "s" : ""} on the timeline.`, "ok");
+  if (gapOn && gapCut > 0.05){ toast(`Breaths cut: ${gapCut.toFixed(1)} s shorter, in ${P.clips.length} parts.`, "ok"); log("ok", `respiros: ${gapCut.toFixed(2)}s removidos, ${P.clips.length} trechos (threshold ${gap.thr} dB, pausa ${gap.minPause}s, margem ${gap.pad}s)`); }
   if ($("autoCap").checked) runAutoCaptions();
 }
 $("build").addEventListener("click", () => build());
@@ -594,7 +594,7 @@ async function gapAnalyze(wait){
   if (!P.source) return false;
   if (gap.busy){ if (!wait) return false; while (gap.busy) await new Promise(r => setTimeout(r, 80)); }
   const a = mainBufPromise ? await mainBufPromise : null;
-  if (!a){ $("gapMsg").textContent = "Não consegui ler o som deste vídeo no navegador."; return false; }
+  if (!a){ $("gapMsg").textContent = "Couldn't read this video's audio in the browser."; return false; }
   const n = Math.ceil(a.duration * 100) + 1;
   if (gap.file !== P.source.file || !gap.raw || gap.raw.length !== n){ gap.file = P.source.file; gap.raw = new Float32Array(n); gap.env = new Float32Array(n); gap.done = []; gap.touched = false; }
   const job = ++gap.job, R = gapRanges(), total = R.reduce((x, r) => x + r.b - r.a, 0); let seen = 0, fresh = false;
@@ -618,13 +618,13 @@ async function gapAnalyze(wait){
             gap.env[i] = sum / cnt;
           }
           gap.done.push([t, t1]); fresh = true;
-          $("gapMsg").textContent = `Analisando o som… ${Math.round((seen + t1 - r.a) / total * 100)}%`;
+          $("gapMsg").textContent = `Analyzing the audio… ${Math.round((seen + t1 - r.a) / total * 100)}%`;
           gapUpdate();
         }
       }
       seen += r.b - r.a;
     }
-  } catch (e){ console.warn("respiros:", e); $("gapMsg").textContent = "Não consegui analisar o som: " + (e.message || e); return false; }
+  } catch (e){ console.warn("respiros:", e); $("gapMsg").textContent = "Couldn't analyze the audio: " + (e.message || e); return false; }
   finally { if (job === gap.job) gap.busy = false; }
   if (fresh && !gap.touched) gapSuggest();
   $("gapMsg").textContent = ""; gapUpdate();
@@ -657,7 +657,7 @@ function gapUpdate(){
   const { R, total } = gapAxis(); gap.keeps = R.map(r => gapSegs(r.a, r.b));
   gap.z = clamp(gap.z, 1, Math.max(1, total / 1.5)); gap.off = clamp(gap.off, 0, 1 - 1 / gap.z);
   const kept = gap.keeps.flat().reduce((x, r) => x + r[1] - r[0], 0), nSeg = gap.keeps.flat().length;
-  $("gapSum").textContent = gap.env && gap.done.length ? `corta ${Math.max(0, total - kept).toFixed(1)} s · fica ${fmtTime(kept, 1)} em ${nSeg} trecho${nSeg === 1 ? "" : "s"}` : "";
+  $("gapSum").textContent = gap.env && gap.done.length ? `cuts ${Math.max(0, total - kept).toFixed(1)} s · keeps ${fmtTime(kept, 1)} in ${nSeg} part${nSeg === 1 ? "" : "s"}` : "";
   const ln = $("gapLine"); ln.style.top = (-gap.thr / GAP_DB * 100) + "%"; ln.setAttribute("aria-valuenow", gap.thr);
   $("gapThrLbl").textContent = (gap.thr < 0 ? "−" : "") + Math.abs(gap.thr) + " dB";
   if (document.activeElement !== $("gapThr")) $("gapThr").value = gap.thr;
@@ -703,7 +703,7 @@ function gapTick(t){
     const nx = gap.keeps[ri + 1]?.[0]; if (nx) srcVideo.currentTime = nx[0]; else { srcVideo.pause(); gapStopPrev(); }
   } else if (R[ri].b < (P.source?.duration || 0) - 0.1 && (stopAt == null || stopAt > R[ri].b)) srcVideo.currentTime = R[ri].b;
 }
-function gapStopPrev(){ gap.prev = false; $("gapPlay").textContent = "▶ Ouvir sem os respiros"; }
+function gapStopPrev(){ gap.prev = false; $("gapPlay").textContent = "▶ Listen without the breaths"; }
 function gapSetThr(v, final){ gap.thr = Math.round(clamp(v, -GAP_DB, 0)); gap.touched = true; gapUpdate(); }
 $("gapOn").addEventListener("change", e => { $("gapBox").hidden = !e.target.checked; if (e.target.checked){ gapUpdate(); gapAnalyze(); } else { gapStopPrev(); $("gapSum").textContent = ""; } });
 $("gapThr").addEventListener("input", e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) gapSetThr(v); });
@@ -715,7 +715,7 @@ $("gapPlay").addEventListener("click", () => {
   const R = gapRanges(), t = srcVideo.currentTime; if (!R.length) return;
   const last = gap.keeps.at(-1)?.at(-1);
   if (!R.some(r => t >= r.a - 0.02 && t < r.b - 0.1) || (last && t >= last[1] - 0.1)) srcVideo.currentTime = gap.keeps[0]?.[0]?.[0] ?? R[0].a;   // fora dos cortes ou no fim: começa do início
-  stopAt = null; gap.prev = true; $("gapPlay").textContent = "❚❚ Parar"; srcVideo.play().catch(() => gapStopPrev());
+  stopAt = null; gap.prev = true; $("gapPlay").textContent = "❚❚ Stop"; srcVideo.play().catch(() => gapStopPrev());
 });
 $("gapZoomIn").addEventListener("click", () => gapZoom(1.6));
 $("gapZoomOut").addEventListener("click", () => gapZoom(1 / 1.6));
@@ -756,7 +756,7 @@ function applyFace(c){
 }
 if (IN_ARTIFACT){
   const n = document.createElement("p"); n.className = "hint"; n.style.margin = "0";
-  n.innerHTML = `Neste artefato as legendas automáticas não funcionam (o download do modelo de fala é bloqueado). Para usar, abra a versão publicada: <a href="${PAGES_URL}" target="_blank" rel="noopener">${PAGES_URL}</a>`;
+  n.innerHTML = `Auto captions don't work in this artifact (the speech model download is blocked). To use them, open the published version: <a href="${PAGES_URL}" target="_blank" rel="noopener">${PAGES_URL}</a>`;
   $("autoCap").closest(".row").after(n); $("autoCap").checked = false; $("autoCap").disabled = true; $("capModel").disabled = true;
 }
 // opções da etapa 1 lembradas neste navegador
@@ -781,9 +781,9 @@ function syncGroq(){
 $("groqKey").addEventListener("change", () => { setGroqKey($("groqKey").value.trim()); $("groqMsg").textContent = ""; });
 $("groqTest").addEventListener("click", async () => {
   const k = $("groqKey").value.trim(), m = $("groqMsg");
-  if (!k){ m.textContent = "Cole a chave primeiro."; return; }
+  if (!k){ m.textContent = "Paste the key first."; return; }
   setGroqKey(k); m.textContent = "Testando…";
-  try { await testGroqKey(k); m.textContent = "✓ Chave válida. As legendas serão transcritas pela Groq."; }
+  try { await testGroqKey(k); m.textContent = "✓ Valid key. Captions will be transcribed by Groq."; }
   catch (e){ m.textContent = "✗ " + (e.message || e); }
 });
 syncGroq();
@@ -1124,14 +1124,14 @@ function relinked(m){
   // o áudio gêmeo (som linkado do vídeo) volta junto
   if (m.kind === "video" && m.file) for (const a of [...media.values()]) if (a.aux && a.offline && a.twinOf === m.id) addMediaFile(m.file, true, { id: a.id, aux: true });
   if (built){ normalize(); renderTimeline(true); renderInspector(); player.seek(player.T); scheduleAutosave(); }
-  toast(`"${m.name}" está online de novo.`, "ok");
+  toast(`"${m.name}" is back online.`, "ok");
 }
 let relinkId = null;
-function relinkPick(id){ relinkId = id; const m = media.get(id); $("fileRelink").accept = m?.kind === "audio" ? "audio/*,video/*" : m?.kind === "video" ? "video/*" : "image/*"; toast(`Localize o arquivo "${m?.name || ""}".`); $("fileRelink").click(); }
+function relinkPick(id){ relinkId = id; const m = media.get(id); $("fileRelink").accept = m?.kind === "audio" ? "audio/*,video/*" : m?.kind === "video" ? "video/*" : "image/*"; toast(`Locate the file "${m?.name || ""}".`); $("fileRelink").click(); }
 $("fileRelink").addEventListener("change", async e => {
   const f = e.target.files[0]; e.target.value = ""; const old = media.get(relinkId); if (!f || !old) return;
   const kind = guessKind(f, old.kind === "audio");
-  if (kind !== old.kind){ toast(`Esse arquivo não é ${old.kind === "video" ? "um vídeo" : old.kind === "audio" ? "um áudio" : "uma imagem"}.`, "warn"); return; }
+  if (kind !== old.kind){ toast(`This file is not ${old.kind === "video" ? "a video" : old.kind === "audio" ? "an audio file" : "an image"}.`, "warn"); return; }
   await addMediaFile(f, old.kind === "audio", { id: old.id });
 });
 const metaOf = m => ({ id: m.id, kind: m.kind, name: m.name, type: m.file?.type ?? m.type ?? "", size: m.file?.size ?? m.size ?? 0, lastModified: m.file?.lastModified ?? m.lastModified ?? 0, w: m.w, h: m.h, duration: m.duration, src: m.src, by: m.by, aux: m.aux, twinOf: m.twinOf, path: `media/${m.id}-${safeName(m.name)}` });
@@ -1146,11 +1146,11 @@ function smallThumb(m){
 function syncOffline(){
   const off = !!(built && P.source?.offline);
   $("offlineBar").hidden = !off;
-  if (off) $("offlineText").textContent = `Vídeo offline: ${P.source.name}${P.source.size ? ` (${(P.source.size / 1e6).toFixed(0)} MB)` : ""}`;
+  if (off) $("offlineText").textContent = `Video offline: ${P.source.name}${P.source.size ? ` (${(P.source.size / 1e6).toFixed(0)} MB)` : ""}`;
 }
 function needSource(){
   if (!P.source?.offline) return false;
-  toast("O vídeo original está offline: localize o arquivo primeiro.", "warn"); return true;
+  toast("The original video is offline: locate the file first.", "warn"); return true;
 }
 $("offlineFind").addEventListener("click", () => $("fileSrcRelink").click());
 $("fileSrcRelink").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) loadSource(f); });
@@ -1191,7 +1191,7 @@ function renderDock(){
     `<div class="dk" draggable="true" data-lettering="1" tabindex="0" role="button" aria-label="Lettering"><svg class="ic let" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg><span class="tip">Lettering (new or from the database)</span></div>`,
     `<div class="dk" draggable="true" data-caption="1" tabindex="0" role="button" aria-label="Caption"><svg class="ic cap" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.6 10.4a2.3 2.3 0 1 0 0 3.2M17 10.4a2.3 2.3 0 1 0 0 3.2"/></svg><span class="tip">Caption</span></div>`,
     `<div class="dk" draggable="true" data-zoom="1" tabindex="0" role="button" aria-label="Zoom"><svg class="ic zm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.6-4.6M10.5 7.8v5.4M7.8 10.5h5.4"/></svg><span class="tip">Zoom (push-in block)</span></div>`,
-    `<button class="dk" data-act="footer" aria-label="Footer"><svg class="ic foot" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="5.5" y="13.5" width="13" height="4.5" rx="1.2" fill="currentColor"/><path d="M7.5 15.75h5" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></svg><span class="tip">Footer (opens the Rodapé tab)</span></button>`];
+    `<button class="dk" data-act="footer" aria-label="Footer"><svg class="ic foot" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="5.5" y="13.5" width="13" height="4.5" rx="1.2" fill="currentColor"/><path d="M7.5 15.75h5" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></svg><span class="tip">Footer (opens the Footer tab)</span></button>`];
   // Project media fica na barra, logo abaixo de Assets
   const n = libMedia().length, lc = $("libCnt"); lc.hidden = !n; lc.textContent = n;
   dock.innerHTML = items.join("");
@@ -1284,7 +1284,7 @@ function syncLinked(){
 function unlinkAudio(o, seg){
   if (o){ seg = seg || musicSegs(P).find(s => s.id === o.audio); delete o.audio; }
   if (seg){ const ov = P.overlays.find(x => x.audio === seg.id); if (ov) delete ov.audio; delete seg.link; }
-  commit(); renderTimeline(); renderInspector(); toast("Áudio deslinkado: agora ele se move separado do vídeo.", "ok");
+  commit(); renderTimeline(); renderInspector(); toast("Audio unlinked: it now moves separately from the video.", "ok");
 }
 /* Lettering fica por cima: se uma mídia nova cobrir um lettering, o lettering sobe de camada. */
 function liftLetterings(o){
@@ -1325,7 +1325,7 @@ function savedLetteringStyle(){
 }
 function recentLetterings(){ try { return JSON.parse(localStorage.getItem("gerador-lettering-historico") || "[]"); } catch (e) { return []; } }
 function newLetteringState(){
-  return { ...L_DEFAULTS, ...savedLetteringStyle(), title: "Dr. Nome Sobrenome", desc: "Especialidade · Instituição", crmShow: false, crmUF: "SP", crmNum: "", rqes: [{ esp: "", num: "" }], exitOn: true };
+  return { ...L_DEFAULTS, ...savedLetteringStyle(), title: "Dr. First Last", desc: "Specialty · Institution", crmShow: false, crmUF: "SP", crmNum: "", rqes: [{ esp: "", num: "" }], exitOn: true };
 }
 function addLettering(T, track, Lstate){
   const total = totalDuration(P);
@@ -1348,9 +1348,9 @@ function openLetPick(T, track){
 }
 function renderLetPick(){
   const res = searchDB($("lpSearch").value).slice(0, 80);
-  $("lpList").innerHTML = res.length ? res.map(e => `<button data-lp="${esc(e.id)}"><b>${esc(entryName(e))}${e.local ? '<span class="tag">só neste navegador</span>' : ""}</b><span>${esc(String(e.L?.desc || "").replace(/\n/g, " "))}</span></button>`).join("")
-    : `<div class="none">${!db.loaded ? "Carregando o banco…" : db.items.length ? "Nada encontrado." : "O banco ainda está vazio: crie um novo e use Salvar no banco."}</div>`;
-  $("lpNote").textContent = db.error ? "Não consegui ler o banco agora (" + db.error + "). " : "";
+  $("lpList").innerHTML = res.length ? res.map(e => `<button data-lp="${esc(e.id)}"><b>${esc(entryName(e))}${e.local ? '<span class="tag">this browser only</span>' : ""}</b><span>${esc(String(e.L?.desc || "").replace(/\n/g, " "))}</span></button>`).join("")
+    : `<div class="none">${!db.loaded ? "Loading the library…" : db.items.length ? "Nothing found." : "The library is still empty: create a new one and use Save to library."}</div>`;
+  $("lpNote").textContent = db.error ? "Couldn't read the library right now (" + db.error + "). " : "";
 }
 $("lpSearch").addEventListener("input", renderLetPick);
 $("lpNew").addEventListener("click", () => { closeModal("letPick"); openLetteringGen(); });
@@ -1401,7 +1401,7 @@ function captionsFromLabels(){
   toast(n ? `${n} captions created from the quoted lines. Check their timing.` : "No clip description has a quoted line.", n ? "ok" : "warn");
 }
 
-/* ---------- Rodapé: o Gerador de Rodapé abre numa aba própria; "Adicionar ao vídeo" traz o PNG para a timeline ---------- */
+/* ---------- Rodapé: o Gerador de Rodapé abre numa aba própria; "Add to video" traz o PNG para a timeline ---------- */
 let footerTarget = null;          // id da sobreposição de rodapé sendo editada (null = novo)
 async function footerUrl(){
   // no GitHub Pages usa o gerador publicado (mesmo site, logos sempre atualizados); senão, a cópia em rodape/
@@ -1420,7 +1420,7 @@ async function openFooter(targetId = null){
 
 /* ---------- Lettering: o Gerador de Lettering abre numa aba da edição ----------
    O gerador salva tudo no navegador (localStorage "gerador-lettering-v4"); como fica no mesmo site,
-   "Adicionar ao vídeo" lê esse estado e cria (ou atualiza) o lettering na timeline. */
+   "Add to video" lê esse estado e cria (ou atualiza) o lettering na timeline. */
 const LET_KEY = "gerador-lettering-v4";
 const LET_SKIP = ["res", "fps", "fname", "fitAuto", "pos", "offX", "offY", "dur"];
 let letTarget = null;
@@ -1433,7 +1433,7 @@ async function letteringUrl(){
 async function openLetteringGen(targetId = null){
   letTarget = targetId;
   const o = targetId && P.overlays.find(x => x.id === targetId);
-  const label = o ? "Atualizar lettering" : "Adicionar ao vídeo";
+  const label = o ? "Update lettering" : "Add to video";
   $("letAdd").textContent = label; $("letAddLabel").textContent = label;
   const f = $("letFrame");
   if (IN_ARTIFACT){ f.hidden = true; $("letNote").hidden = false; $("letAdd").hidden = true; }
@@ -1461,16 +1461,16 @@ function generatorLettering(){
 $("letAdd").addEventListener("click", () => {
   ensureProject();
   const L = generatorLettering();
-  if (!L){ toast("Monte o lettering no gerador primeiro.", "warn"); return; }
+  if (!L){ toast("Build the lettering in the generator first.", "warn"); return; }
   const o = letTarget && P.overlays.find(x => x.id === letTarget);
   setView(2);
-  if (o){ o.L = L; commit(); renderTimeline(); select({ type: "ov", id: o.id }); renderInspector(); player.invalidate(); toast("Lettering atualizado.", "ok"); }
-  else { addLettering(letInsert?.T ?? player.T, letInsert?.track, L); letInsert = null; toast("Lettering adicionado no cursor.", "ok"); }
+  if (o){ o.L = L; commit(); renderTimeline(); select({ type: "ov", id: o.id }); renderInspector(); player.invalidate(); toast("Lettering updated.", "ok"); }
+  else { addLettering(letInsert?.T ?? player.T, letInsert?.track, L); letInsert = null; toast("Lettering added at the cursor.", "ok"); }
   log("ok", `lettering do gerador: ${(L.title || "").split("\n")[0]}`);
 });
 $("letSave").addEventListener("click", async () => {
   const L = generatorLettering();
-  if (!L || !String(L.title || "").trim()){ toast("Monte o lettering no gerador primeiro.", "warn"); return; }
+  if (!L || !String(L.title || "").trim()){ toast("Build the lettering in the generator first.", "warn"); return; }
   await saveLetteringToDB(L, $("letSave"));
 });
 async function saveLetteringToDB(L, btn){
@@ -1479,11 +1479,11 @@ async function saveLetteringToDB(L, btn){
     if (!db.loaded) await loadDB();
     const r = await addToDB(L);
     const nm = entryName(r.entry);
-    if (r.dup) toast(`"${nm}" já está no banco.`, "ok");
-    else if (r.where === "local") toast(`"${nm}" salvo só neste navegador: o banco compartilhado ainda não está ligado (veja Assets, à esquerda).`, "warn");
-    else toast(`"${nm}" salvo no banco de letterings.`, "ok");
+    if (r.dup) toast(`"${nm}" is already in the library.`, "ok");
+    else if (r.where === "local") toast(`"${nm}" saved in this browser only: the shared library isn't connected yet (see Assets, on the left).`, "warn");
+    else toast(`"${nm}" saved to the lettering library.`, "ok");
     log("ok", `banco de letterings: ${nm} (${r.dup ? "já existia" : r.where})`);
-  } catch (err){ log("erro", "banco de letterings:", err); toast("Não salvou no banco: " + (err.message || err), "warn"); }
+  } catch (err){ log("erro", "banco de letterings:", err); toast("Couldn't save to the library: " + (err.message || err), "warn"); }
   finally { if (btn) btn.disabled = false; }
 }
 
@@ -1536,19 +1536,19 @@ $("varGrid").addEventListener("drop", e => { const c = e.target.closest(".varcar
 /* ---------- Banco de letterings: lista, busca e área do administrador ---------- */
 function dbModeText(){
   const n = db.items.filter(x => !x.local).length, loc = db.items.filter(x => x.local).length;
-  const base = `${n} lettering${n === 1 ? "" : "s"} no banco${loc ? ` · ${loc} salvo${loc > 1 ? "s" : ""} só neste navegador` : ""}. `;
-  if (IN_ARTIFACT) return base + "Neste artefato o banco do GitHub fica bloqueado: o que você salvar aqui fica só nesta visualização.";
-  if (isAdmin()) return base + "Você está como administrador: pode alterar (Edit) e excluir (Delete) cada lettering.";
-  if (db.workerUrl) return base + "Qualquer pessoa pode adicionar (botão Salvar no banco, na aba Lettering). Só o administrador altera e exclui.";
-  return base + "O banco compartilhado ainda não aceita letterings de quem não tem a chave: o administrador precisa ligar o Worker (área do administrador, abaixo). Até lá, o que for salvo fica só neste navegador.";
+  const base = `${n} lettering${n === 1 ? "" : "s"} in the library${loc ? ` · ${loc} saved in this browser only` : ""}. `;
+  if (IN_ARTIFACT) return base + "In this artifact the GitHub library is blocked: what you save here stays only in this preview.";
+  if (isAdmin()) return base + "You are the administrator: you can edit (Edit) and delete (Delete) each lettering.";
+  if (db.workerUrl) return base + "Anyone can add (Save to library button, in the Lettering tab). Only the administrator edits and deletes.";
+  return base + "The shared library doesn't accept letterings from people without the key yet: the administrator needs to connect the Worker (admin area, below). Until then, what is saved stays in this browser only.";
 }
 function renderDB(){
-  $("dbMode").textContent = (db.error ? `Não consegui ler o banco agora (${db.error}). ` : "") + dbModeText();
+  $("dbMode").textContent = (db.error ? `Couldn't read the library right now (${db.error}). ` : "") + dbModeText();
   const res = searchDB($("dbSearch").value), adm = isAdmin();
   $("dbList").innerHTML = res.length ? res.map(e => `<div class="dbrow" data-id="${esc(e.id)}">
-      <div><b>${esc(entryName(e))}${e.local ? '<span class="tag">só neste navegador</span>' : ""}</b><span>${esc(String(e.L?.desc || "").replace(/\n/g, " "))}${e.L?.crmNum ? " · CRM " + esc(e.L.crmUF || "") + " " + esc(e.L.crmNum) : ""}</span></div>
+      <div><b>${esc(entryName(e))}${e.local ? '<span class="tag">this browser only</span>' : ""}</b><span>${esc(String(e.L?.desc || "").replace(/\n/g, " "))}${e.L?.crmNum ? " · CRM " + esc(e.L.crmUF || "") + " " + esc(e.L.crmNum) : ""}</span></div>
       <div class="row">${built ? `<button class="seg" data-dbact="use">Use</button>` : ""}${adm && !e.local ? `<button class="seg" data-dbact="edit">Edit</button>` : ""}${adm || e.local ? `<button class="seg" data-dbact="del">Delete</button>` : ""}</div>
-    </div>`).join("") : `<div class="none hint">${!db.loaded ? "Carregando…" : db.items.length ? "Nada encontrado." : "Nenhum lettering ainda. Crie na aba Lettering e clique em Salvar no banco."}</div>`;
+    </div>`).join("") : `<div class="none hint">${!db.loaded ? "Carregando…" : db.items.length ? "Nothing found." : "No letterings yet. Create one in the Lettering tab and click Save to library."}</div>`;
   $("admOff").hidden = adm; $("admOn").hidden = !adm; $("admWorker").hidden = !adm;
   if (adm){ $("admWho").textContent = "Conectado" + (db.admin.login ? " como " + db.admin.login : "") + "."; $("admWorkerUrl").value = db.workerUrl || ""; $("admPublish").hidden = !db.items.some(x => x.local); }
 }
@@ -1570,11 +1570,11 @@ $("dbList").addEventListener("click", async e => {
     const rq = (Array.isArray(L.rqes) ? L.rqes : []).filter(r => r.num).map(r => (r.esp ? r.esp + " – " : "") + r.num).join("\n");
     row.classList.add("editing");
     row.innerHTML = `<div class="fields" style="grid-column:1/-1">
-        <div class="f full"><label>Nome</label><input data-e="title" type="text" value="${esc(String(L.title || entryName(en)).replace(/\n/g, " "))}"></div>
+        <div class="f full"><label>Name</label><input data-e="title" type="text" value="${esc(String(L.title || entryName(en)).replace(/\n/g, " "))}"></div>
         <div class="f full"><label>Descrição</label><textarea data-e="desc" rows="4">${esc(L.desc || "")}</textarea></div>
-        <div class="f"><label>CRM (número)</label><input data-e="crmNum" type="text" value="${esc(L.crmNum || "")}"></div>
+        <div class="f"><label>CRM (number)</label><input data-e="crmNum" type="text" value="${esc(L.crmNum || "")}"></div>
         <div class="f"><label>UF do CRM</label><select data-e="crmUF"><option value="">—</option>${UFS.map(u => `<option${u === L.crmUF ? " selected" : ""}>${u}</option>`).join("")}</select></div>
-        <div class="f full"><label>RQEs (um por linha: "Especialidade – número" ou só o número)</label><textarea data-e="rqes" rows="2">${esc(rq)}</textarea></div>
+        <div class="f full"><label>RQEs (um por linha: "Specialty – number" ou só o número)</label><textarea data-e="rqes" rows="2">${esc(rq)}</textarea></div>
         <div class="f"><label>Marca</label><select data-e="brand">${BRANDS.map(x => `<option value="${x.id}"${x.id === (L.brand || "tribemd") ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
         <div class="f"><label>Posição do CRM</label><select data-e="crmPos"><option value="above"${L.crmPos !== "below" && L.crmPos !== "side" ? " selected" : ""}>Acima da descrição</option><option value="below"${L.crmPos === "below" ? " selected" : ""}>Abaixo da descrição</option><option value="side"${L.crmPos === "side" ? " selected" : ""}>Ao lado do nome</option></select></div>
       </div>
@@ -1584,41 +1584,41 @@ $("dbList").addEventListener("click", async e => {
   if (act === "cancel"){ renderDB(); return; }
   if (act === "save"){
     const row = b.closest(".dbrow"), v = k => row.querySelector(`[data-e="${k}"]`).value, msg2 = $("admMsg");
-    const title = v("title").trim(); if (!title){ setStatus(msg2, "O nome não pode ficar vazio.", "warn"); return; }
+    const title = v("title").trim(); if (!title){ setStatus(msg2, "The name can't be empty.", "warn"); return; }
     const rqes = v("rqes").split("\n").map(l => l.trim()).filter(Boolean).map(l => { const m = /^(.*?)[\s–—:-]*([\d.]+)\s*$/.exec(l); return m ? { esp: m[1].replace(/\s*(rqe|nº|n\.)\s*$/i, "").trim(), num: m[2].replace(/\D/g, "") } : null; }).filter(r => r && r.num);
     const brand = BRANDS.find(x => x.id === v("brand")) || BRANDS[0], crmNum = v("crmNum").trim();
     const L = { ...en.L, title, desc: v("desc").replace(/[ \t]+$/gm, "").trim(), crmNum, crmUF: v("crmUF"), rqes: rqes.length ? rqes : [{ esp: "", num: "" }], crmShow: !!(crmNum || rqes.length), crmPos: v("crmPos"), brand: brand.id, ...brand.v };
     b.disabled = true; setStatus(msg2, "Salvando…");
     try { await editInDB(id, title, L); await loadDB(); setStatus(msg2, `"${title}" alterado.`, "ok"); }
-    catch (err){ setStatus(msg2, "Erro: " + (err.message || err), "err"); b.disabled = false; return; }
+    catch (err){ setStatus(msg2, "Error: " + (err.message || err), "err"); b.disabled = false; return; }
     renderDB(); return;
   }
   if (act === "ren"){
     const row = b.closest(".dbrow"), box = row.firstElementChild;
-    box.innerHTML = `<input type="text" value="${esc(entryName(en))}" aria-label="Novo nome">`;
+    box.innerHTML = `<input type="text" value="${esc(entryName(en))}" aria-label="New name">`;
     b.textContent = "Save"; b.dataset.dbact = "ren2"; box.querySelector("input").focus(); return;
   }
   b.disabled = true;
   try {
-    if (act === "ren2"){ const nm = b.closest(".dbrow").querySelector("input").value.trim(); if (!nm) throw new Error("o nome não pode ficar vazio"); await renameInDB(id, nm); setStatus(msg, `Renomeado para "${nm}".`, "ok"); }
-    if (act === "del"){ if (!confirm(`Excluir "${entryName(en)}" do banco?`)){ b.disabled = false; return; } await removeFromDB(id); setStatus(msg, `"${entryName(en)}" excluído.`, "ok"); }
+    if (act === "ren2"){ const nm = b.closest(".dbrow").querySelector("input").value.trim(); if (!nm) throw new Error("the name can't be empty"); await renameInDB(id, nm); setStatus(msg, `Renamed to "${nm}".`, "ok"); }
+    if (act === "del"){ if (!confirm(`Delete "${entryName(en)}" from the library?`)){ b.disabled = false; return; } await removeFromDB(id); setStatus(msg, `"${entryName(en)}" deleted.`, "ok"); }
     await loadDB();
-  } catch (err){ setStatus(msg, "Erro: " + (err.message || err), "err"); }
+  } catch (err){ setStatus(msg, "Error: " + (err.message || err), "err"); }
   renderDB();
 });
 $("admConnect").addEventListener("click", async () => {
   const t = $("admToken").value.trim(), msg = $("admMsg");
-  if (!t){ setStatus(msg, "Cole a chave do GitHub.", "warn"); return; }
+  if (!t){ setStatus(msg, "Paste the GitHub key.", "warn"); return; }
   $("admConnect").disabled = true; setStatus(msg, "Conectando…");
-  try { await connectAdmin(t, $("admRemember").checked); $("admToken").value = ""; setStatus(msg, "Conectado. Mudanças viram commits no repositório.", "ok"); }
-  catch (err){ setStatus(msg, "Não conectou: " + (err.message || err), "err"); }
+  try { await connectAdmin(t, $("admRemember").checked); $("admToken").value = ""; setStatus(msg, "Connected. Changes become commits in the repository.", "ok"); }
+  catch (err){ setStatus(msg, "Couldn't connect: " + (err.message || err), "err"); }
   $("admConnect").disabled = false; renderDB();
 });
-$("admOut").addEventListener("click", async () => { disconnectAdmin(); setStatus($("admMsg"), "Desconectado. A chave foi apagada deste navegador."); try { await loadDB(); } catch (e) {} renderDB(); });
-$("admPublish").addEventListener("click", async () => { try { const n = await publishLocals(); setStatus($("admMsg"), `${n} lettering(s) enviados ao banco.`, "ok"); } catch (err){ setStatus($("admMsg"), "Erro: " + (err.message || err), "err"); } renderDB(); });
+$("admOut").addEventListener("click", async () => { disconnectAdmin(); setStatus($("admMsg"), "Disconnected. The key was removed from this browser."); try { await loadDB(); } catch (e) {} renderDB(); });
+$("admPublish").addEventListener("click", async () => { try { const n = await publishLocals(); setStatus($("admMsg"), `${n} lettering(s) uploaded to the library.`, "ok"); } catch (err){ setStatus($("admMsg"), "Error: " + (err.message || err), "err"); } renderDB(); });
 $("admWorkerSave").addEventListener("click", async () => {
-  try { await setWorkerUrl($("admWorkerUrl").value); setStatus($("admMsg"), $("admWorkerUrl").value.trim() ? "Endereço do Worker salvo: em 1 a 2 minutos todos podem adicionar letterings." : "Worker desligado.", "ok"); }
-  catch (err){ setStatus($("admMsg"), "Erro: " + (err.message || err), "err"); }
+  try { await setWorkerUrl($("admWorkerUrl").value); setStatus($("admMsg"), $("admWorkerUrl").value.trim() ? "Worker address saved: in 1 to 2 minutes everyone can add letterings." : "Worker desligado.", "ok"); }
+  catch (err){ setStatus($("admMsg"), "Error: " + (err.message || err), "err"); }
   renderDB();
 });
 
@@ -1638,15 +1638,15 @@ function placeFooter(m){
   }
   normalize(); commit(); goStep(2);
   select({ type: "ov", id: footerTarget }); renderTimeline(); player.seek(Math.min(player.T, totalDuration(P) - 0.01));
-  log("ok", `rodapé adicionado: ${m.w}×${m.h}`); toast("Rodapé adicionado ao vídeo.", "ok");
+  log("ok", `rodapé adicionado: ${m.w}×${m.h}`); toast("Footer added to the video.", "ok");
 }
 $("footAdd").addEventListener("click", async () => {
   ensureProject();
   const w = $("footFrame").contentWindow;
-  if (!w || typeof w.exportCanvas !== "function"){ toast("O gerador de rodapé ainda está carregando.", "warn"); return; }
+  if (!w || typeof w.exportCanvas !== "function"){ toast("The footer generator is still loading.", "warn"); return; }
   let c;
   try { if (typeof w.readyToExport === "function") await w.readyToExport(); c = w.exportCanvas(); } catch (e){ c = null; }
-  if (!c || !c.width || !c.height){ toast("Coloque pelo menos um logo no rodapé.", "warn"); return; }
+  if (!c || !c.width || !c.height){ toast("Add at least one logo to the footer.", "warn"); return; }
   const blob = await new Promise(r => c.toBlob(r, "image/png"));
   let nm = "rodapé"; try { nm = w.downloadName() || nm; } catch (e) {}
   const m = await addMediaFile(new File([blob], nm + ".png", { type: "image/png" }));
@@ -2045,8 +2045,8 @@ itemsLayer.addEventListener("pointermove", e => {
       const sn = snapT(s, drag.pts); if (sn != null && sn >= Math.max(0, minStart) && sn <= g.start + g.dur - MIN_CLIP){ s = sn; snapped = sn; }
       if (drag.cap?.prev){
         const pv = drag.cap.prev;
-        if (drag.cap.rollPrev){ s = Math.max(s, pv.start + MIN_CLIP); pv.o.dur = r3(s - pv.start); }      // emenda: a anterior estica ou encolhe junto
-        else s = Math.max(s, pv.start + pv.dur);
+        if (drag.cap.rollPrev && snapOn && !e.altKey){ s = Math.max(s, pv.start + MIN_CLIP); pv.o.dur = r3(s - pv.start); }      // emenda: a anterior estica ou encolhe junto
+        else { pv.o.dur = pv.dur; s = Math.max(s, pv.start + pv.dur); }   // snap desligado (ou Alt): a vizinha não acompanha, dá para abrir um espaço
         if (s !== sn) snapped = null;
       }
       o.start = r3(s); o.dur = r3(g.start + g.dur - s); if (o.kind === "video") o.in = r3((g.in || 0) + (s - g.start));
@@ -2057,8 +2057,8 @@ itemsLayer.addEventListener("pointermove", e => {
       const sn = snapT(end, drag.pts); if (sn != null && sn > g.start + MIN_CLIP){ end = sn; snapped = sn; }
       if (drag.cap?.next){
         const nx = drag.cap.next, nEnd = nx.start + nx.dur;
-        if (drag.cap.rollNext){ end = Math.min(end, nEnd - MIN_CLIP); nx.o.start = r3(end); nx.o.dur = r3(nEnd - end); shiftWords(nx.o, nx.words, end - nx.start); }   // emenda: a seguinte começa onde esta termina
-        else end = Math.min(end, nx.start);
+        if (drag.cap.rollNext && snapOn && !e.altKey){ end = Math.min(end, nEnd - MIN_CLIP); nx.o.start = r3(end); nx.o.dur = r3(nEnd - end); shiftWords(nx.o, nx.words, end - nx.start); }   // emenda: a seguinte começa onde esta termina
+        else { if (nx.o.start !== nx.start){ nx.o.start = nx.start; nx.o.dur = nx.dur; if (nx.words) nx.o.words = JSON.parse(JSON.stringify(nx.words)); } end = Math.min(end, nx.start); }
         if (end !== sn) snapped = null;
       }
       o.dur = r3(end - o.start); previewT = end - 0.02;
@@ -2193,6 +2193,9 @@ const isSelKey = k => multi.some(m => keyOf(m) === k);
 function syncSelClasses(){ for (const [id, el] of itemEls) el.classList.toggle("sel", isSelKey(el.dataset.type === "caud" ? el.dataset.cid : id)); }
 /* mode: undefined = só este · "toggle" = soma/tira da seleção · "keep" = mantém a seleção múltipla e muda o principal */
 function select(s, mode){
+  // um campo do painel ainda em edição (texto de uma legenda, por exemplo) é gravado no item atual antes de a seleção mudar;
+  // sem isso, o texto digitado ia parar no item que acabou de ser clicado
+  { const a = document.activeElement; if (a && a !== document.body && insp.contains(a) && (!s || !sel || keyOf(s) !== keyOf(sel))) a.blur(); }
   const before = multi.map(keyOf).join(",") + "|" + (sel ? keyOf(sel) : "");
   if (mode === "toggle" && s){
     const i = multi.findIndex(m => keyOf(m) === keyOf(s));
@@ -2403,7 +2406,7 @@ function paste(){
     const live = P.zooms.find(z => z.id === clipboard.anchor), end = clipsDuration(P);
     const st = freeSlot(P.zooms, live ? live.start + live.dur : player.T, MIN_CLIP);
     const nx = Math.min(end, ...P.zooms.filter(z => z.start >= st - 1e-6).map(z => z.start));
-    if (!(st < end - MIN_CLIP) || nx - st < MIN_CLIP){ toast("Não há espaço livre na faixa Zoom depois deste bloco.", "warn"); return; }
+    if (!(st < end - MIN_CLIP) || nx - st < MIN_CLIP){ toast("There is no free space on the Zoom track after this block.", "warn"); return; }
     d.start = r3(st); d.dur = r3(Math.min(d.dur, nx - st));
     P.zooms.push(d); normalize(); commit(); select({ type: "zoom", id: d.id });
   } else if (clipboard.type === "music"){
@@ -2504,12 +2507,12 @@ tl.addEventListener("dblclick", e => {
 /* Bloco de zoom novo no instante T: vai até o fim do corte que está ali (ou até o próximo zoom).
    Se já existe um zoom nesse ponto, seleciona ele; se T cai no meio de um corte sem zoom, o bloco cobre o corte inteiro. */
 function addZoom(T){
-  if (!P.clips.length){ toast("O zoom age no vídeo principal: adicione o vídeo primeiro.", "warn"); return null; }
+  if (!P.clips.length){ toast("Zoom acts on the main video: add the video first.", "warn"); return null; }
   const end = clipsDuration(P); T = clamp(T, 0, end - MIN_CLIP);
   const on = zoomOf(P, T); if (on){ select({ type: "zoom", id: on.id }); return on; }
   const at = clipAt(P, T), cs = at ? at.start : T, ce = at ? at.start + (at.clip.out - at.clip.in) : end;
   const lo = Math.max(cs, ...P.zooms.filter(z => z.start + z.dur <= T + 1e-6).map(z => z.start + z.dur)), hi = Math.min(ce, ...P.zooms.filter(z => z.start > T).map(z => z.start));
-  if (hi - lo < MIN_CLIP){ toast("Não há espaço para um zoom aqui.", "warn"); return null; }
+  if (hi - lo < MIN_CLIP){ toast("There is no room for a zoom here.", "warn"); return null; }
   const z = { ...ZOOM_DEFAULTS, amount: +($("zoomAmt")?.value || ZOOM_DEFAULTS.amount), id: uid(), start: r3(lo), dur: r3(hi - lo) };
   P.zooms.push(z); normalize(); commit(); renderTimeline(); select({ type: "zoom", id: z.id }); player.seek(z.start + 0.001);
   return z;
@@ -2567,7 +2570,7 @@ function loadCapFont(warn){
   const cs = capOf(P.capStyle, fmt);
   ensureCapFont(cs.font).then(() => document.fonts.load(captionFont(cs), "Legenda ÁÇÕ")).then(() => {
     renderTimeline(true); player.invalidate(); drawCapThumbs();
-    if (warn === true && !document.fonts.check(`700 20px "${cs.font}"`) && !document.fonts.check(`400 20px "${cs.font}"`)) toast(`Não encontrei "${cs.font}" no Google Fonts: confira o nome. Enquanto isso a legenda usa Montserrat.`, "warn");
+    if (warn === true && !document.fonts.check(`700 20px "${cs.font}"`) && !document.fonts.check(`400 20px "${cs.font}"`)) toast(`Couldn't find "${cs.font}" on Google Fonts: check the name. Meanwhile the caption uses Montserrat.`, "warn");
   }).catch(() => {});
 }
 /* lista de todas as famílias do Google Fonts (para a busca do campo Font); carrega uma vez */
@@ -2579,7 +2582,7 @@ async function loadGoogleFontList(){
   try { const all = await (await fetch("dados/google-fonts.json")).json(); dl.innerHTML += all.filter(f => !(f in CAP_FONTS)).map(f => `<option value="${esc(f)}">`).join(""); } catch (e) { gfLoaded = false; }
 }
 /* cores das marcas do grupo, para um clique ao lado de cada cor da legenda */
-const BRAND_COLORS = [["Branco", "#ffffff"], ["Preto", "#0e100f"], ["TribeMD roxo", "#563f99"], ["TribeMD lilás", "#b58fff"], ["TribeMD Academy laranja", "#f39200"], ["Oncologia Brasil azul", "#144c6f"], ["Hemomeeting vermelho", "#dc2828"], ["Bipp amarelo", "#fbb500"], ["Propor Health laranja", "#f0502d"], ["Amarelo destaque", "#ffe066"]];
+const BRAND_COLORS = [["Branco", "#ffffff"], ["Preto", "#0e100f"], ["TribeMD roxo", "#563f99"], ["TribeMD lilac", "#b58fff"], ["TribeMD Academy laranja", "#f39200"], ["Oncologia Brasil azul", "#144c6f"], ["Hemomeeting vermelho", "#dc2828"], ["Bipp amarelo", "#fbb500"], ["Propor Health laranja", "#f0502d"], ["Amarelo destaque", "#ffe066"]];
 const colorF = (k, label) => `<div class="f full colorf"><label>${label}</label><div class="row"><input type="color" data-obj="cap" data-k="${k}" data-t="text"><span class="swrow" role="group" aria-label="${label}: cores das marcas">${BRAND_COLORS.map(([n, h]) => `<button type="button" class="sw" data-capcolor="${k}:${h}" title="${n}" aria-label="${n}" style="background:${h}"></button>`).join("")}</span></div></div>`;
 /* presets: os do app, os do site (Assets, gravados pelo administrador) e os deste navegador */
 const CAP_KEEP = ["by", "yBy", "xBy", "y", "size", "maxW"];                 // tamanho e posição são de cada formato: não entram no preset
@@ -2602,7 +2605,7 @@ function drawCapThumbs(root = document){
   root.querySelectorAll(".capthumb[data-cappreset]").forEach(el => {
     const pr = list.find(x => x.key === el.dataset.cappreset), cv = el.querySelector("canvas"); if (!pr || !cv || cv === capAnim.cv) return;
     captionThumb(cv, { ...capMigrate({}), ...pr.style });
-    const f = pr.style.font; if (f && !el.dataset.fontok){ el.dataset.fontok = "1"; ensureCapFont(f).then(() => document.fonts.load(`700 40px "${f}"`, "Sua legenda aqui")).then(() => { if (cv !== capAnim.cv) captionThumb(cv, { ...capMigrate({}), ...pr.style }); }).catch(() => {}); }
+    const f = pr.style.font; if (f && !el.dataset.fontok){ el.dataset.fontok = "1"; ensureCapFont(f).then(() => document.fonts.load(`700 40px "${f}"`, "Your caption here")).then(() => { if (cv !== capAnim.cv) captionThumb(cv, { ...capMigrate({}), ...pr.style }); }).catch(() => {}); }
   });
 }
 /* animação em laço num canvas de miniatura (um por vez) */
@@ -3085,14 +3088,14 @@ function bindExtras(o){
     b.addEventListener("pointerleave", () => { capAnimate(null); drawCapThumbs(); });
   });
   insp.querySelectorAll("[data-cappdel]").forEach(x => x.addEventListener("click", async e => {
-    e.stopPropagation(); const pr = capPresetList().find(p => p.key === x.dataset.cappdel); if (!pr || !confirm(`Apagar o preset "${pr.name}"?`)) return;
-    try { await removeCapPreset(pr.id); renderInspector(); toast("Preset apagado.", "ok"); } catch (err){ toast("Não apagou: " + (err.message || err), "warn"); }
+    e.stopPropagation(); const pr = capPresetList().find(p => p.key === x.dataset.cappdel); if (!pr || !confirm(`Delete the preset "${pr.name}"?`)) return;
+    try { await removeCapPreset(pr.id); renderInspector(); toast("Preset apagado.", "ok"); } catch (err){ toast("Couldn't delete: " + (err.message || err), "warn"); }
   }));
   $("capPSave")?.addEventListener("click", async () => {
-    const nm = $("capPName").value.trim(); if (!nm){ $("capPName").focus(); toast("Dê um nome ao preset.", "warn"); return; }
+    const nm = $("capPName").value.trim(); if (!nm){ $("capPName").focus(); toast("Give the preset a name.", "warn"); return; }
     $("capPSave").disabled = true;
-    try { const where = await saveCapPreset(nm, capStyleOnly(P.capStyle)); renderInspector(); toast(where === "shared" ? `Preset "${nm}" salvo em Assets, para todos.` : `Preset "${nm}" salvo neste navegador.`, "ok"); }
-    catch (err){ $("capPSave").disabled = false; toast("Não salvou o preset: " + (err.message || err), "warn"); }
+    try { const where = await saveCapPreset(nm, capStyleOnly(P.capStyle)); renderInspector(); toast(where === "shared" ? `Preset "${nm}" saved to Assets, for everyone.` : `Preset "${nm}" salvo neste navegador.`, "ok"); }
+    catch (err){ $("capPSave").disabled = false; toast("Couldn't save the preset: " + (err.message || err), "warn"); }
   });
   // prévia ao passar o mouse nas animações (entrada, saída e destaque da palavra)
   insp.querySelectorAll("[data-capanim], [data-capset^='outAnim:'], [data-capset^='hiMode:']").forEach(b => {
@@ -3124,7 +3127,7 @@ function bindExtras(o){
     on("openLetGen", () => openLetteringGen(o.id));
     on("saveLetDB", () => saveLetteringToDB(L, $("saveLetDB")));
     on("resetPos", () => { const t = relEdit(o); t.rx = 0; t.ry = 0; t.rs = 1; lChanged(); });
-    on("reloadStyle", () => { Object.assign(L, savedLetteringStyle()); lChanged(); toast("Gerador de Lettering style applied.", "ok"); });
+    on("reloadStyle", () => { Object.assign(L, savedLetteringStyle()); lChanged(); toast("Lettering Generator style applied.", "ok"); });
     const rs = $("recentL");
     if (rs) rs.addEventListener("change", () => {
       const h = recentLetterings()[+rs.value]; if (!h) return;
@@ -3143,20 +3146,20 @@ function baseName(){ return (P.source?.name || "reels").replace(/\.[^.]+$/, "").
 function renderSummary(){
   if (!$("expName").value) $("expName").value = baseName();
   const s = clipStarts(P);
-  $("summary").innerHTML = P.clips.map((c, i) => `<div class="li"><b>${fmtTime(s[i], 1)} · ${(c.out - c.in).toFixed(1)}s</b><span>${esc(c.label || `Corte ${i + 1}`)}</span></div>`).join("")
+  $("summary").innerHTML = P.clips.map((c, i) => `<div class="li"><b>${fmtTime(s[i], 1)} · ${(c.out - c.in).toFixed(1)}s</b><span>${esc(c.label || `Cut ${i + 1}`)}</span></div>`).join("")
     + `<div class="li"><b>Total</b><span>${fmtTime(totalDuration(P), 1)}</span></div>`
-    + `<div class="li"><b>Sobreposições</b><span>${P.overlays.filter(o => o.kind === "lettering").length} lettering(s), ${P.overlays.filter(o => o.kind === "image" || o.kind === "video").length} mídia(s), ${P.overlays.filter(o => o.kind === "caption").length} legenda(s)</span></div>`
-    + `<div class="li"><b>Áudio</b><span>${(n => n ? `${n} item(ns)` : "nenhum")(musicSegs(P).length)}</span></div>`;
+    + `<div class="li"><b>Overlays</b><span>${P.overlays.filter(o => o.kind === "lettering").length} lettering(s), ${P.overlays.filter(o => o.kind === "image" || o.kind === "video").length} media, ${P.overlays.filter(o => o.kind === "caption").length} caption(s)</span></div>`
+    + `<div class="li"><b>Audio</b><span>${(n => n ? `${n} item(s)` : "none")(musicSegs(P).length)}</span></div>`;
   if (P.source){ const sz = srcKeyFile().size; $("prSrcSize").textContent = `(${(sz / 1e6).toFixed(sz > 1e8 ? 0 : 1)} MB)`; if (!$("prSrc").dataset.touched) $("prSrc").checked = sz < 300e6; }
-  if (!exportSupported()) setStatus($("expStatus"), "Este navegador não exporta vídeo. Use o Chrome ou o Edge atualizados no computador.", "err");
+  if (!exportSupported()) setStatus($("expStatus"), "This browser can't export video. Use an up-to-date Chrome or Edge on a computer.", "err");
 }
 $("prSrc").addEventListener("change", () => { $("prSrc").dataset.touched = "1"; });
 function openExport(){ if (!built) return; if (needSource()){ $("fileSrcRelink").click(); return; }
   $("expSrcRow").hidden = !P.source?.orig?.file;
   const offs = [...media.values()].filter(m => m.offline && (musicSegs(P).some(x => x.mediaId === m.id) || P.overlays.some(o => FORMAT_IDS.some(f => mediaIdOf(o, f) === m.id))));
-  if (offs.length) toast(`Atenção: ${offs.length} mídia(s) offline ficam fora da exportação (${offs.map(m => m.name).join(", ")}).`, "warn"); $("expName").value = $("expName").value || safeName($("projName").value.trim() || baseName()); renderSummary(); openModal("exportDlg"); }
+  if (offs.length) toast(`Heads up: ${offs.length} offline media will be left out of the export (${offs.map(m => m.name).join(", ")}).`, "warn"); $("expName").value = $("expName").value || safeName($("projName").value.trim() || baseName()); renderSummary(); openModal("exportDlg"); }
 /* Exportar: segurar 0,3 s. O botão enche e um som sobe de tom; ao completar abre o popup.
-   Soltar antes cancela (o enchimento volta) e mostra "Segure para exportar". Teclado: segurar Enter ou Espaço. */
+   Soltar antes cancela (o enchimento volta) e mostra "Hold to export". Teclado: segurar Enter ou Espaço. */
 const HOLD_MS = 300, exBtn = $("openExport");
 let hold = null, actx = null, hintT = 0;
 function holdTone(){
@@ -3196,13 +3199,13 @@ function holdEnd(){
   if (!hold) return;
   const h = hold; hold = null; cancelAnimationFrame(h.raf); h.tone.stop(false);
   exBtn.classList.remove("holding"); exBtn.classList.add("back"); exBtn.style.setProperty("--p", 0);
-  $("holdHint").textContent = "Segure para exportar"; $("holdHint").classList.add("show"); clearTimeout(hintT); hintT = setTimeout(() => $("holdHint").classList.remove("show"), 1600);
+  $("holdHint").textContent = "Hold to export"; $("holdHint").classList.add("show"); clearTimeout(hintT); hintT = setTimeout(() => $("holdHint").classList.remove("show"), 1600);
 }
 /* botão desligado (sem vídeo na timeline): explica por quê em vez de ficar mudo */
 exBtn.parentElement.addEventListener("pointerdown", () => {
   if (!exBtn.disabled) return;
-  const h = $("holdHint"); h.textContent = "Importe um vídeo primeiro"; h.classList.add("show");
-  clearTimeout(hintT); hintT = setTimeout(() => { h.classList.remove("show"); h.textContent = "Segure para exportar"; }, 1800);
+  const h = $("holdHint"); h.textContent = "Import a video first"; h.classList.add("show");
+  clearTimeout(hintT); hintT = setTimeout(() => { h.classList.remove("show"); h.textContent = "Hold to export"; }, 1800);
 });
 exBtn.addEventListener("pointerdown", e => { if (e.button === 0){ exBtn.setPointerCapture?.(e.pointerId); holdStart(e); } });
 exBtn.addEventListener("pointerup", holdEnd);
@@ -3214,15 +3217,15 @@ exBtn.addEventListener("blur", holdEnd);
 exBtn.addEventListener("contextmenu", e => e.preventDefault());
 const chosenFormats = () => [...document.querySelectorAll("#expFmts input:checked")].map(i => i.value);
 $("doExport").addEventListener("click", async () => {
-  if (!exportSupported()){ setStatus($("expStatus"), "Este navegador não exporta vídeo. Use o Chrome ou o Edge atualizados.", "err"); return; }
-  const fmts = chosenFormats(); if (!fmts.length){ setStatus($("expStatus"), "Escolha pelo menos um formato.", "warn"); return; }
+  if (!exportSupported()){ setStatus($("expStatus"), "This browser can't export video. Use an up-to-date Chrome or Edge.", "err"); return; }
+  const fmts = chosenFormats(); if (!fmts.length){ setStatus($("expStatus"), "Choose at least one format.", "warn"); return; }
   player.pause();
   $("doExport").disabled = true; $("cancelExport").hidden = false;
   const box = $("expResult"); box.innerHTML = ""; box.hidden = true;
   abortCtl = new AbortController();
   const prog = (f, txt) => { $("expProg").style.width = (f * 100).toFixed(1) + "%"; if (txt) setStatus($("expStatus"), txt); };
   try {
-    prog(0, "Lendo o áudio…");
+    prog(0, "Reading the audio…");
     const mainBuf = mainBufPromise ? await mainBufPromise : null;
     const musicBuf = new Map();
     for (const id of new Set(musicSegs(P).map(m => m.mediaId))){ const b = await (media.get(id)?.bufPromise ?? null); if (b) musicBuf.set(id, b); }
@@ -3245,20 +3248,20 @@ $("doExport").addEventListener("click", async () => {
       log("ok", `${f.label} exportado em ${((performance.now() - tExp) / 1000).toFixed(1)}s · ${(blob.size / 1e6).toFixed(1)} MB`, info);
       const name = `${base}_${fid}.mp4`, url = URL.createObjectURL(blob);
       const card = document.createElement("div"); card.className = "res";
-      card.innerHTML = `<b></b><video controls playsinline></video><button class="primary">Baixar MP4</button><span class="muted small"></span>`;
+      card.innerHTML = `<b></b><video controls playsinline></video><button class="primary">Download MP4</button><span class="muted small"></span>`;
       card.querySelector("b").textContent = f.label;
       card.querySelector("video").src = url;
       card.querySelector("span").textContent = `${name} · ${(blob.size / 1e6).toFixed(1)} MB`;
       card.querySelector("button").addEventListener("click", async () => {
-        try { await deliverFile(blob, name); } catch (err){ if (err?.code !== "declined") toast("Não deu para baixar: " + (err?.message || err?.code || err), "warn"); }
+        try { await deliverFile(blob, name); } catch (err){ if (err?.code !== "declined") toast("Couldn't download: " + (err?.message || err?.code || err), "warn"); }
       });
       box.appendChild(card); box.hidden = false;
     }
-    setStatus($("expStatus"), `Pronto: ${fmts.length} formato${fmts.length > 1 ? "s" : ""}. Use os botões abaixo para baixar.${warns.size ? " " + [...warns].join(" ") : ""}`, warns.size ? "warn" : "ok");
+    setStatus($("expStatus"), `Done: ${fmts.length} format${fmts.length > 1 ? "s" : ""}. Use the buttons below to download.${warns.size ? " " + [...warns].join(" ") : ""}`, warns.size ? "warn" : "ok");
     prog(1);
   } catch (err){
-    if (err.name === "AbortError") setStatus($("expStatus"), "Exportação cancelada.", "warn");
-    else { log("erro", "exportação falhou:", err); setStatus($("expStatus"), "Erro na exportação: " + (err.message || err), "err"); }
+    if (err.name === "AbortError") setStatus($("expStatus"), "Export cancelled.", "warn");
+    else { log("erro", "exportação falhou:", err); setStatus($("expStatus"), "Export error: " + (err.message || err), "err"); }
     prog(0);
   } finally { $("doExport").disabled = false; $("cancelExport").hidden = true; abortCtl = null; useFormat(fmt); player.invalidate(); }
 });
@@ -3267,22 +3270,22 @@ $("cancelExport").addEventListener("click", () => abortCtl?.abort());
 /* Exportar para o Premiere: pacote .zip com XML + letterings em .mov + legendas .srt + mídias */
 $("doPremiere").addEventListener("click", async () => {
   player.pause();
-  if (!P.source){ setStatus($("prStatus"), "O pacote para o Premiere precisa de um vídeo principal.", "warn"); return; }
+  if (!P.source){ setStatus($("prStatus"), "The Premiere package needs a main video.", "warn"); return; }
   const btn = $("doPremiere"); btn.disabled = true;
   const prog = (f, txt) => { $("prProg").style.width = (f * 100).toFixed(1) + "%"; if (txt) setStatus($("prStatus"), txt); };
   try {
     const name = $("projName").value.trim() || baseName();
     const t0 = performance.now();
-    const formats = chosenFormats(); if (!formats.length) throw new Error("escolha pelo menos um formato");
+    const formats = chosenFormats(); if (!formats.length) throw new Error("choose at least one format");
     const { zip, files } = await exportPremiere(P, media, { fps: +$("expFps").value, includeSource: $("prSrc").checked, name, formats, onProgress: prog });
     useFormat(fmt);
     const fname = `${safeName(name)} - Premiere.zip`;
     log("ok", `pacote do Premiere: ${(zip.size / 1e6).toFixed(1)} MB em ${((performance.now() - t0) / 1000).toFixed(1)}s`, files);
-    setStatus($("prStatus"), `Pronto: ${fname} (${(zip.size / 1e6).toFixed(1)} MB). Descompacte e, no Premiere, use Arquivo › Importar no .xml (instruções no LEIA-ME).`, "ok");
+    setStatus($("prStatus"), `Done: ${fname} (${(zip.size / 1e6).toFixed(1)} MB). Unzip it and, in Premiere, use File › Import on the .xml (instructions in the README).`, "ok");
     await deliverFile(zip, fname);
   } catch (err){
     log("erro", "exportar para o Premiere:", err);
-    setStatus($("prStatus"), err?.code === "declined" ? "Download cancelado." : "Erro: " + (err.message || err), err?.code === "declined" ? "warn" : "err");
+    setStatus($("prStatus"), err?.code === "declined" ? "Download cancelado." : "Error: " + (err.message || err), err?.code === "declined" ? "warn" : "err");
   } finally { btn.disabled = false; }
 });
 
@@ -3292,7 +3295,7 @@ const isArtifact = () => IN_ARTIFACT;
 async function deliverFile(blob, filename){
   if (isArtifact()){
     const dl = await window.claude.use("downloads");
-    if (!dl) throw new Error("download indisponível nesta visualização");
+    if (!dl) throw new Error("download unavailable in this preview");
     await dl.save({ filename, data: blob }); return;
   }
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename;
@@ -3337,10 +3340,10 @@ $("saveGo").addEventListener("click", async () => {
     setStatus($("saveStatus"), `Salvando ${fname} (${(zip.size / 1e6).toFixed(1)} MB)…`);
     await deliverFile(zip, fname);
     log("ok", `projeto salvo: ${fname} · ${(zip.size / 1e6).toFixed(1)} MB · vídeo original ${withSrc ? "incluso" : "fora"}`);
-    $("saveDlg").hidden = true; toast("Projeto salvo.", "ok");
+    $("saveDlg").hidden = true; toast("Project saved.", "ok");
   } catch (err){
     log("aviso", "salvar projeto:", err?.code || err);
-    setStatus($("saveStatus"), err?.code === "declined" ? "Download cancelado." : "Não deu para salvar: " + (err?.message || err), "warn");
+    setStatus($("saveStatus"), err?.code === "declined" ? "Download cancelado." : "Couldn't save: " + (err?.message || err), "warn");
   } finally { btn.disabled = false; }
 });
 
@@ -3361,23 +3364,23 @@ async function autosave(){
       if (m.offline || m.aux || m.kind === "video" || !m.file || m.file.size > AUTO_FILE || total + m.file.size > AUTO_TOTAL) continue;
       files[m.id] = m.file; total += m.file.size;
     }
-    await saveRecent({ id: projId, name: json.name, updatedAt: Date.now(), json, files, thumb: projThumb(), clips: P.clips.length, dur: totalDuration(P), sourceName: P.source?.name || "sem vídeo principal" });
+    await saveRecent({ id: projId, name: json.name, updatedAt: Date.now(), json, files, thumb: projThumb(), clips: P.clips.length, dur: totalDuration(P), sourceName: P.source?.name || "no main video" });
   } catch (err){ if (!autoWarned){ autoWarned = true; log("aviso", "salvamento automático indisponível:", err); } }
 }
 $("projName").addEventListener("change", scheduleAutosave);
 window.addEventListener("pagehide", () => { if (built) autosave(); });
 
 /* ---------- abrir projeto: popup com os recentes e área para soltar um .zip ---------- */
-const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "agora" : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} dia${m >= 2880 ? "s" : ""}`; };
+const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} day${m >= 2880 ? "s" : ""} ago`; };
 async function renderRecent(){
   const list = (await listRecent()).slice(0, 5);
   const html = list.length ? list.map(r => `<div class="rec" data-rec="${esc(r.id)}" role="button" tabindex="0">
       <div class="th" style="${r.thumb ? `background-image:url(${esc(r.thumb)})` : ""}"></div>
-      <b>${esc(r.name || "Projeto")}${r.id === projId && built ? ' <span class="tag ok">aberto</span>' : ""}</b>
-      <span>${r.clips || 0} corte${r.clips === 1 ? "" : "s"} · ${fmtTime(r.dur || 0)} · ${ago(r.updatedAt)}</span>
+      <b>${esc(r.name || "Project")}${r.id === projId && built ? ' <span class="tag ok">open</span>' : ""}</b>
+      <span>${r.clips || 0} cut${r.clips === 1 ? "" : "s"} · ${fmtTime(r.dur || 0)} · ${ago(r.updatedAt)}</span>
       <span title="${esc(r.sourceName || "")}">${esc(r.sourceName || "")}</span>
-      <button class="rdel" data-recdel="${esc(r.id)}" aria-label="Apagar ${esc(r.name || "projeto")} dos recentes">×</button>
-    </div>`).join("") : `<div class="recnone">Nenhum projeto recente ainda. Os projetos passam a aparecer aqui sozinhos, conforme você edita.</div>`;
+      <button class="rdel" data-recdel="${esc(r.id)}" aria-label="Remove ${esc(r.name || "project")} from recents">×</button>
+    </div>`).join("") : `<div class="recnone">No recent projects yet. Projects show up here automatically as you edit.</div>`;
   $("recentGrid").innerHTML = html; $("welcomeRecent").innerHTML = html;
 }
 async function openOpenDialog(){ if (built){ try { await autosave(); } catch (e) {} } openModal("openDlg"); renderRecent(); }
@@ -3385,7 +3388,7 @@ $("projOpen").addEventListener("click", openOpenDialog);
 for (const g of [$("recentGrid"), $("welcomeRecent")]){
   g.addEventListener("click", async e => {
     const d = e.target.closest("[data-recdel]");
-    if (d){ e.stopPropagation(); if (confirm("Apagar este projeto dos recentes?")){ try { await deleteRecent(d.dataset.recdel); } catch (err) {} if (d.dataset.recdel === projId) projId = uid(); renderRecent(); } return; }
+    if (d){ e.stopPropagation(); if (confirm("Remove this project from recents?")){ try { await deleteRecent(d.dataset.recdel); } catch (err) {} if (d.dataset.recdel === projId) projId = uid(); renderRecent(); } return; }
     const c = e.target.closest("[data-rec]"); if (c) openRecent(c.dataset.rec);
   });
   g.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches(".rec")){ e.preventDefault(); openRecent(e.target.dataset.rec); } });
@@ -3400,7 +3403,7 @@ $("wZip").addEventListener("click", () => $("fileProject").click());
 /* projeto novo do zero: guarda o atual nos recentes, limpa tudo e volta para a tela inicial */
 async function newProject(){
   if (!built){ setView(2); return; }
-  if (!confirm("Começar um projeto novo?\n\nO projeto atual continua salvo nos últimos projetos.")) return;
+  if (!confirm("Start a new project?\n\nThe current project stays saved in recent projects.")) return;
   player.pause();
   try { await autosave(); } catch (e) {}
   if (P.source?.url) URL.revokeObjectURL(P.source.url);
@@ -3445,21 +3448,21 @@ function startProject(json){
 const sameSource = json => P.source && !P.source.offline && P.source.name === json.source?.name && P.source.file.size === json.source?.size;
 async function openRecent(id){
   try {
-    const rec = await getRecent(id); if (!rec) throw new Error("esse projeto não está mais nos recentes");
+    const rec = await getRecent(id); if (!rec) throw new Error("this project is no longer in recents");
     closeModal("openDlg"); player.pause();
     const json = rec.json;
     log("info", `abrindo recente "${json.name}" · ${json.clips?.length || 0} cortes`);
     const off = await restoreMedia(json, m => rec.files?.[m.id] || null);
     startProject(json);
     applyProject(json, sameSource(json) ? P.source.file : null, id, off);
-  } catch (err){ log("erro", "abrir recente:", err); toast("Não deu para abrir: " + (err.message || err), "warn"); }
+  } catch (err){ log("erro", "abrir recente:", err); toast("Couldn't open: " + (err.message || err), "warn"); }
 }
 async function openProject(file){
   try {
     let json, entries = null;
     if (/\.json$/i.test(file.name)) json = JSON.parse(await file.text());
-    else { entries = await readZip(file); const pj = entries.get("project.json"); if (!pj) throw new Error("o pacote não tem project.json"); json = JSON.parse(await pj.text()); }
-    if (json.format !== FORMAT) throw new Error("esse arquivo não é um projeto do CorteCut");
+    else { entries = await readZip(file); const pj = entries.get("project.json"); if (!pj) throw new Error("the package has no project.json"); json = JSON.parse(await pj.text()); }
+    if (json.format !== FORMAT) throw new Error("this file is not a CorteCut project");
     log("info", `abrindo projeto "${json.name}" · ${json.clips?.length || 0} cortes · ${json.media?.length || 0} mídias`);
     closeModal("openDlg"); closeModal("importDlg"); player.pause();
     if (built){ try { await autosave(); } catch (e) {} }
@@ -3472,7 +3475,7 @@ async function openProject(file){
     } else applyProject(json, sameSource(json) ? P.source.file : null, null, off);
   } catch (err){
     log("erro", "abrir projeto:", err);
-    toast("Não deu para abrir: " + (err.message || err), "warn");
+    toast("Couldn't open: " + (err.message || err), "warn");
   }
 }
 let pendingOff = 0;
@@ -3485,7 +3488,7 @@ function applyProject(json, srcFile, id, off = pendingOff){
     P.source = null; player.setSource(""); mainBufPromise = null; mainPeaks = null; $("drop").hidden = false; $("srcBox").hidden = true; setStatus($("s1Status"), "");
   } else if (srcFile){
     if (json.source && (srcFile.name !== json.source.name || srcFile.size !== json.source.size))
-      toast(`Atenção: o vídeo escolhido (${srcFile.name}) não é o mesmo do projeto (${json.source.name}). Os tempos podem não bater.`, "warn");
+      toast(`Heads up: the chosen video (${srcFile.name}) is not the project's video (${json.source.name}). The timings may not match.`, "warn");
     putTranscripts(srcFile, json.transcripts);
   } else {
     if (P.source?.url) URL.revokeObjectURL(P.source.url);
@@ -3504,7 +3507,7 @@ function applyProject(json, srcFile, id, off = pendingOff){
   closeModal("importDlg"); setView(2);
   requestAnimationFrame(() => { fitZoom(); player.seek(0); renderInspector(); });
   const n = off + (srcFile || P.blank ? 0 : 1);
-  toast(n ? `Projeto "${json.name}" aberto com ${n} mídia${n > 1 ? "s" : ""} offline: localize os arquivos (itens vermelhos).` : `Projeto "${json.name}" aberto.`, n ? "warn" : "ok");
+  toast(n ? `Project "${json.name}" opened with ${n} offline media: locate the files (red items).` : `Project "${json.name}" opened.`, n ? "warn" : "ok");
 }
 
 /* ---------- Assets › Mídias: banco de mídias salvo neste navegador ---------- */
@@ -3513,7 +3516,7 @@ let bankItems = [];
 async function renderBank(){
   bankItems = await listBank();
   const total = bankItems.reduce((a, x) => a + (x.size || 0), 0);
-  $("bankInfo").textContent = bankItems.length ? `${bankItems.length} mídia${bankItems.length > 1 ? "s" : ""} · ${fmtSize(total)} guardados neste navegador.` : "Nenhuma mídia no banco ainda.";
+  $("bankInfo").textContent = bankItems.length ? `${bankItems.length} media · ${fmtSize(total)} stored in this browser.` : "No media in the library yet.";
   $("bankGrid").innerHTML = bankItems.map(x => `<div class="bk" data-bk="${esc(x.id)}">
       <div class="th" style="${x.thumb ? `background-image:url(${esc(x.thumb)})` : ""}">${x.thumb ? "" : "♪"}</div>
       <b title="${esc(x.name)}">${esc(x.name)}</b><span>${x.w ? `${x.w}×${x.h} · ` : ""}${x.duration ? fmtTime(x.duration) + " · " : ""}${fmtSize(x.size || 0)}</span>
@@ -3523,17 +3526,17 @@ async function renderBank(){
 async function bankAdd(files){
   let n = 0;
   for (const f of files){
-    if (!guessKind(f)){ toast(`"${f.name}" não é imagem, vídeo ou áudio.`, "warn"); continue; }
-    if (bankItems.some(x => x.name === f.name && x.size === f.size)){ toast(`"${f.name}" já está no banco.`); continue; }
+    if (!guessKind(f)){ toast(`"${f.name}" is not an image, video or audio file.`, "warn"); continue; }
+    if (bankItems.some(x => x.name === f.name && x.size === f.size)){ toast(`"${f.name}" is already in the library.`); continue; }
     $("bankInfo").textContent = `Guardando ${f.name}…`;
     const m = await addMediaFile(f, false, { probe: true }); if (!m) continue;
     const item = { id: uid(), name: f.name, type: f.type, size: f.size, lastModified: f.lastModified, kind: m.kind, w: m.w, h: m.h, duration: m.duration, thumb: smallThumb(m), blob: f, addedAt: Date.now() };
     URL.revokeObjectURL(m.url);
     try { await addBank(item); bankItems.push(item); n++; }
-    catch (err){ log("aviso", "banco de mídias:", err); toast(`"${f.name}" não coube no armazenamento do navegador.`, "warn"); }
+    catch (err){ log("aviso", "banco de mídias:", err); toast(`"${f.name}" didn't fit in the browser storage.`, "warn"); }
   }
   await renderBank();
-  if (n) toast(`${n} mídia${n > 1 ? "s" : ""} no banco.`, "ok");
+  if (n) toast(`${n} media added to the library.`, "ok");
 }
 $("fileBank").addEventListener("change", e => { const fs = [...e.target.files]; e.target.value = ""; bankAdd(fs); });
 const bankDrop = $("bankDrop");
@@ -3543,12 +3546,12 @@ bankDrop.addEventListener("drop", e => { e.preventDefault(); bankDrop.classList.
 $("bankGrid").addEventListener("click", async e => {
   const b = e.target.closest("[data-bkact]"); if (!b) return;
   const x = bankItems.find(i => i.id === b.closest("[data-bk]").dataset.bk); if (!x) return;
-  if (b.dataset.bkact === "del"){ if (!confirm(`Apagar "${x.name}" do banco de mídias?`)) return; try { await deleteBank(x.id); } catch (err) {} renderBank(); return; }
+  if (b.dataset.bkact === "del"){ if (!confirm(`Delete "${x.name}" from the media library?`)) return; try { await deleteBank(x.id); } catch (err) {} renderBank(); return; }
   b.disabled = true;
   const m = await addMediaFile(new File([x.blob], x.name, { type: x.type || "", lastModified: x.lastModified || Date.now() }), x.kind === "audio");
   b.disabled = false; if (!m) return;
   if (built){ closeModal("dbDlg"); setView(2); placeMedia(m, player.T); }
-  else toast(`"${x.name}" está nas mídias do projeto (barra da esquerda).`, "ok");
+  else toast(`"${x.name}" is in the project media (left bar).`, "ok");
 });
 /* ---------- Assets › Transições: arquivos do próprio site (dados/assets.json), iguais para todos ---------- */
 let assetLib = null;
@@ -3560,7 +3563,7 @@ async function loadAssetLib(){
 /* mídia que vem de um arquivo do site: baixa uma vez e reaproveita; lembra o endereço para religar sozinha */
 async function siteMedia(path, id, audio = false){
   const have = [...media.values()].find(m => m.src === path && !m.offline && (m.kind === "audio") === audio); if (have) return have;
-  const r = await fetch(path); if (!r.ok) throw new Error("não baixou " + path);
+  const r = await fetch(path); if (!r.ok) throw new Error("couldn't download " + path);
   const blob = await r.blob(), f = new File([blob], path.split("/").pop(), { type: blob.type || "video/webm" });
   const m = await addMediaFile(f, audio, id ? { id } : {}); if (m) m.src = path;
   return m;
@@ -3578,7 +3581,7 @@ async function useSiteMedia(t, btn){
   try {
     const by = {}; for (const f in t.arquivos) by[f] = await siteMedia(t.arquivos[f]);
     // o arquivo mais longo é a base (define a duração); os outros formatos seguram o último quadro se forem mais curtos
-    const fb = Object.keys(by).filter(f => by[f]).sort((a, b) => (by[b].duration || 0) - (by[a].duration || 0))[0], base = by[fb]; if (!base) throw new Error("arquivo indisponível");
+    const fb = Object.keys(by).filter(f => by[f]).sort((a, b) => (by[b].duration || 0) - (by[a].duration || 0))[0], base = by[fb]; if (!base) throw new Error("file unavailable");
     const sq = by.square || by[t.quadrado] || base;
     const dur = r3(base.duration || 3), start = r3(clamp(player.T, 0, clipsDuration(P)));   // inteira no cursor, mesmo passando do fim do vídeo
     const top = Math.max(-1, ...P.overlays.filter(x => x.kind !== "caption" && x.start < start + dur && start < x.start + x.dur).map(x => x.track));
@@ -3594,8 +3597,8 @@ async function useSiteMedia(t, btn){
         setSegs([...segs, { id: sid, link: o.id, track: tr, mediaId: am.id, start, in: 0, dur: r3(Math.min(am.duration || dur, dur)), vol: 1, fadeIn: 0, fadeOut: 0.05 }]); }
     }
     normalize(); commit(); closeModal("dbDlg"); setView(2); select({ type: "ov", id: o.id }); renderTimeline(); player.seek(start + 0.01);
-    toast(`${t.nome} no cursor${t.audio ? ", com o som numa camada de áudio" : ""}.`, "ok");
-  } catch (err){ log("erro", "mídia do site:", err); toast("Não deu para usar: " + (err.message || err), "warn"); }
+    toast(`${t.nome} at the cursor${t.audio ? ", with its sound on an audio layer" : ""}.`, "ok");
+  } catch (err){ log("erro", "mídia do site:", err); toast("Couldn't use it: " + (err.message || err), "warn"); }
   if (btn) btn.disabled = false;
 }
 $("siteGrid").addEventListener("click", async e => {
@@ -3613,7 +3616,7 @@ async function useTransition(t, btn){
   if (btn) btn.disabled = true;
   try {
     const by = {}; for (const f in t.arquivos) by[f] = await siteMedia(t.arquivos[f]);
-    const base = by.reels || Object.values(by)[0]; if (!base) throw new Error("arquivo da transição indisponível");
+    const base = by.reels || Object.values(by)[0]; if (!base) throw new Error("transition file unavailable");
     const sq = by.square || by[t.quadrado] || base;
     // ponto em que a transição cobre a tela (capa) fica em cima do corte mais próximo do cursor
     const starts = clipStarts(P).slice(1), total = totalDuration(P), capa = t.capa ?? base.duration / 2;
@@ -3626,8 +3629,8 @@ async function useTransition(t, btn){
     if (Object.keys(o.mediaBy).length) base.by = { ...o.mediaBy };
     P.overlays.push(o); normalize(); commit();
     closeModal("dbDlg"); setView(2); select({ type: "ov", id: o.id }); renderTimeline(); player.seek(Math.max(0, cut - 0.01));
-    toast(starts.length ? `Transição no corte de ${fmtTime(cut, 1)}.` : "Transição no cursor (o projeto tem um corte só).", "ok");
-  } catch (err){ log("erro", "transição:", err); toast("Não deu para usar a transição: " + (err.message || err), "warn"); }
+    toast(starts.length ? `Transition on the cut at ${fmtTime(cut, 1)}.` : "Transition at the cursor (the project has a single cut).", "ok");
+  } catch (err){ log("erro", "transição:", err); toast("Couldn't use the transition: " + (err.message || err), "warn"); }
   if (btn) btn.disabled = false;
 }
 $("traGrid").addEventListener("click", async e => {
@@ -3645,18 +3648,18 @@ function setAssetTab(t){
 async function renderAssetCaps(){
   const g = $("capAssetGrid"); if (!capDB.loaded){ g.innerHTML = `<div class="recnone">Carregando…</div>`; await loadCapPresets(); }
   const list = capPresetList().filter(p => p.tag);
-  $("capAssetInfo").textContent = isAdmin() ? "Você está como administrador: os presets que você salvar no painel de legendas entram aqui, para todos." : "Presets do site (★) valem para todos e são salvos pelo administrador. Os outros ficam só neste navegador.";
-  g.innerHTML = list.length ? list.map(p => `<div class="bk" data-capasset="${esc(p.key)}"><div class="capthumb" data-cappreset="${esc(p.key)}"><canvas width="240" height="84"></canvas></div><b>${esc(p.name)}</b><span>${p.tag === "site" ? "site (todos)" : "este navegador"}</span>
+  $("capAssetInfo").textContent = isAdmin() ? "You are the administrator: presets you save in the caption panel go here, for everyone." : "Site presets (★) are for everyone and are saved by the administrator. The others stay in this browser only.";
+  g.innerHTML = list.length ? list.map(p => `<div class="bk" data-capasset="${esc(p.key)}"><div class="capthumb" data-cappreset="${esc(p.key)}"><canvas width="240" height="84"></canvas></div><b>${esc(p.name)}</b><span>${p.tag === "site" ? "site (everyone)" : "este navegador"}</span>
       <div class="row">${built ? `<button class="seg" data-caact="use">Use</button>` : ""}${p.del ? `<button class="seg" data-caact="del">Delete</button>` : ""}</div></div>`).join("")
-    : `<div class="recnone">Nenhum preset salvo ainda. Selecione uma legenda, ajuste o estilo e use "Save as preset" no painel.</div>`;
+    : `<div class="recnone">No presets saved yet. Select a caption, adjust the style and use "Save as preset" in the panel.</div>`;
   drawCapThumbs(g);
 }
 $("capAssetGrid").addEventListener("click", async e => {
   const b = e.target.closest("[data-caact]"); if (!b) return;
   const pr = capPresetList().find(p => p.key === b.closest("[data-capasset]").dataset.capasset); if (!pr) return;
-  if (b.dataset.caact === "use"){ applyCapPreset(pr.style); closeModal("dbDlg"); renderInspector(); toast(`Preset "${pr.name}" aplicado às legendas.`, "ok"); return; }
-  if (!confirm(`Apagar o preset "${pr.name}"?`)) return;
-  b.disabled = true; try { await removeCapPreset(pr.id); } catch (err){ toast("Não apagou: " + (err.message || err), "warn"); }
+  if (b.dataset.caact === "use"){ applyCapPreset(pr.style); closeModal("dbDlg"); renderInspector(); toast(`Preset "${pr.name}" applied to the captions.`, "ok"); return; }
+  if (!confirm(`Delete the preset "${pr.name}"?`)) return;
+  b.disabled = true; try { await removeCapPreset(pr.id); } catch (err){ toast("Couldn't delete: " + (err.message || err), "warn"); }
   renderAssetCaps(); if (selObj()?.kind === "caption") renderInspector();
 });
 $("assetTabs").addEventListener("click", e => { const b = e.target.closest("[data-atab]"); if (b) setAssetTab(b.dataset.atab); });

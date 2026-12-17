@@ -466,7 +466,7 @@ function drawCaption(ctx, o, cs, T, avoid = []){
   ctx.restore();
 }
 /* miniatura de um estilo de legenda (presets e prévia das animações): desenha a legenda de exemplo no instante t, ajustada ao canvas */
-export function captionThumb(cv, style, text = "Sua legenda aqui", t = 1.3, dur = 2.6){
+export function captionThumb(cv, style, text = "Your caption here", t = 1.3, dur = 2.6){
   const ctx = cv.getContext("2d"), cw = cv.width, ch = cv.height;
   const cs = { ...capMigrate(style), by: { [FMT]: { size: 62, maxW: 0.84 } }, yBy: null, xBy: null };
   const o = { kind: "caption", text, start: 0, dur };
