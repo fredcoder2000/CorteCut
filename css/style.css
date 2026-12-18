@@ -559,3 +559,4 @@ header.top .projname{max-width:260px}
 .tltc input:focus{border-color:var(--accent-bright)}
 .tltc input.bad{border-color:var(--warn,#ff6b6b)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.expsize{margin:10px 0 8px;font-size:13px;line-height:1.5}.expsize b{font-size:15px}.expsize span{color:var(--muted)}

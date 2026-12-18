@@ -3336,8 +3336,22 @@ function renderSummary(){
     + `<div class="li"><b>Audio</b><span>${(n => n ? `${n} item(s)` : "none")(musicSegs(P).length)}</span></div>`;
   if (P.source){ const sz = srcKeyFile().size; $("prSrcSize").textContent = `(${(sz / 1e6).toFixed(sz > 1e8 ? 0 : 1)} MB)`; if (!$("prSrc").dataset.touched) $("prSrc").checked = sz < 300e6; }
   if (!exportSupported()) setStatus($("expStatus"), "This browser can't export video. Use an up-to-date Chrome or Edge on a computer.", "err");
+  renderExpSize();
 }
 $("prSrc").addEventListener("change", () => { $("prSrc").dataset.touched = "1"; });
+/* estimativa do tamanho do MP4: duração × (dados de vídeo da qualidade escolhida + áudio). O codificador mira essa taxa,
+   então o arquivo real costuma ficar um pouco abaixo, principalmente em imagem parada ou em 720p. */
+function renderExpSize(){
+  const el = $("expSize"); if (!el || !built) return;
+  const fmts = [...document.querySelectorAll("#exportDlg input[type=checkbox][value]")].filter(c => c.checked && FORMATS[c.value]).map(c => c.value);
+  const dur = totalDuration(P); if (!fmts.length || !dur){ el.textContent = fmts.length ? "" : "Choose at least one format to see the estimated size."; return; }
+  const mb = b => b >= 1e9 ? (b / 1e9).toFixed(2) + " GB" : b >= 1e7 ? Math.round(b / 1e6) + " MB" : (b / 1e6).toFixed(1) + " MB";
+  const per = fmts.map(f => [f, dur * (+$("expQ").value * (f === "square" ? 0.75 : 1) + 192000) / 8]), tot = per.reduce((a, x) => a + x[1], 0);
+  el.innerHTML = `<b>Estimated size: about ${mb(tot)}</b>` + (per.length > 1 ? ` <span>(${per.map(([f, b]) => `${FORMATS[f].label.split(" ")[0]} ${mb(b)}`).join(" · ")})</span>` : "")
+    + `<br><span>${fmtTime(dur, 1)} at ${(+$("expQ").value / 1e6)} Mbps. Quality and length set the size; resolution and FPS change how sharp and smooth it looks, not how big the file is.</span>`;
+}
+for (const id of ["expQ", "expRes", "expFps"]) $(id).addEventListener("change", renderExpSize);
+$("exportDlg").addEventListener("change", e => { if (e.target.matches("input[type=checkbox][value]")) renderExpSize(); });
 /* tempo digitado na barra da timeline: 12.5 · 1:23 · 01:23.4 · 1:02:03 · 90s · também com vírgula */
 function parseTc(txt){
   const t = String(txt).trim().toLowerCase().replace(/,/g, ".").replace(/s$/, ""); if (!t || !/^[\d:.\s]+$/.test(t)) return null;
