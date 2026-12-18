@@ -27,6 +27,40 @@ export function frameOf(clip, fid = FMT){
   if (!clip.frames[fid]) clip.frames[fid] = clip.frame && fid === "reels" ? clip.frame : defaultFrame(fid);
   return clip.frames[fid];
 }
+/* ---------- keyframes do vídeo principal ----------
+   Ficam dentro do enquadramento de cada formato (clip.frames[formato].kf), então a animação do Reels não mexe no Square.
+   kf = { pos: [{ t, x, y, e }], zoom: [{ t, v, e }], rot: [{ t, v, e }] }, com t = tempo no vídeo original (segue o corte
+   ao aparar ou dividir). e = curva até o próximo keyframe: [x1, y1, x2, y2] (cubic-bezier), "hold" ou nada (linear). */
+export const KF_PROPS = { pos: ["x", "y"], zoom: ["v"], rot: ["v"] };
+export const KF_EASES = { linear: [0, 0, 1, 1], in: [0.42, 0, 1, 1], out: [0, 0, 0.58, 1], inout: [0.42, 0, 0.58, 1] };
+export function bezierAt(e, u){
+  if (!Array.isArray(e)) return u;
+  const [x1, y1, x2, y2] = e; if (x1 === y1 && x2 === y2) return u;
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  let lo = 0, hi = 1, t = u;
+  for (let i = 0; i < 22; i++){ const x = f(x1, x2, t); if (Math.abs(x - u) < 1e-5) break; if (x < u) lo = t; else hi = t; t = (lo + hi) / 2; }
+  return f(y1, y2, t);
+}
+export function kfAt(list, t, keys){
+  const n = list.length; if (!n) return null;
+  if (t <= list[0].t) return list[0];
+  if (t >= list[n - 1].t) return list[n - 1];
+  let i = 0; while (i < n - 2 && list[i + 1].t <= t) i++;
+  const a = list[i], b = list[i + 1];
+  if (a.e === "hold") return a;
+  const k = bezierAt(a.e, (t - a.t) / Math.max(1e-6, b.t - a.t)), out = {};
+  for (const key of keys) out[key] = a[key] + (b[key] - a[key]) * k;
+  return out;
+}
+/* enquadramento de um corte no instante t do vídeo original, já com os keyframes aplicados */
+export function frameAt(clip, t, fid = FMT){
+  const f = frameOf(clip, fid), kf = f.kf; if (!kf) return f;
+  const o = { ...f };
+  if (kf.pos?.length){ const p = kfAt(kf.pos, t, KF_PROPS.pos); o.x = p.x; o.y = p.y; }
+  if (kf.zoom?.length) o.zoom = kfAt(kf.zoom, t, KF_PROPS.zoom).v;
+  if (kf.rot?.length) o.rot = kfAt(kf.rot, t, KF_PROPS.rot).v;
+  return o;
+}
 /* posição de uma sobreposição, relativa ao quadro: rx/ry = centro (fração da largura/altura),
    rs = tamanho (fração do lado menor; no lettering é a escala). Vale para os três formatos,
    a não ser que o formato tenha um ajuste próprio em o.custom[formato]. */
@@ -166,7 +200,8 @@ function drawMain(ctx, el, fr){
   if (!sw || !sh) return;
   if (fr.mode === "fit") drawFitBackground(ctx, el, sw, sh, fr);
   const r = sourceRect(fr, sw, sh);
-  ctx.drawImage(el, r.x, r.y, r.w, r.h);
+  if (fr.rot){ ctx.save(); ctx.translate(r.x + r.w / 2, r.y + r.h / 2); ctx.rotate(fr.rot * Math.PI / 180); ctx.drawImage(el, -r.w / 2, -r.h / 2, r.w, r.h); ctx.restore(); }
+  else ctx.drawImage(el, r.x, r.y, r.w, r.h);
 }
 
 /* ---------- camada de zoom: um zoom in lento, independente dos cortes ----------
@@ -196,9 +231,9 @@ export function zoomScale(z, T){
   return from + (z.amount - from) * e;
 }
 /* escala e ponto fixo (em px do quadro) no instante T, para o corte que está na tela; z = força um zoom (miniaturas) */
-export function zoomAt(p, T, clip, sw, sh, z = zoomOf(p, T)){
+export function zoomAt(p, T, clip, sw, sh, z = zoomOf(p, T), fr = frameOf(clip)){
   if (!z || !(Math.max(z.amount, z.from ?? 1) > 1.0001) || !sw) return null;
-  const r = sourceRect(frameOf(clip), sw, sh), tg = zoomTarget(clip, z);
+  const r = sourceRect(fr, sw, sh), tg = zoomTarget(clip, z);
   return { s: zoomScale(z, T), fx: Math.max(0, Math.min(W, r.x + tg.x * r.w)), fy: Math.max(0, Math.min(H, r.y + tg.y * r.h)) };
 }
 
@@ -246,9 +281,9 @@ export function drawFrame(ctx, p, T, src, scale = 1, fid){
   if (at){
     const el = src.main(at.clip);
     if (el){
-      const c = at.clip, z = zoomAt(p, T, c, el.videoWidth || el.naturalWidth, el.videoHeight || el.naturalHeight);
-      if (z){ ctx.save(); ctx.translate(z.fx, z.fy); ctx.scale(z.s, z.s); ctx.translate(-z.fx, -z.fy); drawMain(ctx, el, frameOf(c)); ctx.restore(); }
-      else drawMain(ctx, el, frameOf(c));
+      const c = at.clip, fr = frameAt(c, at.src), z = zoomAt(p, T, c, el.videoWidth || el.naturalWidth, el.videoHeight || el.naturalHeight, undefined, fr);
+      if (z){ ctx.save(); ctx.translate(z.fx, z.fy); ctx.scale(z.s, z.s); ctx.translate(-z.fx, -z.fy); drawMain(ctx, el, fr); ctx.restore(); }
+      else drawMain(ctx, el, fr);
       const fg = clipFade(c, T - at.start);                    // fade in / fade out do corte: escurece até o preto
       if (fg < 1){ ctx.globalAlpha = 1 - fg; ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
     }

@@ -531,3 +531,20 @@ body.at-welcome .welcome{top:0}
 .welcome .wlogo{display:block;height:34px;width:auto;margin-bottom:clamp(20px,5vh,44px)}
 header.top .brand{padding-right:clamp(12px,2vw,32px)}
 header.top .projname{max-width:260px}
+/* keyframes */
+.trow.kf{background:rgba(255,255,255,.025);border-bottom:1px solid var(--line)}
+.kfd{position:absolute;width:9px;height:9px;margin-left:-4.5px;transform:rotate(45deg);background:var(--fg);border:1px solid #0e100f;border-radius:1.5px;cursor:ew-resize;z-index:2}
+.kfd.zoom{top:1px;background:#0ae448}.kfd.pos{top:6.5px;background:#00bae2}.kfd.rot{top:12px;background:#ff8709}
+.kfd.sel{outline:2px solid #fff;outline-offset:1px;z-index:3}
+.kfd::after{content:"";position:absolute;inset:-6px}
+.kfhead{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px}
+.kfhead b{font-weight:700}
+.kfhead+.f{margin-top:2px}
+.kfhead .kfnav{display:flex;gap:4px;margin-left:auto;align-items:center}
+.kfhead .kfnav .seg{padding:3px 8px;font-size:12px;min-height:0}
+.kfbtn{display:grid;place-items:center;width:26px;height:26px;padding:0;border-radius:6px;background:transparent;border:1px solid transparent;color:var(--muted)}
+.kfbtn:hover{background:var(--s3);color:var(--fg);transform:none}
+.kfbtn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
+.kfbtn.on{color:var(--accent-bright)}.kfbtn.at svg{fill:currentColor}
+.kfcurve{margin-top:12px;padding:10px;border-radius:10px;background:var(--s3);border:1px solid var(--line2);display:grid;gap:8px}
+.kfcurve canvas{width:100%;height:auto;aspect-ratio:22/15;border-radius:8px;background:rgba(0,0,0,.35);touch-action:none;cursor:crosshair}

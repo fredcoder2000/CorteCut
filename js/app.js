@@ -4,7 +4,7 @@
 
 import { probeVideo, convertVideo, outSize } from "./convert.js";
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
-import { retimeWords, defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, capMigrate, capStyleFor, capPos, CAP_FONTS, ensureCapFont, captionThumb, ZOOM_DEFAULTS, zoomAt, zoomOf, zoomScale, zoomTarget, mediaIdOf, fitOf } from "./compose.js";
+import { retimeWords, frameAt, kfAt, bezierAt, KF_PROPS, KF_EASES, defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, capMigrate, capStyleFor, capPos, CAP_FONTS, ensureCapFont, captionThumb, ZOOM_DEFAULTS, zoomAt, zoomOf, zoomScale, zoomTarget, mediaIdOf, fitOf } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
 import { decodeFile, computePeaks, drawPeaks, musicSegs } from "./audio.js";
 import { openMainAudio, fillPeaks } from "./mainaudio.js";
@@ -56,7 +56,24 @@ let pps = 60;                     // pixels por segundo na timeline
 let built = false;
 let fmt = "reels";                // formato em edição no preview (os três são editados juntos)
 let scope = "all";                // posição das sobreposições: "all" = os três formatos · "this" = só o formato atual
-const F = c => frameOf(c, fmt);
+/* F(corte) = enquadramento do corte no formato atual. Ler x, y, zoom e rot devolve o valor no cursor (com os keyframes);
+   escrever numa propriedade animada grava um keyframe no cursor, e numa propriedade sem animação muda o valor fixo. */
+const KF_OF = { x: "pos", y: "pos", zoom: "zoom", rot: "rot" };
+function srcTimeOf(c){ const i = P.clips.indexOf(c), st = i < 0 ? 0 : clipStarts(P)[i]; return clamp(c.in + ((player?.T ?? 0) - st), c.in, c.out); }
+const kfNear = (list, t) => (list || []).findIndex(k => Math.abs(k.t - t) < 0.021);
+function kfPut(c, prop, patch){                                 // grava (ou atualiza) o keyframe da propriedade no cursor
+  const f = frameOf(c, fmt), t = r3(srcTimeOf(c)), list = ((f.kf ||= {})[prop] ||= []);
+  let i = kfNear(list, t);
+  if (i < 0){ const cur = kfAt(list, t, KF_PROPS[prop]) || (prop === "pos" ? { x: f.x, y: f.y } : { v: prop === "zoom" ? (f.zoom || 1) : (f.rot || 0) }); const k = { t }; for (const key of KF_PROPS[prop]) k[key] = cur[key]; const prev = [...list].reverse().find(q => q.t < t); if (prev?.e) k.e = Array.isArray(prev.e) ? [...prev.e] : prev.e; list.push(k); list.sort((a, b) => a.t - b.t); i = list.indexOf(k); }
+  Object.assign(list[i], patch); return i;
+}
+const F = c => {
+  const f = frameOf(c, fmt);
+  return new Proxy(f, {
+    get(o, k){ const p = KF_OF[k]; if (p && o.kf?.[p]?.length){ const v = kfAt(o.kf[p], srcTimeOf(c), KF_PROPS[p]); return p === "pos" ? v[k] : v.v; } return k === "rot" ? (o.rot || 0) : o[k]; },
+    set(o, k, v){ const p = KF_OF[k]; if (p && o.kf?.[p]?.length) kfPut(c, p, p === "pos" ? { [k]: v } : { v }); else o[k] = v; return true; },
+  });
+};
 /* objeto de posição a alterar numa sobreposição, conforme o escopo */
 function relEdit(o){
   relOf(o);
@@ -866,7 +883,7 @@ function setFormat(id){
   $("stage").dataset.fmt = id;
   document.querySelectorAll("#fmtBar .fmt").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.fmt === id)));
   $("safeZone").disabled = id !== "reels";
-  if (built) renderInspector();
+  if (built){ kfSel = null; renderTimeline(); renderInspector(); }   // a faixa Keyframes mostra só os keyframes deste formato
   player.invalidate(); requestAnimationFrame(applyPv);
 }
 $("fmtBar").addEventListener("click", e => { const b = e.target.closest(".fmt"); if (b) setFormat(b.dataset.fmt); });
@@ -954,7 +971,7 @@ function drawZoomTarget(m){
   const tg = zoomTarget(zi.c, zi.zo), fx = zi.z ? zi.z.fx : clamp(zi.r.x + tg.x * zi.r.w, 0, W), fy = zi.z ? zi.z.fy : clamp(zi.r.y + tg.y * zi.r.h, 0, H);
   zoomDot.hidden = false; zoomDot.style.left = (m.ox + fx * m.k) + "px"; zoomDot.style.top = (m.oy + fy * m.k) + "px";
 }
-player.afterRender = () => { updateGizmo(); drawMinis(); };
+player.afterRender = () => { updateGizmo(); drawMinis(); kfPanelSync(); };
 new ResizeObserver(() => player.invalidate()).observe($("stage"));
 // alças: escala a partir do centro (vídeo = zoom, lettering = tamanho, mídia livre = largura)
 let gdrag = null;
@@ -1717,7 +1734,7 @@ $("fileMusic").addEventListener("change", async e => { const f = e.target.files[
 
 /* ================= timeline ================= */
 const tl = $("tl"), heads = $("tlHeads"), scroll = $("tlScroll"), content = $("tlContent");
-const RULER = 26, ROW_H = { cap: 36, ov: 42, newrow: 30, zoom: 30, video: 46, music: 52 };
+const RULER = 26, ROW_H = { kf: 22, cap: 36, ov: 42, newrow: 30, zoom: 30, video: 46, music: 52 };
 const ruler = document.createElement("div"); ruler.className = "ruler";
 const rowsLayer = document.createElement("div");
 const itemsLayer = document.createElement("div"); itemsLayer.style.cssText = "position:absolute;left:0;right:0;top:0;bottom:0;pointer-events:none";
@@ -1735,7 +1752,9 @@ function rowsDesc(){
   for (let t = nC - 1; t >= 0; t--) rows.push({ key: "cap:" + t, cls: "cap", capTrack: t, label: nC > 1 ? `Captions ${t + 1}` : "Captions" });
   rows.push({ key: "ov:" + n, cls: "ov newrow", track: n, label: "" });
   for (let t = n - 1; t >= 0; t--) rows.push({ key: "ov:" + t, cls: "ov", track: t, label: `Layer ${t + 1}` });
-  rows.push({ key: "zoom", cls: "zoom", label: "Zoom" }, { key: "video", cls: "video", label: "Video" }, { key: "vaud", cls: "music vaud", label: "Video audio" });
+  rows.push({ key: "zoom", cls: "zoom", label: "Zoom" });
+  if (P.clips.some(c => kfHas(c))) rows.push({ key: "kf", cls: "kf", label: "Keyframes" });   // faixa fina: só existe quando há animação neste formato
+  rows.push({ key: "video", cls: "video", label: "Video" }, { key: "vaud", cls: "music vaud", label: "Video audio" });
   // camadas de áudio, todas iguais: as usadas e mais uma vazia para soltar
   const nA = Math.max(-1, ...musicSegs(P).map(m => m.track || 0));
   for (let t = 0; t <= nA + 1; t++) rows.push({ key: "au:" + t, cls: "music", atrack: t, label: `Audio ${t + 1}` });
@@ -1825,6 +1844,7 @@ function renderTimeline(forceWaves){
     envelope(el, mu.dur, mu.fadeIn, mu.fadeOut, mu.vol);
   }
   for (const [id, el] of itemEls) if (!seen.has(id)){ el.remove(); itemEls.delete(id); }
+  renderKfRow(starts);
   syncSelClasses();
   updatePlayhead(false);
   $("tcTotal").textContent = fmtTime(total, 1);
@@ -2467,7 +2487,7 @@ document.addEventListener("keydown", e => {
     case "=": case "+": case "add": e.preventDefault(); zoomTimeline(1.25); break;
     case "-": case "_": case "subtract": e.preventDefault(); zoomTimeline(0.8); break;
     case "\\": e.preventDefault(); fitZoom(); break;
-    case "delete": case "backspace": e.preventDefault(); deleteSelected(e.shiftKey); break;
+    case "delete": case "backspace": e.preventDefault(); if (kfSel && kfGet(kfSel)) kfDelete(kfSel); else deleteSelected(e.shiftKey); break;
     case "escape": select(null); setTool("select"); break;
   }
 });
@@ -2658,7 +2678,7 @@ function objFor(name){
   if (name === "zoom") return sel?.type === "zoom" ? selObj() : null;
   return { item: o, frame: o && sel?.type === "clip" ? F(o) : null, L: o?.L, proj: P, cap: P.capStyle }[name];
 }
-function fmtOut(v, fmt){ if (fmt === "zoom%") return "+" + Math.round((v - 1) * 100) + "%"; return fmt === "%" ? Math.round(v * 100) + "%" : fmt === "x" ? v.toFixed(2) + "×" : fmt === "s" ? v.toFixed(1) + "s" : String(v); }
+function fmtOut(v, fmt){ if (fmt === "deg") return (Math.round(v * 10) / 10) + "°"; if (fmt === "zoom%") return "+" + Math.round((v - 1) * 100) + "%"; return fmt === "%" ? Math.round(v * 100) + "%" : fmt === "x" ? v.toFixed(2) + "×" : fmt === "s" ? v.toFixed(1) + "s" : String(v); }
 function fillInspector(){
   insp.querySelectorAll("[data-k]").forEach(el => {
     const o = objFor(el.dataset.obj); if (!o) return;
@@ -2853,9 +2873,11 @@ function renderInspector(){
           ${(F(o).bg ?? FIT_DEFAULTS.bg) === "blur" ? range("blur", "Blur", 0, 100, 1, "frame") : `<div class="f"><label>Color</label><input type="color" data-obj="frame" data-k="bgColor" data-t="text"></div>`}
           ${range("dim", "Darken", 0, 1, 0.01, "frame", "%")}
         </div>` : ""}
-        ${range("zoom", "Scale", 0.5, 4, 0.01, "frame", "x")}
-        ${range("x", "Position X", 0, 1, 0.001, "frame", "%")}
-        ${range("y", "Position Y", 0, 1, 0.001, "frame", "%")}
+        ${kfHead("zoom", "Scale")}${range("zoom", "", 0.5, 4, 0.01, "frame", "x")}
+        ${kfHead("pos", "Position")}${range("x", "X", 0, 1, 0.001, "frame", "%")}
+        ${range("y", "Y", 0, 1, 0.001, "frame", "%")}
+        ${kfHead("rot", "Rotation")}${range("rot", "", -180, 180, 0.5, "frame", "deg")}
+        <div id="kfCurve"></div>
         <div class="row"><button class="seg" id="faceOne">Reframe on face</button><button class="seg" id="centerOne">Reset</button><button class="seg" id="frameAll">Apply to all clips</button></div>
         <div class="row"><button class="seg" id="clipZoom">${"Zoom on this cut"}</button></div>
         <p class="hint" style="margin:0">Drag the video in the preview to reposition; use the corner handles or the vertical bar to scale.</p>
@@ -3009,8 +3031,144 @@ function parseCRM(raw){
   return { uf, num: nm };
 }
 function lChanged(){ commit(); renderTimeline(); player.invalidate(); fillInspector(); }
+
+/* ---------- keyframes do vídeo (posição, escala, rotação), um conjunto por formato ---------- */
+let kfSel = null;                                              // keyframe selecionado: { cid, prop, t }
+const kfHas = (c, prop) => { const kf = c.frames?.[fmt]?.kf; return !!kf && (prop ? !!kf[prop]?.length : Object.values(kf).some(l => l?.length)); };
+const kfList = (c, prop) => c?.frames?.[fmt]?.kf?.[prop] || [];
+function kfGet(ks){ const c = P.clips.find(c => c.id === ks?.cid); return c ? kfList(c, ks.prop).find(k => Math.abs(k.t - ks.t) < 1e-4) || null : null; }
+const KF_NAME = { pos: "Position", zoom: "Scale", rot: "Rotation" };
+const kfHead = (prop, label) => `<div class="kfhead" data-kfhead="${prop}"><button type="button" class="kfbtn" data-kfp="${prop}" title="Animate ${label.toLowerCase()}: add or remove a keyframe at the playhead" aria-label="${label} keyframe at the playhead" aria-pressed="false"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1 11 6 6 11 1 6z"/></svg></button><b>${label}</b><span class="kfnav" hidden><button type="button" class="seg ico" data-kfgo="${prop}:-1" title="Previous ${label.toLowerCase()} keyframe" aria-label="Previous ${label.toLowerCase()} keyframe">‹</button><button type="button" class="seg ico" data-kfgo="${prop}:1" title="Next ${label.toLowerCase()} keyframe" aria-label="Next ${label.toLowerCase()} keyframe">›</button><button type="button" class="seg" data-kfoff="${prop}" title="Remove the ${label.toLowerCase()} animation (keeps the current value)">Clear</button></span></div>`;
+function kfAfter(){ commit(); renderTimeline(); player.invalidate(); fillInspector(); }
+/* diamante do painel: liga a animação (1º keyframe no cursor) ou põe/tira um keyframe no cursor */
+function kfToggle(prop){
+  const c = selObj(); if (sel?.type !== "clip" || !c) return;
+  const f = frameOf(c, fmt), t = r3(srcTimeOf(c)), list = kfList(c, prop), i = kfNear(list, t);
+  if (i >= 0){
+    const cur = kfAt(list, t, KF_PROPS[prop]);
+    list.splice(i, 1);
+    if (!list.length){ if (prop === "pos"){ f.x = r3(cur.x); f.y = r3(cur.y); } else f[prop] = r3(cur.v); delete f.kf[prop]; if (!Object.keys(f.kf).length) delete f.kf; }
+    kfSel = null;
+  } else { kfPut(c, prop, {}); kfSel = { cid: c.id, prop, t }; }
+  kfAfter();
+}
+function kfClear(prop){
+  const c = selObj(); if (sel?.type !== "clip" || !c) return; const f = frameOf(c, fmt), list = kfList(c, prop); if (!list.length) return;
+  const cur = kfAt(list, srcTimeOf(c), KF_PROPS[prop]);
+  if (prop === "pos"){ f.x = r3(cur.x); f.y = r3(cur.y); } else f[prop] = r3(cur.v);
+  delete f.kf[prop]; if (!Object.keys(f.kf).length) delete f.kf; kfSel = null; kfAfter();
+}
+function kfDelete(ks){
+  const c = P.clips.find(c => c.id === ks.cid), k = kfGet(ks); if (!c || !k) return;
+  const f = frameOf(c, fmt), list = kfList(c, ks.prop);
+  if (list.length === 1){ if (ks.prop === "pos"){ f.x = k.x; f.y = k.y; } else f[ks.prop] = k.v; delete f.kf[ks.prop]; if (!Object.keys(f.kf).length) delete f.kf; }
+  else list.splice(list.indexOf(k), 1);
+  kfSel = null; kfAfter();
+}
+function kfSeek(c, t){ const i = P.clips.indexOf(c); if (i >= 0) player.seek(clipStarts(P)[i] + clamp(t, c.in, c.out - 0.001) - c.in); }
+function kfGo(prop, dir){
+  const c = selObj(); if (sel?.type !== "clip" || !c) return; const t = srcTimeOf(c), list = kfList(c, prop).filter(k => k.t >= c.in - 1e-3 && k.t <= c.out + 1e-3);
+  const k = dir < 0 ? [...list].reverse().find(k => k.t < t - 0.021) : list.find(k => k.t > t + 0.021); if (!k) return;
+  kfSel = { cid: c.id, prop, t: k.t }; kfSeek(c, k.t); renderTimeline(); fillInspector();
+}
+/* faixa Keyframes da timeline: um losango por keyframe do formato atual (escala em cima, posição no meio, rotação embaixo) */
+function renderKfRow(starts){
+  const row = rowsLayer.querySelector('[data-row="kf"]'); if (!row) return;
+  const html = [];
+  P.clips.forEach((c, i) => { for (const prop of ["zoom", "pos", "rot"]) for (const k of kfList(c, prop)){
+    if (k.t < c.in - 1e-3 || k.t > c.out + 1e-3) continue;
+    const on = kfSel && kfSel.cid === c.id && kfSel.prop === prop && Math.abs(kfSel.t - k.t) < 1e-4;
+    html.push(`<i class="kfd ${prop}${on ? " sel" : ""}" data-kfc="${c.id}" data-kfprop="${prop}" data-kft="${k.t}" style="left:${((starts[i] + k.t - c.in) * pps).toFixed(1)}px" title="${KF_NAME[prop]} keyframe · ${fmtTime(starts[i] + k.t - c.in, 2)}"></i>`);
+  } });
+  row.innerHTML = html.join("");
+}
+/* arrastar um losango muda o instante do keyframe (sem passar dos vizinhos nem sair do corte) */
+let kfDrag = null;
+rowsLayer.addEventListener("pointerdown", e => {
+  const d = e.target.closest(".kfd"); if (!d || e.button !== 0) return;
+  e.stopPropagation(); e.preventDefault();
+  const c = P.clips.find(c => c.id === d.dataset.kfc), prop = d.dataset.kfprop, ks = { cid: c.id, prop, t: +d.dataset.kft }, k = kfGet(ks); if (!k) return;
+  if (!(sel?.type === "clip" && sel.id === c.id)) select({ type: "clip", id: c.id });
+  kfSel = ks; player.pause(); kfSeek(c, k.t);
+  const list = kfList(c, prop), i = list.indexOf(k);
+  kfDrag = { c, prop, k, x0: e.clientX, t0: k.t, lo: Math.max(c.in, i > 0 ? list[i - 1].t + 0.034 : -1e9), hi: Math.min(c.out, i < list.length - 1 ? list[i + 1].t - 0.034 : 1e9), moved: false };
+  rowsLayer.setPointerCapture(e.pointerId); renderTimeline(); fillInspector();
+});
+rowsLayer.addEventListener("pointermove", e => {
+  if (!kfDrag) return; const dx = e.clientX - kfDrag.x0; if (!kfDrag.moved && Math.abs(dx) < 3) return;
+  kfDrag.moved = true;
+  let t = clamp(kfDrag.t0 + dx / pps, kfDrag.lo, kfDrag.hi);
+  if (snapOn && !e.altKey){ const st = clipStarts(P)[P.clips.indexOf(kfDrag.c)], ph = kfDrag.c.in + player.T - st; if (Math.abs(ph - t) * pps < 7) t = clamp(ph, kfDrag.lo, kfDrag.hi); }
+  kfDrag.k.t = r3(t); kfSel = { cid: kfDrag.c.id, prop: kfDrag.prop, t: kfDrag.k.t };
+  renderTimeline(); player.invalidate(); kfPanelSync(true);
+});
+const kfDragEnd = () => { if (!kfDrag) return; const m = kfDrag.moved; kfDrag = null; if (m){ commit(); fillInspector(); } };
+rowsLayer.addEventListener("pointerup", kfDragEnd); rowsLayer.addEventListener("pointercancel", kfDragEnd);
+/* painel: estado dos losangos, valores no cursor e o editor de curva do keyframe selecionado */
+let kfSyncKey = "";
+function kfPanelSync(force){
+  if (sel?.type !== "clip") return; const c = selObj(); if (!c || !insp.querySelector("[data-kfp]")) return;
+  const t = srcTimeOf(c), key = c.id + "|" + fmt + "|" + t.toFixed(3) + "|" + JSON.stringify(c.frames?.[fmt]?.kf || 0) + "|" + JSON.stringify(kfSel);
+  if (!force && key === kfSyncKey) return; kfSyncKey = key;
+  for (const b of insp.querySelectorAll("[data-kfp]")){
+    const prop = b.dataset.kfp, list = kfList(c, prop), at = kfNear(list, t) >= 0;
+    b.classList.toggle("on", list.length > 0); b.classList.toggle("at", at); b.setAttribute("aria-pressed", String(at));
+    b.parentElement.querySelector(".kfnav").hidden = !list.length;
+  }
+  if (kfHas(c)) fillInspector();
+  kfCurveRender(c);
+}
+function kfCurveRender(c){
+  const box = $("kfCurve"); if (!box) return;
+  const k = kfSel && kfSel.cid === c.id ? kfGet(kfSel) : null;
+  if (!k){ box.innerHTML = kfHas(c) ? `<p class="hint" style="margin:6px 0 0">Select a keyframe on the Keyframes track to adjust its curve.</p>` : ""; box.dataset.key = ""; return; }
+  const list = kfList(c, kfSel.prop), nx = list[list.indexOf(k) + 1], key = kfSel.prop + "|" + k.t + "|" + (nx ? nx.t : "") ;
+  if (box.dataset.key !== key){
+    box.dataset.key = key;
+    box.innerHTML = `<div class="kfcurve"><b>Curve · ${KF_NAME[kfSel.prop]} keyframe${nx ? ` → next (${(nx.t - k.t).toFixed(2)} s)` : ""}</b>`
+      + (nx ? `<div class="row" style="flex-wrap:wrap">${[["linear", "Linear"], ["in", "Ease in"], ["out", "Ease out"], ["inout", "Ease in-out"], ["hold", "Hold"]].map(([id, lb]) => `<button type="button" class="seg" data-kfease="${id}">${lb}</button>`).join("")}</div>
+        <canvas id="kfCv" width="440" height="300" aria-label="Curve between this keyframe and the next: drag the two handles"></canvas>
+        <p class="hint" style="margin:0">Drag the two handles to shape how the value moves from this keyframe to the next.</p>`
+        : `<p class="hint" style="margin:0">This is the last keyframe: the value holds from here on. Select an earlier keyframe to shape the curve.</p>`)
+      + `<div class="row"><button type="button" class="seg" id="kfDel">Delete keyframe</button></div></div>`;
+    box.querySelectorAll("[data-kfease]").forEach(b => b.addEventListener("click", () => { const q = kfGet(kfSel); if (!q) return; const id = b.dataset.kfease; if (id === "hold") q.e = "hold"; else if (id === "linear") delete q.e; else q.e = [...KF_EASES[id]]; commit(); player.invalidate(); kfCurveDraw(); }));
+    $("kfDel").addEventListener("click", () => kfSel && kfDelete(kfSel));
+    const cv = $("kfCv"); if (cv){
+      let h = -1; const pad = 26, pos = e => { const r = cv.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width * cv.width, pad, cv.width - pad), (e.clientY - r.top) / r.height * cv.height]; };
+      const toUV = ([x, y]) => [clamp((x - pad) / (cv.width - 2 * pad), 0, 1), clamp(1 - (y - pad) / (cv.height - 2 * pad), -0.4, 1.4)];
+      cv.addEventListener("pointerdown", e => { const q = kfGet(kfSel); if (!q) return; const cur = Array.isArray(q.e) ? q.e : [...KF_EASES.linear], [u, v] = toUV(pos(e));
+        h = Math.hypot(u - cur[0], v - cur[1]) <= Math.hypot(u - cur[2], v - cur[3]) ? 0 : 1; q.e = [...cur]; q.e[h * 2] = +u.toFixed(3); q.e[h * 2 + 1] = +v.toFixed(3); cv.setPointerCapture(e.pointerId); player.invalidate(); kfCurveDraw(); });
+      cv.addEventListener("pointermove", e => { if (h < 0) return; const q = kfGet(kfSel); if (!q) return; const [u, v] = toUV(pos(e)); q.e[h * 2] = +u.toFixed(3); q.e[h * 2 + 1] = +v.toFixed(3); player.invalidate(); kfCurveDraw(); });
+      const end = () => { if (h >= 0){ h = -1; commit(); } }; cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+    }
+  }
+  kfCurveDraw();
+}
+function kfCurveDraw(){
+  const cv = $("kfCv"), k = kfGet(kfSel); if (!k) return;
+  const cur = k.e === "hold" ? "hold" : Array.isArray(k.e) ? k.e : KF_EASES.linear;
+  insp.querySelectorAll("[data-kfease]").forEach(b => { const id = b.dataset.kfease; b.setAttribute("aria-pressed", String(id === "hold" ? cur === "hold" : cur !== "hold" && KF_EASES[id].every((v, i) => Math.abs(v - cur[i]) < 0.005))); });
+  if (!cv) return;
+  const g = cv.getContext("2d"), W2 = cv.width, H2 = cv.height, pad = 26, X = u => pad + u * (W2 - 2 * pad), Y = v => pad + (1 - v) * (H2 - 2 * pad), css = getComputedStyle(document.documentElement);
+  g.clearRect(0, 0, W2, H2);
+  g.strokeStyle = "rgba(255,255,255,.14)"; g.lineWidth = 1; g.strokeRect(X(0), Y(1), X(1) - X(0), Y(0) - Y(1));
+  g.setLineDash([4, 5]); g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(1), Y(1)); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = css.getPropertyValue("--accent").trim() || "#0ae448"; g.lineWidth = 4; g.beginPath();
+  if (cur === "hold"){ g.moveTo(X(0), Y(0)); g.lineTo(X(1), Y(0)); g.lineTo(X(1), Y(1)); }
+  else for (let i = 0; i <= 60; i++){ const u = i / 60, v = bezierAt(cur, u); i ? g.lineTo(X(u), Y(v)) : g.moveTo(X(u), Y(v)); }
+  g.stroke();
+  if (cur !== "hold"){
+    g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(cur[0]), Y(cur[1])); g.moveTo(X(1), Y(1)); g.lineTo(X(cur[2]), Y(cur[3])); g.stroke();
+    g.fillStyle = "#fff"; for (const [u, v] of [[cur[0], cur[1]], [cur[2], cur[3]]]){ g.beginPath(); g.arc(X(u), Y(v), 9, 0, 7); g.fill(); }
+  }
+}
 function bindExtras(o){
   const on = (id, fn) => { const el = $(id); if (el) el.addEventListener("click", fn); };
+  insp.querySelectorAll("[data-kfp]").forEach(b => b.addEventListener("click", () => kfToggle(b.dataset.kfp)));
+  insp.querySelectorAll("[data-kfgo]").forEach(b => b.addEventListener("click", () => { const [p, d] = b.dataset.kfgo.split(":"); kfGo(p, +d); }));
+  insp.querySelectorAll("[data-kfoff]").forEach(b => b.addEventListener("click", () => kfClear(b.dataset.kfoff)));
+  kfSyncKey = ""; kfPanelSync(true);
   insp.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => {
     const f = F(selObj()); f.mode = b.dataset.mode; f.zoom = 1; f.x = f.mode === "fit" ? 0.5 : f.x; f.y = 0.5;
     if (f.mode === "fit") for (const k in FIT_DEFAULTS) if (f[k] == null) f[k] = FIT_DEFAULTS[k];
@@ -3018,7 +3176,7 @@ function bindExtras(o){
   }));
   insp.querySelectorAll("[data-fitbg]").forEach(b => b.addEventListener("click", () => { const f = F(selObj()); for (const k in FIT_DEFAULTS) if (f[k] == null) f[k] = FIT_DEFAULTS[k]; f.bg = b.dataset.fitbg; commit(); renderInspector(); player.invalidate(); }));
   on("centerOne", () => { Object.assign(F(selObj()), { x: 0.5, y: 0.5, zoom: 1 }); commit(); fillInspector(); player.invalidate(); });
-  on("frameAll", () => { const f = F(selObj()); for (const c of P.clips) c.frames[fmt] = { ...f }; commit(); player.invalidate(); toast(`Transform applied to all clips (${FORMATS[fmt].label}).`, "ok"); });
+  on("frameAll", () => { const f = frameOf(selObj(), fmt); for (const c of P.clips) if (c !== selObj()){ const { kf, ...base } = JSON.parse(JSON.stringify(f)); c.frames[fmt] = base; } commit(); player.invalidate(); toast(`Transform applied to all clips (${FORMATS[fmt].label}).`, "ok"); });
   on("faceOne", async () => {
     const c = selObj(), b = $("faceOne"); b.disabled = true; b.textContent = "Searching…";
     if (needSource()) return;
