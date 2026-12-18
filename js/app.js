@@ -2,7 +2,7 @@
    Edição NÃO destrutiva: o vídeo original nunca é alterado. O projeto (P) é só uma lista de instruções
    (cortes, sobreposições, trilha); o preview toca essas instruções e a exportação as renderiza. */
 
-import { probeVideo, convertVideo, outSize } from "./convert.js";
+import { probeVideo, convertVideo, outSize, openMp4Video } from "./convert.js";
 import { parseCuts, fmtTime, toSeconds } from "./parser.js";
 import { retimeWords, frameAt, kfAt, bezierAt, KF_PROPS, KF_EASES, defaultFrame, captionAvoid, FORMATS, FORMAT_IDS, useFormat, frameOf, relOf, capY, CAP_Y, drawFrame, FIT_DEFAULTS, W, H, MIN_CLIP, clipStarts, totalDuration, clipsDuration, clipAt, isActive, sourceRect, mediaRect, letteringBox, setFontsCallback, letteringFor, CAP_DEFAULTS, captionBox, captionFont, capOf, capMigrate, capStyleFor, capPos, CAP_FONTS, ensureCapFont, captionThumb, ZOOM_DEFAULTS, zoomAt, zoomOf, zoomScale, zoomTarget, mediaIdOf, fitOf } from "./compose.js";
 import { BRANDS, PRESETS, UFS, DEFAULTS as L_DEFAULTS } from "./lettering-engine.js";
@@ -843,6 +843,7 @@ const player = new Player(canvas, () => P, id => media.get(id));
 setFontsCallback(() => player.invalidate());
 player.onTime((T, playing) => {
   $("tcNow").textContent = fmtTime(T, 1);
+  { const tc = $("tlTc"); if (tc && document.activeElement !== tc) tc.value = fmtTime(T, 2); }
   miniSync(T);
   $("play").textContent = playing ? "❚❚" : "▶";
   $("play").setAttribute("aria-label", playing ? "Pausar" : "Reproduzir");
@@ -3337,7 +3338,32 @@ function renderSummary(){
   if (!exportSupported()) setStatus($("expStatus"), "This browser can't export video. Use an up-to-date Chrome or Edge on a computer.", "err");
 }
 $("prSrc").addEventListener("change", () => { $("prSrc").dataset.touched = "1"; });
+/* tempo digitado na barra da timeline: 12.5 · 1:23 · 01:23.4 · 1:02:03 · 90s · também com vírgula */
+function parseTc(txt){
+  const t = String(txt).trim().toLowerCase().replace(/,/g, ".").replace(/s$/, ""); if (!t || !/^[\d:.\s]+$/.test(t)) return null;
+  const p = t.split(":").map(x => x.trim()); if (p.length > 3 || p.some(x => x === "" || isNaN(+x))) return null;
+  return p.reduce((a, x) => a * 60 + +x, 0);
+}
+{ const tc = $("tlTc");
+  const go = () => { const v = parseTc(tc.value); if (v == null){ tc.classList.add("bad"); setTimeout(() => tc.classList.remove("bad"), 600); tc.value = fmtTime(player.T, 2); return; }
+    player.pause(); player.seek(clamp(v, 0, totalDuration(P))); tc.value = fmtTime(player.T, 2); revealPlayhead(); };
+  tc.addEventListener("focus", () => tc.select());
+  tc.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter"){ e.preventDefault(); go(); tc.blur(); } else if (e.key === "Escape"){ tc.value = fmtTime(player.T, 2); tc.blur(); } });
+  tc.addEventListener("change", go);
+}
+function revealPlayhead(){ const x = player.T * pps; if (x < scroll.scrollLeft + 20 || x > scroll.scrollLeft + scroll.clientWidth - 40) scroll.scrollLeft = Math.max(0, x - scroll.clientWidth / 2); }
+/* fps do vídeo base (lido do arquivo MP4/MOV; do original, se o projeto usa uma cópia otimizada) */
+async function sourceFps(){
+  const src = P.source; if (!src) return null;
+  if (src.fps) return src.fps;
+  const file = src.orig?.file || src.file; if (!file) return null;
+  try { const v = await openMp4Video(file); const f = v?.fps; if (f > 1 && f < 241){ const std = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 120].find(x => Math.abs(x - f) < 0.02); src.fps = std || Math.round(f * 1000) / 1000; return src.fps; } } catch (e) { log("aviso", "fps do vídeo base: " + (e.message || e)); }
+  return null;
+}
+function expFpsValue(){ const v = $("expFps").value; return v === "src" ? (P.source?.fps || 30) : +v; }
 function openExport(){ if (!built) return; if (needSource()){ $("fileSrcRelink").click(); return; }
+  { const o = $("expFpsSrc"), sel0 = $("expFps"); o.disabled = true; o.textContent = P.source ? "Same as source (reading…)" : "Same as source (no main video)"; if (sel0.value === "src" && !P.source) sel0.value = "30";
+    sourceFps().then(f => { if (f){ o.disabled = false; o.textContent = `Same as source (${+f.toFixed(3)} fps)`; } else { o.textContent = "Same as source (not available for this file)"; if (sel0.value === "src") sel0.value = "30"; } renderSummary?.(); }); }
   $("expSrcRow").hidden = !P.source?.orig?.file;
   const offs = [...media.values()].filter(m => m.offline && (musicSegs(P).some(x => x.mediaId === m.id) || P.overlays.some(o => FORMAT_IDS.some(f => mediaIdOf(o, f) === m.id))));
   if (offs.length) toast(`Heads up: ${offs.length} offline media will be left out of the export (${offs.map(m => m.name).join(", ")}).`, "warn"); $("expName").value = $("expName").value || safeName($("projName").value.trim() || baseName()); renderSummary(); openModal("exportDlg"); }
@@ -3419,11 +3445,11 @@ $("doExport").addEventListener("click", async () => {
     if (so?.file) log("info", `export a partir do vídeo ${origUrl ? "original" : "convertido"}`);
     for (let i = 0; i < fmts.length; i++){
       const fid = fmts[i], f = FORMATS[fid];
-      log("info", `exportação ${f.label}: ${$("expRes").selectedOptions[0].text} · ${$("expFps").value} fps · ${$("expQ").selectedOptions[0].text}`);
+      log("info", `exportação ${f.label}: ${$("expRes").selectedOptions[0].text} · ${expFpsValue()} fps · ${$("expQ").selectedOptions[0].text}`);
       const tExp = performance.now();
       const { blob, warnings, info } = await exportMp4(P, media, {
         sourceUrl: origUrl,
-        fid, fps: +$("expFps").value, scale: +$("expRes").value, bitrate: +$("expQ").value * (fid === "reels" ? 1 : fid === "square" ? 0.75 : 1),
+        fid, fps: expFpsValue(), scale: +$("expRes").value, bitrate: +$("expQ").value * (fid === "reels" ? 1 : fid === "square" ? 0.75 : 1),
         mainBuf, musicBuf, signal: abortCtl.signal,
         onProgress: (x, txt) => prog((i + x) / fmts.length, `${f.label} (${i + 1}/${fmts.length}): ${txt || ""}`),
       });
@@ -3460,7 +3486,7 @@ $("doPremiere").addEventListener("click", async () => {
     const name = $("projName").value.trim() || baseName();
     const t0 = performance.now();
     const formats = chosenFormats(); if (!formats.length) throw new Error("choose at least one format");
-    const { zip, files } = await exportPremiere(P, media, { fps: +$("expFps").value, includeSource: $("prSrc").checked, name, formats, onProgress: prog });
+    const { zip, files } = await exportPremiere(P, media, { fps: Math.round(expFpsValue()), includeSource: $("prSrc").checked, name, formats, onProgress: prog });
     useFormat(fmt);
     const fname = `${safeName(name)} - Premiere.zip`;
     log("ok", `pacote do Premiere: ${(zip.size / 1e6).toFixed(1)} MB em ${((performance.now() - t0) / 1000).toFixed(1)}s`, files);

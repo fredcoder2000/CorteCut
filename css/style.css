@@ -555,3 +555,7 @@ header.top .projname{max-width:260px}
 .kfadd svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
 .kfadd b{position:absolute;inset:0;display:grid;place-items:center;font:800 9px var(--font,sans-serif);pointer-events:none}
 .kfadd.pos{color:#00bae2}.kfadd.zoom{color:#0ae448}.kfadd.rot{color:#ff8709}
+.tltc input{width:96px;padding:6px 10px;border-radius:999px;font:600 13px var(--mono,monospace);font-variant-numeric:tabular-nums;text-align:center;background:var(--s3);border:1px solid var(--line2);color:var(--fg)}
+.tltc input:focus{border-color:var(--accent-bright)}
+.tltc input.bad{border-color:var(--warn,#ff6b6b)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}

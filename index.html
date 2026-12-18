@@ -99,6 +99,8 @@
       <input id="fileSfx" type="file" accept="audio/*" multiple hidden>
     </div>
     <div class="row tools">
+      <label class="tltc" title="Playhead time: type a time and press Enter to jump there (for example 12.5, 1:23 or 01:23.4)"><span class="sr">Playhead time</span><input id="tlTc" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="00:00.00" aria-label="Playhead time: type a time and press Enter to jump there"></label>
+      <i class="sep"></i>
       <button class="seg ib" data-tool="select" aria-pressed="true" title="Selection tool (V)" aria-label="Selection tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 7-6 2 4 7-3 1.5-4-7-5 4z"/></svg></button>
       <button class="seg ib" data-tool="razor" aria-pressed="false" title="Razor tool: click an item to cut it (C)" aria-label="Razor tool"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.5"/><circle cx="6" cy="17" r="2.5"/><path d="M8 8.5 20 17M8 15.5 20 7"/></svg></button>
       <button id="snapBtn" class="seg ib" aria-pressed="true" title="Snapping (S)" aria-label="Snapping"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4zM6 8h4M14 8h4"/></svg></button>
@@ -285,7 +287,7 @@
           </div></div>
           <div class="f full" id="expSrcRow" hidden><label for="expSrc">Video used in the export</label><select id="expSrc"><option value="orig">Original (maximum quality)</option><option value="conv">Converted / optimized (faster)</option></select></div>
           <div class="f"><label for="expRes">Resolution</label><select id="expRes"><option value="1">Full HD (short side 1080 px)</option><option value="0.6667">Light (short side 720 px)</option></select></div>
-          <div class="f"><label for="expFps">FPS</label><select id="expFps"><option>24</option><option>25</option><option selected>30</option><option>60</option></select></div>
+          <div class="f"><label for="expFps">FPS</label><select id="expFps"><option value="src" id="expFpsSrc" disabled>Same as source</option><option>24</option><option>25</option><option selected>30</option><option>60</option></select></div>
           <div class="f"><label for="expQ">Quality</label><select id="expQ"><option value="14000000">High</option><option value="8000000" selected>Standard</option><option value="4000000">Light</option></select></div>
           <div class="f full"><label for="expName">File name (each format gets a suffix: _reels, _square, _wide)</label><input id="expName" type="text" spellcheck="false"></div>
         </div>

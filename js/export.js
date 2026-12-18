@@ -120,7 +120,7 @@ export async function exportMp4(p, media, opts){
     await Promise.all(waits);
     drawFrame(ctx, p, T, src, scale, fid);
     const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
-    venc.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+    venc.encode(frame, { keyFrame: i % Math.round(fps * 2) === 0 });
     frame.close();
     while (venc.encodeQueueSize > 8) await new Promise(r => setTimeout(r, 4));
     if (i % 5 === 0){
