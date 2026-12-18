@@ -65,8 +65,10 @@ function kfPut(c, prop, patch){                                 // grava (ou atu
   const f = frameOf(c, fmt), t = r3(srcTimeOf(c)), list = ((f.kf ||= {})[prop] ||= []);
   let i = kfNear(list, t);
   if (i < 0){ const cur = kfAt(list, t, KF_PROPS[prop]) || (prop === "pos" ? { x: f.x, y: f.y } : { v: prop === "zoom" ? (f.zoom || 1) : (f.rot || 0) }); const k = { t }; for (const key of KF_PROPS[prop]) k[key] = cur[key]; const prev = [...list].reverse().find(q => q.t < t); if (prev?.e) k.e = Array.isArray(prev.e) ? [...prev.e] : prev.e; list.push(k); list.sort((a, b) => a.t - b.t); i = list.indexOf(k); }
-  Object.assign(list[i], patch); return i;
+  Object.assign(list[i], patch); kfDirty(); return i;
 }
+let kfRaf = 0;
+function kfDirty(){ if (kfRaf) return; kfRaf = requestAnimationFrame(() => { kfRaf = 0; if (built && !kfDrag) renderTimeline(); }); }   // keyframe criado ou alterado: a faixa Keyframes atualiza sozinha
 const F = c => {
   const f = frameOf(c, fmt);
   return new Proxy(f, {
@@ -1752,9 +1754,9 @@ function rowsDesc(){
   for (let t = nC - 1; t >= 0; t--) rows.push({ key: "cap:" + t, cls: "cap", capTrack: t, label: nC > 1 ? `Captions ${t + 1}` : "Captions" });
   rows.push({ key: "ov:" + n, cls: "ov newrow", track: n, label: "" });
   for (let t = n - 1; t >= 0; t--) rows.push({ key: "ov:" + t, cls: "ov", track: t, label: `Layer ${t + 1}` });
-  rows.push({ key: "zoom", cls: "zoom", label: "Zoom" });
-  if (P.clips.some(c => kfHas(c))) rows.push({ key: "kf", cls: "kf", label: "Keyframes" });   // faixa fina: só existe quando há animação neste formato
-  rows.push({ key: "video", cls: "video", label: "Video" }, { key: "vaud", cls: "music vaud", label: "Video audio" });
+  rows.push({ key: "zoom", cls: "zoom", label: "Zoom" }, { key: "video", cls: "video", label: "Video" });
+  if (P.clips.some(c => kfHas(c))) rows.push({ key: "kf", cls: "kf", label: "Keyframes" });   // faixa fina logo abaixo do vídeo: só existe quando há animação neste formato
+  rows.push( { key: "vaud", cls: "music vaud", label: "Video audio" });
   // camadas de áudio, todas iguais: as usadas e mais uma vazia para soltar
   const nA = Math.max(-1, ...musicSegs(P).map(m => m.track || 0));
   for (let t = 0; t <= nA + 1; t++) rows.push({ key: "au:" + t, cls: "music", atrack: t, label: `Audio ${t + 1}` });
@@ -3052,6 +3054,14 @@ function kfToggle(prop){
   } else { kfPut(c, prop, {}); kfSel = { cid: c.id, prop, t }; }
   kfAfter();
 }
+/* botões da barra da timeline: keyframe de posição, escala ou rotação no cursor (no corte selecionado ou no que está sob o cursor) */
+function kfAddAt(prop){
+  let c = sel?.type === "clip" ? selObj() : null;
+  if (!c){ const at = P.clips.length ? clipAt(P, player.T) : null; if (!at || player.T > clipsDuration(P)){ toast("Move the playhead over a video clip to add a keyframe.", "warn"); return; } c = at.clip; select({ type: "clip", id: c.id }); }
+  kfPut(c, prop, {}); kfSel = { cid: c.id, prop, t: r3(srcTimeOf(c)) }; const k = kfList(c, prop)[kfNear(kfList(c, prop), kfSel.t)]; if (k) kfSel.t = k.t;
+  kfAfter();
+}
+$("kfAddPos").addEventListener("click", () => kfAddAt("pos")); $("kfAddZoom").addEventListener("click", () => kfAddAt("zoom")); $("kfAddRot").addEventListener("click", () => kfAddAt("rot"));
 function kfClear(prop){
   const c = selObj(); if (sel?.type !== "clip" || !c) return; const f = frameOf(c, fmt), list = kfList(c, prop); if (!list.length) return;
   const cur = kfAt(list, srcTimeOf(c), KF_PROPS[prop]);
@@ -3075,11 +3085,19 @@ function kfGo(prop, dir){
 function renderKfRow(starts){
   const row = rowsLayer.querySelector('[data-row="kf"]'); if (!row) return;
   const html = [];
-  P.clips.forEach((c, i) => { for (const prop of ["zoom", "pos", "rot"]) for (const k of kfList(c, prop)){
+  P.clips.forEach((c, i) => { for (const prop of ["zoom", "pos", "rot"]){
+    // linha fina entre dois keyframes quando o valor muda de um para o outro; sem linha quando o valor fica parado (igual ou Hold)
+    const L = kfList(c, prop);
+    for (let q = 0; q < L.length - 1; q++){
+      const a = L[q], b = L[q + 1]; if (a.e === "hold" || KF_PROPS[prop].every(key => Math.abs(a[key] - b[key]) < 1e-4)) continue;
+      const t0 = Math.max(a.t, c.in), t1 = Math.min(b.t, c.out); if (t1 <= t0) continue;
+      html.push(`<span class="kfl ${prop}" style="left:${((starts[i] + t0 - c.in) * pps).toFixed(1)}px;width:${((t1 - t0) * pps).toFixed(1)}px"></span>`);
+    }
+    for (const k of L){
     if (k.t < c.in - 1e-3 || k.t > c.out + 1e-3) continue;
     const on = kfSel && kfSel.cid === c.id && kfSel.prop === prop && Math.abs(kfSel.t - k.t) < 1e-4;
     html.push(`<i class="kfd ${prop}${on ? " sel" : ""}" data-kfc="${c.id}" data-kfprop="${prop}" data-kft="${k.t}" style="left:${((starts[i] + k.t - c.in) * pps).toFixed(1)}px" title="${KF_NAME[prop]} keyframe · ${fmtTime(starts[i] + k.t - c.in, 2)}"></i>`);
-  } });
+  } } });
   row.innerHTML = html.join("");
 }
 /* arrastar um losango muda o instante do keyframe (sem passar dos vizinhos nem sair do corte) */
