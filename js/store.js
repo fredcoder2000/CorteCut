@@ -1,7 +1,7 @@
 /* Armazenamento no navegador (IndexedDB): projetos recentes (salvos sozinhos) e banco de mídias.
    Tudo fica só neste navegador e neste computador. Se o navegador bloquear o armazenamento
    (aba anônima, visualização restrita), as funções devolvem vazio ou lançam erro, e o app continua. */
-const DB_NAME = "cortecut", DB_VER = 1;
+const DB_NAME = "wl-cortecut", DB_VER = 1;
 export const RECENT_MAX = 5;
 let dbp = null;
 function open(){

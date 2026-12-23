@@ -1,4 +1,4 @@
-/* Motor do lettering — copiado do Gerador de Lettering (github.com/rafaelrriva/GeradorLettering, script.js).
+/* Motor do lettering — copiado do Gerador de Lettering (lettering/script.js).
    É o mesmo layout e a mesma animação, só que empacotado para desenhar POR CIMA do vídeo:
    - createLettering(estado) devolve { layout(W,H), render(ctx,W,H,t,L), requestFonts() };
    - render() não limpa o canvas (no original havia ctx.clearRect, porque o lettering era exportado com alfa).
@@ -6,11 +6,11 @@
 
 export const DEFAULTS = {
   /* ===== TEXTO ===== */
-  title:"Dra. Natália Nunes",            // Nome exibido em destaque (1ª linha). Também vira o nome do arquivo, sem "Dr./Dra."
-  desc:"Médica oncologista Américas oncologia\ne Hospital Universitário dos Servidores do\nEstado - Unirio.", // Descrição; "\n" = quebra manual de linha
-  font:"Montserrat",                     // Fonte da identidade visual (regra do projeto: sempre Montserrat)
+  title:"Dra. Nome Sobrenome",            // Nome exibido em destaque (1ª linha). Também vira o nome do arquivo, sem "Dr./Dra."
+  desc:"Especialidade ou cargo\nInstituição ou empresa", // Descrição; "\n" = quebra manual de linha
+  font:"Montserrat",                     // Fonte do lettering
   autoCase:true,                         // Formatar automático: Nome Em Título (partículas "da/de/do/dos/das/e" ficam minúsculas)
-  descCase:false,                        // Formatar Descrição: formato frase. Desligado por padrão porque apaga siglas e nomes próprios (SP, Unirio)
+  descCase:false,                        // Formatar Descrição: formato frase. Desligado por padrão porque apaga siglas e nomes próprios (SP, UFRJ)
 
   /* ===== NOME (t = title) =====
      Valores medidos quadro a quadro no .mov de referência (1920x1080) e depois ajustados pelo usuário. */
@@ -37,14 +37,14 @@ export const DEFAULTS = {
                                          // com especialidade ou mais de um → uma linha por RQE abaixo do CRM: "Cardiologia – RQE 12345"
   crmPos:"above",                        // "above" = acima da descrição | "below" = abaixo | "side" = na mesma linha do nome
   cSize:50, cWeight:700,                 // valores definidos pelo usuário
-  cColor:"#563f99",                      // cor primária da marca (troca junto com o botão de Identidade)
+  cColor:"#563f99",                      // cor principal (troca junto com o botão de cor no topo)
   cTrack:1,                              // espaçamento entre letras, valor do usuário
   cGap:70,                               // baseline do nome até a baseline do CRM
   cSide:28,                              // distância do fim do nome até o CRM, só no modo "side"
   cStart:0.42, cSpread:0.2, cDx:12,      // animação: começa depois do nome, digita rápido (texto curto) e desliza 12px
 
   /* ===== CÍRCULOS =====
-     Arco de bolinhas inspirado no símbolo da TribeMD. Ficam no canto inferior esquerdo, fora da caixa,
+     Arco de bolinhas. Ficam no canto inferior esquerdo, fora da caixa,
      num arco concêntrico à quina arredondada para parecer "orbitar" a caixa. */
   dotsOn:true,
   dotsStyle:"dots",                      // "dots" = arco de bolinhas | "ring" = um círculo só, contorno de linha contínua
@@ -52,12 +52,12 @@ export const DEFAULTS = {
   ringWidth:6,                           // espessura da linha do contorno (px)
   ringDur:0.7,                           // tempo para a linha "desenhar" a volta completa (s)
   dotsAnchor:"box",                      // "box" = canto da caixa | "screen" = canto da tela (usa a margem)
-  dotsCount:8,                           // mesma quantidade aproximada do símbolo da marca
-  dotsMax:30, dotsMin:8,                 // diâmetros: o 1º é o maior e vão diminuindo, como no logo
+  dotsCount:8,                           // quantidade de bolinhas
+  dotsMax:30, dotsMin:8,                 // diâmetros: o 1º é o maior e vão diminuindo
   dotsR:74,                              // raio do arco medido a partir do centro da curva da quina
   dotsA0:225, dotsA1:45,                 // ângulos (graus): 180 = esquerda, 90 = embaixo, 0 = direita. 225→45 contorna a quina por fora
   dotsOffX:0, dotsOffY:0,                // ajuste fino de posição
-  dotsC1:"#563f99", dotsC2:"#7f7f7f",    // degradê da 1ª à última bolinha (definido pela marca escolhida)
+  dotsC1:"#563f99", dotsC2:"#7f7f7f",    // degradê da 1ª à última bolinha (definido pela cor escolhida)
   dotsStart:0.25,                        // começa quando a caixa já está ~90% aberta
   dotsStagger:0.05,                      // intervalo entre uma bolinha e a próxima (efeito "pipoca")
   dotsDur:0.35,                          // duração do "pop" de cada bolinha (escala com leve overshoot)
@@ -94,23 +94,23 @@ export const DEFAULTS = {
   res:"1920x1080", fps:30,               // igual ao vídeo de referência
   fitAuto:true,                          // reposiciona/redimensiona o lettering conforme a resolução (ver layout())
   fname:"",                              // vazio = usa o nome da pessoa
-  brand:"tribemd"                        // identidade selecionada no topo
+  brand:"roxo"                           // cor selecionada no topo
 };
 /* PALETAS RÁPIDAS (seção Cores): alteram só caixa, nome e descrição.
-   Não mexem no CRM nem nos círculos para não brigar com a cor da marca escolhida na barra Identidade. */
+   Não mexem no CRM nem nos círculos para não brigar com a cor escolhida no topo. */
 export const PRESETS = [
   {name:"Cinza claro", v:{boxColor:"#ececec", tColor:"#1b1b1b", dColor:"#4e4e4e"}},
   {name:"Branco", v:{boxColor:"#ffffff", tColor:"#1b1b1b", dColor:"#4e4e4e"}},
   {name:"Escuro", v:{boxColor:"#2a2a2a", tColor:"#f3f3f3", dColor:"#d0d0d0"}}
 ];
-/* IDENTIDADES: cores tiradas direto das logos do projeto (pixel mais frequente de cada logo).
+/* CORES: cada opção muda as cores do CRM e dos círculos.
    cColor = cor do CRM | dotsC1 = 1º círculo (maior) | dotsC2 = último círculo (menor).
-   Bipp usa só tons de amarelo nos círculos: o degradê azul-petróleo → amarelo passava por um verde-oliva "sujo". */
+   Para incluir outra, copie uma linha e troque id, nome e cores. */
 export const BRANDS = [
-  {id:"tribemd", name:"TribeMD",          v:{cColor:"#563f99", dotsC1:"#563f99", dotsC2:"#7f7f7f"}},
-  {id:"oncobr",  name:"Oncologia Brasil", v:{cColor:"#144c6f", dotsC1:"#144c6f", dotsC2:"#69c3c4"}},
-  {id:"hemo",    name:"Hemomeeting",      v:{cColor:"#dc2828", dotsC1:"#dc2828", dotsC2:"#f58b88"}},
-  {id:"bipp",    name:"Bipp",             v:{cColor:"#034554", dotsC1:"#fbb500", dotsC2:"#fdd978"}},
+  {id:"roxo", name:"Purple", v:{cColor:"#563f99", dotsC1:"#563f99", dotsC2:"#7f7f7f"}},
+  {id:"azul", name:"Blue", v:{cColor:"#144c6f", dotsC1:"#144c6f", dotsC2:"#69c3c4"}},
+  {id:"vermelho", name:"Red", v:{cColor:"#dc2828", dotsC1:"#dc2828", dotsC2:"#f58b88"}},
+  {id:"amarelo", name:"Yellow", v:{cColor:"#034554", dotsC1:"#fbb500", dotsC2:"#fdd978"}},
 ];
 export const UFS = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
 

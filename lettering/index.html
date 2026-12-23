@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="Gerador de lettering animado com exportação em MOV com alfa ou sequência PNG.">
 <title>Gerador de Lettering</title>
+<link rel="icon" type="image/png" href="assets/favicon-64.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,300..900;1,300..900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400..800&family=JetBrains+Mono:wght@400;600&family=Montserrat:ital,wght@0,300..900;1,300..900&display=swap">
 <!-- Estilos da interface (não afetam o vídeo exportado) -->
-<link rel="stylesheet" href="../rivatools-theme/theme.css">
-<link rel="stylesheet" href="https://rafaelrriva.github.io/RivatoolsTheme/v2/theme.css">
+<link rel="stylesheet" href="../tema/theme.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -18,11 +19,11 @@
 <div class="app">
   <!-- Cabeçalho: nome da ferramenta e resumo do que ela faz. -->
   <header class="top">
-    <h1>Gerador de Lettering</h1>
+    <h1 class="logo"><img src="assets/logo-lettering.png" alt="Gerador de Lettering" width="410" height="96"></h1>
   </header>
-  <!-- IDENTIDADE: fica acima de tudo porque é a primeira escolha de cada peça.
-         Cada botão troca as cores primárias (CRM e círculos) para a marca. Os botões são gerados pelo JS a partir de BRANDS. -->
-  <div class="brandbar" role="group" aria-label="Identidade visual"><span>KV:</span><span id="brands" class="row" style="margin:0;text-transform:none;letter-spacing:0;font-weight:600"></span></div>
+  <!-- COR: fica acima de tudo porque é a primeira escolha de cada peça.
+         Cada botão troca as cores primárias (CRM e círculos). Os botões são gerados pelo JS a partir de BRANDS. -->
+  <div class="brandbar" role="group" aria-label="Cor"><span>Cor:</span><span id="brands" class="row" style="margin:0;text-transform:none;letter-spacing:0;font-weight:600"></span></div>
 
   <!-- PRÉ-VISUALIZAÇÃO: o canvas mostra o mesmo quadro que será exportado, reduzido para caber na tela.
          O fundo do preview (xadrez, escuro, imagem…) serve só para conferir contraste e nunca entra no arquivo. -->
@@ -75,10 +76,9 @@
       <!-- TEXTO: nome, descrição e CRM. O CRM tem UF + número separados para garantir sempre o formato "CRM-UF: NÚMERO". -->
       <summary>Texto</summary>
       <div class="fields">
-        <div class="f full"><label for="title">Nome / título</label><textarea id="title" rows="1" style="min-height:40px">Dra. Natália Nunes</textarea></div>
-        <div class="f full"><label for="desc">Descrição (Enter quebra a linha)</label><textarea id="desc">Médica oncologista Américas oncologia
-e Hospital Universitário dos Servidores do
-Estado - Unirio.</textarea></div>
+        <div class="f full"><label for="title">Nome / título</label><textarea id="title" rows="1" style="min-height:40px">Dra. Nome Sobrenome</textarea></div>
+        <div class="f full"><label for="desc">Descrição (Enter quebra a linha)</label><textarea id="desc">Especialidade ou cargo
+Instituição ou empresa</textarea></div>
         <div class="f full"><label for="crmNum">CRM</label>
           <div class="row"><select id="crmUF" aria-label="Estado do CRM" style="width:84px"></select><input id="crmNum" type="text" inputmode="numeric" placeholder="Número" style="flex:1"><button id="crmToggle" class="seg" type="button" aria-pressed="false">Ocultar CRM</button></div>
           <!-- RQEs: uma linha por RQE (especialidade + número). O JS monta as linhas em #rqeList. -->
@@ -120,7 +120,7 @@ Estado - Unirio.</textarea></div>
     </details>
 
     <details>
-      <!-- CORES: paletas rápidas mudam só a caixa e os textos neutros; a cor da marca vem da barra Identidade. -->
+      <!-- CORES: paletas rápidas mudam só a caixa e os textos neutros; a cor principal vem dos botões do topo. -->
       <summary>Cores</summary>
       <div class="fields">
         <div class="presets" id="presets"></div>
@@ -161,7 +161,7 @@ Estado - Unirio.</textarea></div>
     </details>
 
     <details>
-      <!-- CÍRCULOS: arco de bolinhas da marca no canto inferior esquerdo. Todos os campos têm data-dots
+      <!-- CÍRCULOS: arco de bolinhas no canto inferior esquerdo. Todos os campos têm data-dots
                  para serem desativados juntos quando "Mostrar arco" está desmarcado. -->
       <summary>Círculos</summary>
       <div class="fields">
@@ -212,6 +212,34 @@ Estado - Unirio.</textarea></div>
       </div>
     </details>
 
+    <!-- BANCO DE LETTERINGS: banco.js + letterdb.js. Salva neste navegador ou, com uma chave, no GitHub.
+         Fica escondido quando o gerador está dentro de outra ferramenta, que tem o próprio banco. -->
+    <div class="history-wrap" id="bank" hidden>
+      <h2 class="history-title">Banco de letterings</h2>
+      <p class="hint" id="bankMode"></p>
+      <div class="row"><button id="bankSave" class="primary" type="button">Salvar no banco</button><input id="bankSearch" type="text" placeholder="Buscar" aria-label="Buscar no banco" autocomplete="off" spellcheck="false" style="flex:1;width:auto"></div>
+      <div id="bankList"></div>
+      <details class="bank-admin">
+        <summary>Conectar ao GitHub</summary>
+        <div class="fields">
+          <p class="hint">Com uma chave do GitHub (fine-grained token, <b>Contents: Read and write</b> só neste repositório), o banco vale para todos: cada mudança vira um commit em <code>dados/letterings.json</code>. A chave fica só neste navegador.</p>
+          <div id="bankOff" class="f full">
+            <label for="bankRepo">Repositório</label><input id="bankRepo" type="text" placeholder="usuario/repositorio" autocomplete="off" spellcheck="false">
+            <label for="bankBranch">Branch</label><input id="bankBranch" type="text" placeholder="main" autocomplete="off" spellcheck="false">
+            <label for="bankToken">Chave (token)</label><input id="bankToken" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false">
+            <div class="f check"><input id="bankRemember" type="checkbox" checked><label for="bankRemember">Lembrar neste navegador</label></div>
+            <button id="bankConnect" class="primary" type="button">Conectar</button>
+          </div>
+          <div id="bankOn" class="f full" hidden>
+            <span id="bankWho" class="hint"></span>
+            <button id="bankPublish" type="button">Enviar ao GitHub os que estão só neste navegador</button>
+            <button id="bankOut" type="button">Desconectar</button>
+          </div>
+        </div>
+      </details>
+      <p id="bankMsg" class="hint" role="status"></p>
+    </div>
+
     <!-- ÚLTIMOS LETTERINGS: os 5 últimos exportados, salvos neste navegador. Sempre visível no fim do painel. -->
     <div class="history-wrap">
       <h2 class="history-title">Últimos letterings</h2>
@@ -222,6 +250,7 @@ Estado - Unirio.</textarea></div>
 
 <!-- Toda a lógica: estado, layout, animação, preview e exportação -->
 <script src="script.js"></script>
+<script type="module" src="banco.js"></script>
 
 </body>
 </html>

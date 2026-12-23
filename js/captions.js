@@ -2,7 +2,7 @@
    em legendas curtas. As transcrições ficam GUARDADAS no navegador (por arquivo + trecho + modelo):
    remontar a timeline, aparar um corte ou gerar de novo reaproveita o que já foi transcrito. */
 
-const CACHE_KEY = "gerador-cortes-transcricoes";
+const CACHE_KEY = "wl-cortes-transcricoes";
 let worker = null, seq = 0;
 const pending = new Map();
 let progressFn = null;
@@ -39,7 +39,7 @@ async function slice16k(audio, from, to){
 }
 
 /* ---------- Groq (Whisper Large v3 na nuvem, API compatível com a da OpenAI) ---------- */
-export const GROQ_KEY = "gerador-cortes-groq-key";
+export const GROQ_KEY = "wl-cortes-groq-key";
 export const isGroq = m => typeof m === "string" && m.startsWith("groq:");
 const GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
 export const getGroqKey = () => { try { return localStorage.getItem(GROQ_KEY) || ""; } catch (e) { return ""; } };

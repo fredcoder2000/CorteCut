@@ -1,10 +1,10 @@
 /* =====================================================================
    GERADOR DE RODAPÉ DE LOGOS — script.js (versão GitHub Pages)
    ---------------------------------------------------------------------
-   Site 100% estático: não usa servidor nem banco de dados.
+   Site 100% estático: não usa servidor. O banco é o navegador (IndexedDB) e, para todos, o GitHub.
    Os logos e os templates são lidos do arquivo logos/logos.json.
-   Para adicionar logos para todos, siga o tutorial em PDF
-   (resumo: coloque o PNG na pasta certa e inclua uma linha no JSON).
+   Para adicionar logos para todos, use a Área do administrador
+   (ou coloque o PNG na pasta certa e inclua uma linha no JSON).
 
    Índice
      1. Configuração (manifesto de logos, cores, padrões)
@@ -34,20 +34,22 @@
 
 /* Os logos NÃO ficam no código. Eles vêm do arquivo logos/logos.json,
    lido na inicialização (função loadManifest, seção 11):
-     • "grupo"          → PNGs em logos/grupo/
-     • "farmaceuticas"  → PNGs em logos/farmaceuticas/
+     • "marcas"          → PNGs em logos/marcas/
+     • "patrocinadores"  → PNGs em logos/patrocinadores/
                           ("arquivo": "" = vaga sem logo ainda)
      • "templates"      → botões da barra “Templates básicos”
    Os ids são criados a partir do nome:
-     grupo → "g_" + nome sem acento/espaço  (ex.: "g_tribemd")
-     farma → "f_" + nome com hífens         (ex.: "f_daiichi-sankyo") */
+     marca        → "g_" + nome sem acento/espaço  (ex.: "g_marcaroxa")
+     patrocinador → "f_" + nome com hífens         (ex.: "f_patrocinador-1") */
+const SCRIPT_TAG = document.currentScript;
 const MANIFEST_URL = "logos/logos.json";
 let GROUP_LOGOS = [];    // [{ id, name, src }]
 let PHARMA_LOGOS = [];   // [{ id, name, src | null }]
 let TEMPLATES = [];      // [{ name, logos: [ids] }]
 
-/* Atalhos de cor exibidos nos Ajustes (cores da identidade) */
-const BRAND = ["#2a2a2a", "#563f99", "#b58fff", "#7f7f7f", "#ffffff", "#f3f3f3"];
+/* Atalhos de cor exibidos nos Ajustes: [nome, cor] */
+const PALETTE = [["Grafite", "#2a2a2a"], ["Roxo", "#563f99"], ["Lilás", "#b58fff"], ["Azul", "#144c6f"], ["Verde-água", "#69c3c4"], ["Vermelho", "#dc2828"],
+  ["Amarelo", "#fbb500"], ["Laranja", "#f39200"], ["Coral", "#f0502d"], ["Cinza", "#7f7f7f"], ["Cinza claro", "#f3f3f3"], ["Branco", "#ffffff"]];
 
 /* Valores padrão dos Ajustes (também usados por “Restaurar padrão”) */
 const DEFAULTS = {
@@ -63,7 +65,7 @@ const DEFAULTS = {
   titleWeight: "600",     // peso da Montserrat
   align: "center",        // alinhamento dos títulos e logos
   upper: false,           // títulos em maiúsculas
-  titleColor: "#2a2a2a",
+  titleColor: "#563f99",
   lineColor: "#d9d6e0",
   lineW: 1,               // espessura da linha (0 = sem linha)
   bg: "#ffffff",          // fundo da caixa
@@ -89,6 +91,10 @@ const VW = 1920, VH = 1080;
 const slug = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
+/* No github.io, todos os sites da mesma conta dividem o armazenamento do navegador:
+   o nome do repositório nas chaves evita que uma ferramenta leia os dados da outra. */
+const SITE = location.hostname.endsWith(".github.io") ? ":" + (location.pathname.split("/")[1] || "") : "";
+
 /* Atalho para document.getElementById */
 const $ = id => document.getElementById(id);
 
@@ -111,25 +117,25 @@ function toast(msg, ms = 3200) {
    ===================================================================== */
 
 /* lib: todos os logos disponíveis, por id.
-   Cada item: { id, name, group: "grupo"|"farma", src, builtin?, local? }
+   Cada item: { id, name, group: "marca"|"patrocinador", src, builtin?, local? }
    builtin = veio do logos.json (não pode ser excluído pelo site)
    local   = enviado neste navegador (fica só aqui; pode ser excluído) */
 const lib = new Map();
 let localLogos = [];
 
 /* Monta a biblioteca: logos do manifesto + logos locais do navegador.
-   Um logo local enviado para uma vaga de farmacêutica usa o mesmo id
+   Um logo local enviado para uma vaga de patrocinador usa o mesmo id
    da vaga e por isso a “preenche” (só neste navegador). */
 function rebuildLib() {
   lib.clear();
-  GROUP_LOGOS.forEach(l => lib.set(l.id, { ...l, group: "grupo", builtin: true }));
-  PHARMA_LOGOS.forEach(l => lib.set(l.id, { ...l, group: "farma", builtin: !!l.src }));
+  GROUP_LOGOS.forEach(l => lib.set(l.id, { ...l, group: "marca", builtin: true }));
+  PHARMA_LOGOS.forEach(l => lib.set(l.id, { ...l, group: "patrocinador", builtin: !!l.src }));
   localLogos.forEach(d => {
     const prev = lib.get(d.id);
     lib.set(d.id, {
       id: d.id,
       name: d.name || (prev && prev.name) || "Logo",
-      group: d.group === "grupo" ? "grupo" : "farma",
+      group: d.group === "marca" ? "marca" : "patrocinador",
       src: d.dataUrl,
       local: true
     });
@@ -154,13 +160,13 @@ function getImg(src) {
   return entry.ok ? entry.img : null;
 }
 
-/* Filtro ativo da biblioteca ("all", "grupo", "farma") */
+/* Filtro ativo da biblioteca ("all", "marca", "patrocinador") */
 let filter = "all";
 
 /* Desenha a grade da biblioteca de acordo com pesquisa e filtro.
-   Ordem: grupo → farmacêuticas (com logo primeiro).
+   Ordem: marcas → patrocinadores (com logo primeiro).
    O primeiro bloco é “+ Novo logo”, que abre o envio já na categoria
-   da aba aberta (em “Todos”, o padrão é Farmacêuticas). */
+   da aba aberta (em “Todos”, o padrão é Patrocinadores). */
 function renderLib() {
   const q = slug($("q").value || "");
   const box = $("lib");
@@ -175,15 +181,15 @@ function renderLib() {
     plus.className = "plus"; plus.textContent = "+";
     const label = document.createElement("span");
     label.textContent = admin.on
-      ? (filter === "grupo" ? "Publicar logo do grupo" : filter === "farma" ? "Publicar farmacêutica" : "Publicar novo logo")
-      : (filter === "grupo" ? "Novo logo do grupo" : filter === "farma" ? "Nova farmacêutica" : "Novo logo");
+      ? (filter === "marca" ? "Publicar logo da marca" : filter === "patrocinador" ? "Publicar patrocinador" : "Publicar novo logo")
+      : (filter === "marca" ? "Novo logo da marca" : filter === "patrocinador" ? "Novo patrocinador" : "Novo logo");
     add.append(plus, label);
     // O texto da pesquisa vira sugestão de nome
-    add.addEventListener("click", () => openUpload({ group: filter === "grupo" ? "grupo" : "farma", name: $("q").value.trim() }));
+    add.addEventListener("click", () => openUpload({ group: filter === "marca" ? "marca" : "patrocinador", name: $("q").value.trim() }));
     box.append(add);
   }
 
-  const order = { grupo: 0, farma: 1 };
+  const order = { marca: 0, patrocinador: 1 };
   const items = [...lib.values()]
     .filter(l => (filter === "all" || l.group === filter) && (!q || slug(l.name).includes(q)))
     .sort((a, b) =>
@@ -279,7 +285,7 @@ function renderLib() {
         tile.append(bar);
       }
     } else {
-      // Vaga de farmacêutica sem logo: clique abre o envio já com o nome
+      // Vaga de patrocinador sem logo: clique abre o envio já com o nome
       const b = document.createElement("b"); b.textContent = l.name;
       const s = document.createElement("span"); s.textContent = admin.on ? "Publicar logo" : "Enviar logo";
       tile.append(b, s);
@@ -311,14 +317,14 @@ document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () =>
    }
    Fica salvo no localStorage do navegador de cada pessoa.
    ===================================================================== */
-const STORAGE_KEY = "rodape-logos-v1";
+const STORAGE_KEY = "wl-rodape-atual" + SITE;
 
-/* Estado inicial: Realização (com TribeMD), Patrocínio e Apoio educacional */
+/* Estado inicial: Realização (com um logo de exemplo), Patrocínio e Apoio educacional */
 function freshState() {
   return {
     settings: { ...DEFAULTS },
     sections: [
-      { id: "s1", title: "Realização",        logos: [{ ref: "g_tribemd", scale: 1 }] },
+      { id: "s1", title: "Realização",        logos: [{ ref: "g_marcaroxa", scale: 1 }] },
       { id: "s2", title: "Patrocínio",        logos: [] },
       { id: "s3", title: "Apoio educacional", logos: [] }
     ],
@@ -346,6 +352,7 @@ function persist() {
    structural = true → redesenha também os cartões das seções. */
 function changed(structural) {
   persist();
+  markTemplate();
   if (typeof renderHistory === "function") scheduleHistory();
   if (structural) renderSecs();
   scheduleRender();
@@ -610,12 +617,13 @@ RANGES.forEach(k => $("s_" + k).addEventListener("input", e => {
 
 // Bolinhas de cor da identidade ao lado de cada seletor
 document.querySelectorAll(".swatches").forEach(wrap => {
-  BRAND.forEach(color => {
+  PALETTE.forEach(([name, color]) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "sw";
     b.style.background = color;
-    b.setAttribute("aria-label", color);
+    b.title = name;
+    b.setAttribute("aria-label", name);
     b.addEventListener("click", () => {
       const key = wrap.dataset.for.slice(2);      // "s_titleColor" → "titleColor"
       state.settings[key] = color;
@@ -1015,22 +1023,18 @@ function verticalCanvas() {
   return c;
 }
 
-/* Nome do arquivo baixado: "rodapé <marca> <farmas>"
-   • marca = sigla (campo "sigla" do logos.json) dos logos do grupo na
-     Realização. O TribeMD só aparece quando é o único logo do grupo:
-       TribeMD                    → "rodapé tribe Pfizer"
-       Hemomeeting + TribeMD      → "rodapé hemo Pfizer"
-       Oncologia Brasil + TribeMD → "rodapé obr Pfizer, Roche"
-   • farmas = todas as farmacêuticas do rodapé, na ordem em que aparecem. */
+/* Nome do arquivo baixado: "rodapé <marca> <patrocinadores>"
+   • marca = logos de marca na Realização (o campo opcional "sigla" do
+     logos.json encurta o nome no arquivo)
+   • patrocinadores = todos os do rodapé, na ordem em que aparecem. */
 function downloadName() {
   const items = state.sections.flatMap(s => s.logos.map(x => ({ sec: s, l: lib.get(x.ref) }))).filter(x => x.l);
   const isReal = s => slug(s.title || "").includes("realiza");
-  let grupo = items.filter(x => x.l.group === "grupo" && isReal(x.sec)).map(x => x.l);
-  if (!grupo.length) grupo = items.filter(x => x.l.group === "grupo").map(x => x.l);
-  if (grupo.length > 1) grupo = grupo.filter(l => l.id !== "g_tribemd");
+  let grupo = items.filter(x => x.l.group === "marca" && isReal(x.sec)).map(x => x.l);
+  if (!grupo.length) grupo = items.filter(x => x.l.group === "marca").map(x => x.l);
   const marcas = [...new Set(grupo.map(l => l.sigla || l.name))];
-  const farmas = [...new Set(items.filter(x => x.l.group === "farma").map(x => x.l.name))];
-  const name = ["rodapé", marcas.join(" "), farmas.join(", ")].filter(Boolean).join(" ");
+  const patros = [...new Set(items.filter(x => x.l.group === "patrocinador").map(x => x.l.name))];
+  const name = ["rodapé", marcas.join(" "), patros.join(", ")].filter(Boolean).join(" ");
   return name.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
 }
 
@@ -1183,7 +1187,7 @@ $("psdBtn").addEventListener("click", async () => {
    os 5 mais recentes. Baixar de novo um rodapé igual não duplica:
    ele só sobe para o topo. “Restaurar” devolve seções e ajustes.
    ===================================================================== */
-const HISTORY_KEY = "rodape-historico-v1";
+const HISTORY_KEY = "wl-rodape-historico" + SITE;
 const HISTORY_MAX = 5;
 let footHistory = [];
 try { footHistory = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]"); } catch (e) { footHistory = []; }
@@ -1308,12 +1312,12 @@ function renderHistory() {
    11. MANIFESTO (logos.json) E LOGOS LOCAIS
    ---------------------------------------------------------------------
    • Logos para TODOS: ficam no repositório (pasta logos/ + logos.json).
-     Só o administrador altera, pelo GitHub (ver tutorial).
+     Só o administrador altera, pelo GitHub (ver README).
    • Logos enviados pelo site: ficam salvos só no navegador de quem
-     enviou (localStorage). Servem para uso pontual ou para o
+     enviou (IndexedDB). Servem para uso pontual ou para o
      administrador preparar o PNG tratado antes de subir no GitHub.
    ===================================================================== */
-const LOCAL_KEY = "rodape-logos-locais-v1";
+const LOCAL_DB = "wl-rodape" + SITE, LOCAL_STORE = "logos";
 const canWrite = true;   // no site estático qualquer pessoa pode enviar logos locais
 
 /* Arquivos publicados pelo administrador nesta sessão: enquanto o
@@ -1326,19 +1330,19 @@ function applyManifest(m) {
   const fid = n => "f_" + slug(n);
   const file = (folder, a) => pendingSrc[folder + "/" + a] || ("logos/" + folder + "/" + encodeURIComponent(a));
 
-  GROUP_LOGOS = (m.grupo || [])
+  GROUP_LOGOS = (m.marcas || [])
     .filter(x => x && x.nome && x.arquivo)
-    .map(x => ({ id: gid(x.nome), name: x.nome, sigla: x.sigla || "", src: file("grupo", x.arquivo) }));
+    .map(x => ({ id: gid(x.nome), name: x.nome, sigla: x.sigla || "", src: file("marcas", x.arquivo) }));
 
-  PHARMA_LOGOS = (m.farmaceuticas || [])
+  PHARMA_LOGOS = (m.patrocinadores || [])
     .filter(x => x && x.nome)
-    .map(x => ({ id: fid(x.nome), name: x.nome, src: x.arquivo ? file("farmaceuticas", x.arquivo) : null }));
+    .map(x => ({ id: fid(x.nome), name: x.nome, src: x.arquivo ? file("patrocinadores", x.arquivo) : null }));
 
   // Templates referenciam os logos pelo NOME (sem diferenciar acento/maiúscula)
   const byName = new Map([...GROUP_LOGOS, ...PHARMA_LOGOS].map(l => [slug(l.name), l.id]));
   TEMPLATES = (m.templates || [])
-    .map(t => ({ name: t.nome, logos: (t.realizacao || []).map(n => byName.get(slug(n))).filter(Boolean) }))
-    .filter(t => t.name && t.logos.length);
+    .map(t => ({ name: t.nome, cor: t.cor || "", logos: (t.realizacao || []).map(n => byName.get(slug(n))).filter(Boolean) }))
+    .filter(t => t.name && (t.logos.length || t.cor));
 }
 
 /* Lê o logos.json publicado no site */
@@ -1362,19 +1366,43 @@ async function loadManifest() {
   }
 }
 
-/* Logos locais (localStorage do navegador) */
-function loadLocalLogos() {
-  try { localLogos = JSON.parse(localStorage.getItem(LOCAL_KEY) || "[]"); } catch (e) { localLogos = []; }
+/* Banco de logos deste navegador (IndexedDB: cabe muito mais que o localStorage).
+   Cada registro é um logo: { id, name, group, dataUrl }. */
+function openLocalDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(LOCAL_DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(LOCAL_STORE, { keyPath: "id" });
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
 }
-function saveLocalLogos() {
-  try { localStorage.setItem(LOCAL_KEY, JSON.stringify(localLogos)); return true; } catch (e) { return false; }
+async function localTx(mode, fn) {
+  const d = await openLocalDB();
+  try {
+    return await new Promise((res, rej) => {
+      const t = d.transaction(LOCAL_STORE, mode), q = fn(t.objectStore(LOCAL_STORE));
+      t.oncomplete = () => res(q && q.result);
+      t.onerror = t.onabort = () => rej(t.error);
+    });
+  } finally { d.close(); }
+}
+async function loadLocalLogos() {
+  try { localLogos = await localTx("readonly", s => s.getAll()); } catch (e) { localLogos = []; }
+}
+/* Grava e apaga um logo por vez, para duas abas abertas não se sobrescreverem */
+async function putLocalLogo(l) {
+  localLogos = localLogos.filter(d => d.id !== l.id).concat(l);
+  try { await localTx("readwrite", s => { s.put(l); }); return true; } catch (e) { return false; }
+}
+async function dropLocalLogo(id) {
+  localLogos = localLogos.filter(d => d.id !== id);
+  try { await localTx("readwrite", s => { s.delete(id); }); } catch (e) { /* navegador sem armazenamento */ }
 }
 
 /* Exclui um logo local e o retira das seções.
-   Em vaga de farmacêutica (id "f_..."), a vaga continua existindo. */
+   Em vaga de patrocinador (id "f_..."), a vaga continua existindo. */
 function deleteLogo(l) {
-  localLogos = localLogos.filter(d => d.id !== l.id);
-  saveLocalLogos();
+  dropLocalLogo(l.id);
   rebuildLib();
   renderLib();
   state.sections.forEach(s => s.logos = s.logos.filter(it => it.ref !== l.id || l.id.startsWith("f_")));
@@ -1392,13 +1420,13 @@ let upBlob = null;     // PNG já tratado, pronto para salvar
 let upPreviewUrl = null;
 
 /* Abre a janela.
-   opts.slot  = vaga de farmacêutica sendo preenchida (categoria fixa)
-   opts.group = categoria pré-selecionada ("grupo" ou "farma") */
+   opts.slot  = vaga de patrocinador sendo preenchida (categoria fixa)
+   opts.group = categoria pré-selecionada ("marca" ou "patrocinador") */
 function openUpload(opts = {}) {
   upCtx = opts;
   upBlob = null;
   $("upName").value = opts.name || "";
-  $("upGroup").value = opts.group || "farma";
+  $("upGroup").value = opts.group || "patrocinador";
   $("upGroupField").hidden = !!opts.slot;
   $("upPrev").hidden = true;
   $("upSave").disabled = $("upDownload").disabled = true;
@@ -1534,7 +1562,7 @@ async function shrinkBlob(blob, maxW) {
   return new Promise(r => c.toBlob(r, "image/png"));
 }
 
-/* Salvar logo: guarda o PNG tratado neste navegador (localStorage).
+/* Salvar logo: guarda o PNG tratado neste navegador (IndexedDB).
    Se o arquivo for grande, reduz a largura para caber no armazenamento. */
 $("upSave").addEventListener("click", async () => {
   const name = $("upName").value.trim();
@@ -1545,13 +1573,11 @@ $("upSave").addEventListener("click", async () => {
   const btn = $("upSave");
   btn.disabled = true; btn.textContent = "Salvando…";
   const docId = upCtx.slot || ("l_" + slug(name).slice(0, 40) + "-" + uid());
-  const group = upCtx.slot ? "farma" : $("upGroup").value;
+  const group = upCtx.slot ? "patrocinador" : $("upGroup").value;
   try {
     let b = upBlob, url = await blobToDataUrl(b);
     for (const w of [700, 500, 360]) { if (url.length < 350000) break; b = await shrinkBlob(upBlob, w); url = await blobToDataUrl(b); }
-    localLogos = localLogos.filter(d => d.id !== docId);
-    localLogos.push({ id: docId, name, group, dataUrl: url });
-    const ok = saveLocalLogos();
+    const ok = await putLocalLogo({ id: docId, name, group, dataUrl: url });
     rebuildLib(); renderLib(); renderSecs(); scheduleRender();
     toast(ok
       ? "Logo “" + name + "” salvo neste navegador."
@@ -1611,11 +1637,15 @@ function realizacao() {
 
 function applyTemplate(t) {
   const s = realizacao();
-  s.logos = t.logos.map(ref => ({ ref, scale: 1 }));
+  /* Template de cor: muda a cor dos títulos e só troca o logo se a Realização
+     estiver vazia ou com um logo de exemplo (os seus logos ficam onde estão). */
+  const samples = new Set(TEMPLATES.filter(x => x.cor).flatMap(x => x.logos));
+  if (t.cor) { state.settings.titleColor = t.cor; syncSettingsUI(); }
+  if (t.logos.length && (!t.cor || s.logos.every(l => samples.has(l.ref)))) s.logos = t.logos.map(ref => ({ ref, scale: 1 }));
   const next = state.sections.find(x => x !== s);
   state.active = (next || s).id;
   changed(true);
-  toast("Template “" + t.name + "” aplicado em “Realização”.", 2200);
+  toast(t.cor ? "Cor “" + t.name + "” aplicada." : "Template “" + t.name + "” aplicado em “Realização”.", 2200);
 }
 
 /* Cria um botão por template. data-key guarda a lista de logos para
@@ -1628,8 +1658,10 @@ function renderTemplates() {
     b.type = "button";
     b.className = "tpl-btn";
     b.dataset.key = t.logos.join(",");
+    b.dataset.cor = t.cor;
     b.textContent = t.name;
-    b.title = "Realização: " + t.logos.map(id => (lib.get(id) || {}).name).join(" + ");
+    if (t.cor) { const dot = document.createElement("i"); dot.className = "tpl-dot"; dot.style.background = t.cor; b.prepend(dot); }
+    b.title = t.cor ? "Usar a cor " + t.name.toLowerCase() : "Realização: " + t.logos.map(id => (lib.get(id) || {}).name).join(" + ");
     b.addEventListener("click", () => applyTemplate(t));
     bar.append(b);
   });
@@ -1641,7 +1673,7 @@ function markTemplate() {
   const s = state.sections.find(x => slug(x.title || "").includes("realiza"));
   const cur = s ? s.logos.map(l => l.ref).join(",") : "";
   document.querySelectorAll(".tpl-btn").forEach(b =>
-    b.setAttribute("aria-pressed", b.dataset.key === cur ? "true" : "false"));
+    b.setAttribute("aria-pressed", (b.dataset.cor ? b.dataset.cor === state.settings.titleColor : b.dataset.key === cur) ? "true" : "false"));
 }
 
 
@@ -1662,8 +1694,11 @@ function markTemplate() {
    sessionStorage se “Lembrar neste navegador” estiver desmarcado).
    Nunca coloque a chave dentro dos arquivos do site.
    ===================================================================== */
-const ADMIN_KEY = "rodape-admin-v1";
-const MANIFEST_PATH = "logos/logos.json";
+const ADMIN_KEY = "wl-rodape-admin" + SITE;
+/* Pasta do gerador dentro do repositório: vazia quando ele está na raiz; dentro de
+   outra ferramenta, vem do atributo data-pasta da tag <script> no index.html. */
+const REPO_DIR = SCRIPT_TAG && SCRIPT_TAG.dataset.pasta || "";
+const MANIFEST_PATH = REPO_DIR + "logos/logos.json";
 const admin = { on: false, repo: "", branch: "main", token: "", login: "" };
 
 /* No GitHub Pages, descobre “usuario/repositorio” pelo endereço do site */
@@ -1796,7 +1831,7 @@ function serializeManifest(m) {
   const item = x => "{" + Object.entries(x).map(([k, v]) =>
     JSON.stringify(k) + ": " + (Array.isArray(v) ? "[" + v.map(s => JSON.stringify(s)).join(", ") + "]" : JSON.stringify(v))
   ).join(", ") + "}";
-  const keys = ["grupo", "farmaceuticas", "templates", ...Object.keys(m).filter(k => !["grupo", "farmaceuticas", "templates"].includes(k))];
+  const keys = ["marcas", "patrocinadores", "templates", ...Object.keys(m).filter(k => !["marcas", "patrocinadores", "templates"].includes(k))];
   const parts = keys.map(k => Array.isArray(m[k])
     ? "  " + JSON.stringify(k) + ": [\n" + m[k].map(x => "    " + item(x)).join(",\n") + "\n  ]"
     : "  " + JSON.stringify(k) + ": " + JSON.stringify(m[k]));
@@ -1858,8 +1893,8 @@ function pickFilename(name, list, replacing) {
 async function adminSaveFromDialog() {
   const name = $("upName").value.trim();
   const rep = upCtx.replace;
-  const group = rep ? rep.group : upCtx.slot ? "farma" : $("upGroup").value;
-  const folder = group === "grupo" ? "grupo" : "farmaceuticas";
+  const group = rep ? rep.group : upCtx.slot ? "patrocinador" : $("upGroup").value;
+  const folder = group === "marca" ? "marcas" : "patrocinadores";
   const btn = $("upSave");
   btn.disabled = true; btn.textContent = "Publicando…";
   try {
@@ -1871,8 +1906,8 @@ async function adminSaveFromDialog() {
       if (!rep && !upCtx.slot && entry && entry.arquivo) throw { msg: "Já existe um logo com esse nome. Use “Trocar” no logo existente." };
       const files = [];
       const fn = pickFilename(name, list, !!(entry && entry.arquivo));
-      if (entry && entry.arquivo) files.push({ path: "logos/" + folder + "/" + entry.arquivo, delete: true });
-      files.push({ path: "logos/" + folder + "/" + fn, base64: b64 });
+      if (entry && entry.arquivo) files.push({ path: REPO_DIR + "logos/" + folder + "/" + entry.arquivo, delete: true });
+      files.push({ path: REPO_DIR + "logos/" + folder + "/" + fn, base64: b64 });
       if (entry) {
         // Nome mudou na troca: atualiza também os templates que usam o logo
         if (slug(entry.nome) !== slug(name)) {
@@ -1886,7 +1921,7 @@ async function adminSaveFromDialog() {
       return { files };
     });
     // Um logo local com o mesmo id deixaria de mostrar o publicado
-    if (upCtx.slot) { localLogos = localLogos.filter(d => d.id !== upCtx.slot); saveLocalLogos(); rebuildLib(); renderLib(); }
+    if (upCtx.slot) { await dropLocalLogo(upCtx.slot); rebuildLib(); renderLib(); }
     closeUpload();
     toast("“" + name + "” publicado. Aparece para todos em 1 a 2 minutos.", 5000);
   } catch (e) {
@@ -1899,7 +1934,7 @@ async function adminSaveFromDialog() {
 
 /* Remover um logo para todos */
 async function adminRemove(l) {
-  const folder = l.group === "grupo" ? "grupo" : "farmaceuticas";
+  const folder = l.group === "marca" ? "marcas" : "patrocinadores";
   toast("Removendo “" + l.name + "”…", 10000);
   try {
     await publish("Remoção de logo: " + l.name, m => {
@@ -1907,7 +1942,7 @@ async function adminRemove(l) {
       const i = list.findIndex(x => slug(x.nome || "") === slug(l.name));
       if (i < 0) return { files: [] };
       const old = list.splice(i, 1)[0];
-      return { files: old.arquivo ? [{ path: "logos/" + folder + "/" + old.arquivo, delete: true }] : [] };
+      return { files: old.arquivo ? [{ path: REPO_DIR + "logos/" + folder + "/" + old.arquivo, delete: true }] : [] };
     });
     toast("“" + l.name + "” removido. Some para todos em 1 a 2 minutos.", 5000);
   } catch (e) {
@@ -1963,7 +1998,7 @@ $("adminOut").addEventListener("click", () => {
    15b. RECORTAR LOGO
    ---------------------------------------------------------------------
    Cria um logo NOVO a partir de uma parte de outro (ex.: só o símbolo
-   do TribeMD, sem o “From credibility to care”). O original não muda.
+   da marca, sem o slogan). O original não muda.
      1. arraste sobre a imagem para marcar a área (dá para redesenhar)
      2. as margens transparentes da área são recortadas automaticamente
      3. salvar: no modo administrador vira um commit no GitHub (para
@@ -1982,7 +2017,7 @@ function openCrop(l) {
     cropCv.height = Math.round(img.naturalHeight * scale);
     crop = { logo: l, img, scale, sel: { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight } };
     $("cropName").value = l.name + " (símbolo)";
-    $("cropGroup").value = l.group === "grupo" ? "grupo" : "farma";
+    $("cropGroup").value = l.group === "marca" ? "marca" : "patrocinador";
     $("cropTitle").textContent = "Recortar – " + l.name;
     $("cropNote").textContent = "";
     $("cropSave").textContent = admin.on ? "Publicar recorte" : "Salvar recorte";
@@ -2007,7 +2042,7 @@ function drawCrop() {
   ctx.rect(0, 0, cropCv.width, cropCv.height);
   ctx.rect(r.x * s, r.y * s, r.w * s, r.h * s);
   ctx.fill("evenodd");
-  ctx.strokeStyle = "#563f99"; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = "#0ae448"; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
   ctx.strokeRect(r.x * s + 1, r.y * s + 1, Math.max(0, r.w * s - 2), Math.max(0, r.h * s - 2));
   ctx.setLineDash([]);
   $("cropSize").textContent = Math.round(r.w) + " × " + Math.round(r.h) + " px";
@@ -2069,7 +2104,7 @@ $("cropSave").addEventListener("click", async () => {
   try {
     const dataUrl = await blobToDataUrl(blob);
     if (admin.on) {
-      const folder = group === "grupo" ? "grupo" : "farmaceuticas";
+      const folder = group === "marca" ? "marcas" : "patrocinadores";
       const b64 = dataUrl.split(",")[1];
       await publish("Novo logo (recorte de " + crop.logo.name + "): " + name, m => {
         const list = m[folder] = m[folder] || [];
@@ -2077,12 +2112,11 @@ $("cropSave").addEventListener("click", async () => {
         const fn = pickFilename(name, list, false);
         list.push({ nome: name, arquivo: fn });
         pendingSrc[folder + "/" + fn] = dataUrl;
-        return { files: [{ path: "logos/" + folder + "/" + fn, base64: b64 }] };
+        return { files: [{ path: REPO_DIR + "logos/" + folder + "/" + fn, base64: b64 }] };
       });
       toast("“" + name + "” publicado. Aparece para todos em 1 a 2 minutos.", 5000);
     } else {
-      localLogos.push({ id: "l_" + slug(name).slice(0, 40) + "-" + uid(), name, group, dataUrl });
-      const ok = saveLocalLogos();
+      const ok = await putLocalLogo({ id: "l_" + slug(name).slice(0, 40) + "-" + uid(), name, group, dataUrl });
       rebuildLib(); renderLib(); renderSecs(); scheduleRender();
       toast(ok ? "“" + name + "” salvo neste navegador." : "Recorte adicionado até recarregar a página (armazenamento cheio).", 4000);
     }
@@ -2106,14 +2140,13 @@ $("cropX").addEventListener("click", closeCrop);
 loadAdmin();
 refreshAdminUI();
 syncSettingsUI();
-loadLocalLogos();
 rebuildLib();
 renderLib();
 renderSecs();
 loadWeight();
 scheduleRender();
 renderHistory();
-loadManifest().then(() => {
+Promise.all([loadLocalLogos(), loadManifest()]).then(() => {
   rebuildLib();
   renderTemplates();
   renderLib();

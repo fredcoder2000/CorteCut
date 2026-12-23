@@ -16,7 +16,7 @@ import { transcribeRanges, groupWords, getTranscripts, putTranscripts, isGroq, g
 import { FORMAT, VERSION, buildZip, readZip, safeName } from "./project.js";
 import { exportPremiere } from "./premiere.js";
 import { listRecent, getRecent, saveRecent, deleteRecent, listBank, addBank, deleteBank, findInBank } from "./store.js";
-import { capDB, loadCapPresets, saveCapPreset, removeCapPreset, db, loadDB, addToDB, searchDB, entryName, isAdmin, connectAdmin, disconnectAdmin, renameInDB, editInDB, removeFromDB, publishLocals, setWorkerUrl, cleanL } from "./letterdb.js";
+import { capDB, loadCapPresets, saveCapPreset, removeCapPreset, db, loadDB, addToDB, searchDB, entryName, isAdmin, connectAdmin, disconnectAdmin, renameInDB, editInDB, removeFromDB, publishLocals, target, loadTarget, guessRepo, cleanL } from "./letterdb.js";
 
 /* ================= estado ================= */
 const P = { source: null, clips: [], overlays: [], music: null, origVol: 1, origMute: false, capLayers: [capMigrate({})], capRows: 1 };
@@ -84,9 +84,8 @@ function relEdit(o){
   return o.custom[fmt];
 }
 const IN_ARTIFACT = !!(window.claude && typeof window.claude.use === "function") || /(^|\.)(claudeusercontent\.com|claude\.ai)$/.test(location.hostname);
-const PAGES_URL = "https://rafaelrriva.github.io/CorteCut/";
 let tool = "select";              // "select" | "razor" (V / C, como no Premiere)
-let snapOn = true; try { snapOn = localStorage.getItem("gerador-cortes-snap") !== "0"; } catch (e) {}
+let snapOn = true; try { snapOn = localStorage.getItem("wl-cortes-snap") !== "0"; } catch (e) {}
 
 const $ = id => document.getElementById(id);
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -217,7 +216,7 @@ $("convDl").addEventListener("click", async () => { if (!P.source?.orig || !P.so
 
 /* ================= etapa 1: vídeo + cortes ================= */
 const srcVideo = $("srcVideo");
-const CUT_KEY = "gerador-cortes-lista";
+const CUT_KEY = "wl-cortes-lista";
 try { $("cutText").value = localStorage.getItem(CUT_KEY) || ""; } catch (e) {}
 
 function loadSource(file, o = {}){
@@ -775,12 +774,12 @@ function applyFace(c){
 }
 if (IN_ARTIFACT){
   const n = document.createElement("p"); n.className = "hint"; n.style.margin = "0";
-  n.innerHTML = `Auto captions don't work in this artifact (the speech model download is blocked). To use them, open the published version: <a href="${PAGES_URL}" target="_blank" rel="noopener">${PAGES_URL}</a>`;
+  n.innerHTML = `Auto captions don't work in this artifact (the speech model download is blocked). To use them, open the version published on your site.`;
   $("autoCap").closest(".row").after(n); $("autoCap").checked = false; $("autoCap").disabled = true; $("capModel").disabled = true;
 }
 // opções da etapa 1 lembradas neste navegador
 try {
-  const o = JSON.parse(localStorage.getItem("gerador-cortes-opcoes") || "{}");
+  const o = JSON.parse(localStorage.getItem("wl-cortes-opcoes") || "{}");
   if (o.autoCap != null) $("autoCap").checked = o.autoCap;
   if (o.autoFace != null) $("autoFace").checked = o.autoFace;
   if (o.capModel) $("capModel").value = o.capModel;
@@ -788,7 +787,7 @@ try {
   if (o.zoomAmt) $("zoomAmt").value = o.zoomAmt;
 } catch (e) {}
 for (const id of ["autoCap", "autoFace", "capModel", "autoZoom", "zoomAmt"]) $(id).addEventListener("change", () => {
-  try { localStorage.setItem("gerador-cortes-opcoes", JSON.stringify({ autoCap: $("autoCap").checked, autoFace: $("autoFace").checked, capModel: $("capModel").value, autoZoom: $("autoZoom").checked, zoomAmt: $("zoomAmt").value })); } catch (e) {}
+  try { localStorage.setItem("wl-cortes-opcoes", JSON.stringify({ autoCap: $("autoCap").checked, autoFace: $("autoFace").checked, capModel: $("capModel").value, autoZoom: $("autoZoom").checked, zoomAmt: $("zoomAmt").value })); } catch (e) {}
   syncGroq();
 });
 /* Groq: campo da chave aparece só quando um modelo da Groq está escolhido */
@@ -1340,10 +1339,10 @@ function addAudio(m, T, track = null, sfx = false){
 const LSTYLE_SKIP = new Set(["title", "desc", "crmShow", "crmUF", "crmNum", "rqes", "rqeNum", "res", "fps", "fname", "fitAuto", "pos", "offX", "offY", "dur"]);
 // estilo salvo no Gerador de Lettering (mesmo site no GitHub Pages = mesmo localStorage): tipografia, cores, tempos
 function savedLetteringStyle(){
-  try { const s = JSON.parse(localStorage.getItem("gerador-lettering-v4") || "null"); if (!s) return {};
+  try { const s = JSON.parse(localStorage.getItem("wl-lettering-atual") || "null"); if (!s) return {};
     const o = {}; for (const k in s) if (!LSTYLE_SKIP.has(k)) o[k] = s[k]; return o; } catch (e) { return {}; }
 }
-function recentLetterings(){ try { return JSON.parse(localStorage.getItem("gerador-lettering-historico") || "[]"); } catch (e) { return []; } }
+function recentLetterings(){ try { return JSON.parse(localStorage.getItem("wl-lettering-historico") || "[]"); } catch (e) { return []; } }
 function newLetteringState(){
   return { ...L_DEFAULTS, ...savedLetteringStyle(), title: "Dr. First Last", desc: "Specialty · Institution", crmShow: false, crmUF: "SP", crmNum: "", rqes: [{ esp: "", num: "" }], exitOn: true };
 }
@@ -1424,11 +1423,8 @@ function captionsFromLabels(){
 /* ---------- Rodapé: o Gerador de Rodapé abre numa aba própria; "Add to video" traz o PNG para a timeline ---------- */
 let footerTarget = null;          // id da sobreposição de rodapé sendo editada (null = novo)
 async function footerUrl(){
-  // no GitHub Pages usa o gerador publicado (mesmo site, logos sempre atualizados); senão, a cópia em rodape/
-  if (!IN_ARTIFACT && /github\.io$/.test(location.hostname)){
-    try { const r = await fetch("../GeradorRodapeTribe/logos/logos.json", { cache: "no-cache" }); if (r.ok) return "../GeradorRodapeTribe/"; } catch (e) {}
-  }
-  return "rodape/index.html";
+  // a cópia em rodape/, ou o endereço em dados/config.json (precisa estar no mesmo site)
+  await loadTarget(); return target.geradorRodape || "rodape/index.html";
 }
 async function openFooter(targetId = null){
   footerTarget = targetId;
@@ -1439,16 +1435,13 @@ async function openFooter(targetId = null){
 }
 
 /* ---------- Lettering: o Gerador de Lettering abre numa aba da edição ----------
-   O gerador salva tudo no navegador (localStorage "gerador-lettering-v4"); como fica no mesmo site,
+   O gerador salva tudo no navegador (localStorage "wl-lettering-atual"); como fica no mesmo site,
    "Add to video" lê esse estado e cria (ou atualiza) o lettering na timeline. */
-const LET_KEY = "gerador-lettering-v4";
+const LET_KEY = "wl-lettering-atual";
 const LET_SKIP = ["res", "fps", "fname", "fitAuto", "pos", "offX", "offY", "dur"];
 let letTarget = null;
 async function letteringUrl(){
-  if (!IN_ARTIFACT && /github\.io$/.test(location.hostname)){
-    try { const r = await fetch("../GeradorLettering/index.html", { method: "HEAD", cache: "no-cache" }); if (r.ok) return "../GeradorLettering/"; } catch (e) {}
-  }
-  return "lettering/index.html";
+  await loadTarget(); return target.geradorLettering || "lettering/index.html";
 }
 async function openLetteringGen(targetId = null){
   letTarget = targetId;
@@ -1500,7 +1493,7 @@ async function saveLetteringToDB(L, btn){
     const r = await addToDB(L);
     const nm = entryName(r.entry);
     if (r.dup) toast(`"${nm}" is already in the library.`, "ok");
-    else if (r.where === "local") toast(`"${nm}" saved in this browser only: the shared library isn't connected yet (see Assets, on the left).`, "warn");
+    else if (r.where === "local") toast(`"${nm}" saved to the library in this browser. Connect to GitHub in Assets to share it with everyone.`, "ok");
     else toast(`"${nm}" saved to the lettering library.`, "ok");
     log("ok", `banco de letterings: ${nm} (${r.dup ? "já existia" : r.where})`);
   } catch (err){ log("erro", "banco de letterings:", err); toast("Couldn't save to the library: " + (err.message || err), "warn"); }
@@ -1558,19 +1551,20 @@ function dbModeText(){
   const n = db.items.filter(x => !x.local).length, loc = db.items.filter(x => x.local).length;
   const base = `${n} lettering${n === 1 ? "" : "s"} in the library${loc ? ` · ${loc} saved in this browser only` : ""}. `;
   if (IN_ARTIFACT) return base + "In this artifact the GitHub library is blocked: what you save here stays only in this preview.";
-  if (isAdmin()) return base + "You are the administrator: you can edit (Edit) and delete (Delete) each lettering.";
-  if (db.workerUrl) return base + "Anyone can add (Save to library button, in the Lettering tab). Only the administrator edits and deletes.";
-  return base + "The shared library doesn't accept letterings from people without the key yet: the administrator needs to connect the Worker (admin area, below). Until then, what is saved stays in this browser only.";
+  if (isAdmin()) return base + "You are the administrator: you can edit (Edit) and delete (Delete) each lettering, for everyone.";
+  return base + "What you save stays in this browser. To share it with everyone, connect to GitHub in the admin area, below.";
 }
 function renderDB(){
   $("dbMode").textContent = (db.error ? `Couldn't read the library right now (${db.error}). ` : "") + dbModeText();
   const res = searchDB($("dbSearch").value), adm = isAdmin();
   $("dbList").innerHTML = res.length ? res.map(e => `<div class="dbrow" data-id="${esc(e.id)}">
       <div><b>${esc(entryName(e))}${e.local ? '<span class="tag">this browser only</span>' : ""}</b><span>${esc(String(e.L?.desc || "").replace(/\n/g, " "))}${e.L?.crmNum ? " · CRM " + esc(e.L.crmUF || "") + " " + esc(e.L.crmNum) : ""}</span></div>
-      <div class="row">${built ? `<button class="seg" data-dbact="use">Use</button>` : ""}${adm && !e.local ? `<button class="seg" data-dbact="edit">Edit</button>` : ""}${adm || e.local ? `<button class="seg" data-dbact="del">Delete</button>` : ""}</div>
+      <div class="row">${built ? `<button class="seg" data-dbact="use">Use</button>` : ""}${adm || e.local ? `<button class="seg" data-dbact="edit">Edit</button>` : ""}${adm || e.local ? `<button class="seg" data-dbact="del">Delete</button>` : ""}</div>
     </div>`).join("") : `<div class="none hint">${!db.loaded ? "Carregando…" : db.items.length ? "Nothing found." : "No letterings yet. Create one in the Lettering tab and click Save to library."}</div>`;
-  $("admOff").hidden = adm; $("admOn").hidden = !adm; $("admWorker").hidden = !adm;
-  if (adm){ $("admWho").textContent = "Conectado" + (db.admin.login ? " como " + db.admin.login : "") + "."; $("admWorkerUrl").value = db.workerUrl || ""; $("admPublish").hidden = !db.items.some(x => x.local); }
+  $("admOff").hidden = adm; $("admOn").hidden = !adm;
+  if (!adm && document.activeElement !== $("admRepo")) $("admRepo").value ||= target.repo || guessRepo();
+  if (!adm && document.activeElement !== $("admBranch")) $("admBranch").value ||= target.branch || "main";
+  if (adm){ $("admWho").textContent = "Connected" + (db.admin.login ? " as " + db.admin.login : "") + " · " + db.admin.repo; $("admPublish").hidden = !db.items.some(x => x.local); }
 }
 async function openDB(){
   openModal("dbDlg"); renderDB(); if (!$("assetMed").hidden){ renderBank(); renderSiteMedia(); }
@@ -1585,7 +1579,7 @@ $("dbList").addEventListener("click", async e => {
   const id = b.closest("[data-id]").dataset.id, en = db.items.find(x => x.id === id); if (!en) return;
   const act = b.dataset.dbact, msg = $("admMsg");
   if (act === "use"){ closeModal("dbDlg"); addLettering(player.T, undefined, { ...L_DEFAULTS, ...en.L, exitOn: en.L?.exitOn ?? true }); return; }
-  if (act === "edit"){                      // formulário de alteração (só administrador)
+  if (act === "edit"){                      // formulário de alteração
     const row = b.closest(".dbrow"), L = en.L || {};
     const rq = (Array.isArray(L.rqes) ? L.rqes : []).filter(r => r.num).map(r => (r.esp ? r.esp + " – " : "") + r.num).join("\n");
     row.classList.add("editing");
@@ -1595,7 +1589,7 @@ $("dbList").addEventListener("click", async e => {
         <div class="f"><label>CRM (number)</label><input data-e="crmNum" type="text" value="${esc(L.crmNum || "")}"></div>
         <div class="f"><label>UF do CRM</label><select data-e="crmUF"><option value="">—</option>${UFS.map(u => `<option${u === L.crmUF ? " selected" : ""}>${u}</option>`).join("")}</select></div>
         <div class="f full"><label>RQEs (um por linha: "Specialty – number" ou só o número)</label><textarea data-e="rqes" rows="2">${esc(rq)}</textarea></div>
-        <div class="f"><label>Marca</label><select data-e="brand">${BRANDS.map(x => `<option value="${x.id}"${x.id === (L.brand || "tribemd") ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
+        <div class="f"><label>Color</label><select data-e="brand">${BRANDS.map(x => `<option value="${x.id}"${x.id === (L.brand || "roxo") ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
         <div class="f"><label>Posição do CRM</label><select data-e="crmPos"><option value="above"${L.crmPos !== "below" && L.crmPos !== "side" ? " selected" : ""}>Acima da descrição</option><option value="below"${L.crmPos === "below" ? " selected" : ""}>Abaixo da descrição</option><option value="side"${L.crmPos === "side" ? " selected" : ""}>Ao lado do nome</option></select></div>
       </div>
       <div class="row end" style="grid-column:1/-1"><button class="seg" data-dbact="cancel">Cancel</button><button class="primary" data-dbact="save">Save changes</button></div>`;
@@ -1630,17 +1624,12 @@ $("admConnect").addEventListener("click", async () => {
   const t = $("admToken").value.trim(), msg = $("admMsg");
   if (!t){ setStatus(msg, "Paste the GitHub key.", "warn"); return; }
   $("admConnect").disabled = true; setStatus(msg, "Conectando…");
-  try { await connectAdmin(t, $("admRemember").checked); $("admToken").value = ""; setStatus(msg, "Connected. Changes become commits in the repository.", "ok"); }
+  try { await connectAdmin(t, $("admRemember").checked, $("admRepo").value, $("admBranch").value); $("admToken").value = ""; setStatus(msg, "Connected. Changes become commits in the repository.", "ok"); }
   catch (err){ setStatus(msg, "Couldn't connect: " + (err.message || err), "err"); }
   $("admConnect").disabled = false; renderDB();
 });
 $("admOut").addEventListener("click", async () => { disconnectAdmin(); setStatus($("admMsg"), "Disconnected. The key was removed from this browser."); try { await loadDB(); } catch (e) {} renderDB(); });
 $("admPublish").addEventListener("click", async () => { try { const n = await publishLocals(); setStatus($("admMsg"), `${n} lettering(s) uploaded to the library.`, "ok"); } catch (err){ setStatus($("admMsg"), "Error: " + (err.message || err), "err"); } renderDB(); });
-$("admWorkerSave").addEventListener("click", async () => {
-  try { await setWorkerUrl($("admWorkerUrl").value); setStatus($("admMsg"), $("admWorkerUrl").value.trim() ? "Worker address saved: in 1 to 2 minutes everyone can add letterings." : "Worker desligado.", "ok"); }
-  catch (err){ setStatus($("admMsg"), "Error: " + (err.message || err), "err"); }
-  renderDB();
-});
 
 $("footImport").addEventListener("click", () => $("fileFooter").click());
 $("fileFooter").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (f){ const m = await addMediaFile(f); if (m) placeFooter(m); } });
@@ -2378,7 +2367,7 @@ function setTool(t){
 document.querySelectorAll("[data-tool]").forEach(b => b.addEventListener("click", () => setTool(b.dataset.tool)));
 function setSnap(v){
   snapOn = v; $("snapBtn").setAttribute("aria-pressed", String(v)); $("snapBtn").title = v ? "Snapping on (S)" : "Snapping off (S)";
-  try { localStorage.setItem("gerador-cortes-snap", v ? "1" : "0"); } catch (e) {}
+  try { localStorage.setItem("wl-cortes-snap", v ? "1" : "0"); } catch (e) {}
 }
 $("snapBtn").addEventListener("click", () => setSnap(!snapOn));
 setSnap(snapOn);
@@ -2589,7 +2578,7 @@ const CAP_PRESETS = {
   "Bold outline": { anim: "pop", font: "Anton", weight: 500, upper: true, color: "#ffffff", box: false, outline: true, outColor: "#000000", outW: 0.2, shadow: false, spacing: 0.02 },
   "Soft shadow": { anim: "slide", font: "Inter Tight", weight: 700, color: "#ffffff", box: false, outline: false, shadow: true, shColor: "#000000", shAlpha: 0.8, shBlur: 0.35, shY: 0.05, outAnim: "fade" },
   "Block": { anim: "slide", font: "Montserrat", weight: 800, color: "#0e100f", box: true, boxColor: "#ffffff", boxAlpha: 1, boxMode: "block", boxRadius: 0.3, boxPad: 0.42, outline: false, shadow: false },
-  "Propor": { anim: "words", reveal: false, hiMode: "color", hi: "#0e100f", font: "Montserrat", weight: 600, italic: true, color: "#ffffff", box: true, boxColor: "#f0502d", boxAlpha: 1, boxMode: "block", boxRadius: 0.34, boxPad: 0.5, outline: false, shadow: false, outAnim: "fade" },
+  "Orange block": { anim: "words", reveal: false, hiMode: "color", hi: "#0e100f", font: "Montserrat", weight: 600, italic: true, color: "#ffffff", box: true, boxColor: "#f0502d", boxAlpha: 1, boxMode: "block", boxRadius: 0.34, boxPad: 0.5, outline: false, shadow: false, outAnim: "fade" },
   "Typewriter": { anim: "type", font: "DM Sans", weight: 700, color: "#ffffff", box: true, boxColor: "#000000", boxAlpha: 0.75, boxMode: "line", boxRadius: 0.06, outline: false, shadow: false },
 };
 /* baixa a fonte da legenda (se não for das que já vêm com a página) e redesenha quando chegar */
@@ -2608,9 +2597,9 @@ async function loadGoogleFontList(){
   dl.innerHTML = Object.keys(CAP_FONTS).map(f => `<option value="${f}">`).join("");
   try { const all = await (await fetch("dados/google-fonts.json")).json(); dl.innerHTML += all.filter(f => !(f in CAP_FONTS)).map(f => `<option value="${esc(f)}">`).join(""); } catch (e) { gfLoaded = false; }
 }
-/* cores das marcas do grupo, para um clique ao lado de cada cor da legenda */
-const BRAND_COLORS = [["Branco", "#ffffff"], ["Preto", "#0e100f"], ["TribeMD roxo", "#563f99"], ["TribeMD lilac", "#b58fff"], ["TribeMD Academy laranja", "#f39200"], ["Oncologia Brasil azul", "#144c6f"], ["Hemomeeting vermelho", "#dc2828"], ["Bipp amarelo", "#fbb500"], ["Propor Health laranja", "#f0502d"], ["Amarelo destaque", "#ffe066"]];
-const colorF = (k, label) => `<div class="f full colorf"><label>${label}</label><div class="row"><input type="color" data-obj="cap" data-k="${k}" data-t="text"><span class="swrow" role="group" aria-label="${label}: cores das marcas">${BRAND_COLORS.map(([n, h]) => `<button type="button" class="sw" data-capcolor="${k}:${h}" title="${n}" aria-label="${n}" style="background:${h}"></button>`).join("")}</span></div></div>`;
+/* cores prontas, para um clique ao lado de cada cor da legenda */
+const QUICK_COLORS = [["White", "#ffffff"], ["Black", "#0e100f"], ["Purple", "#563f99"], ["Lilac", "#b58fff"], ["Orange", "#f39200"], ["Blue", "#144c6f"], ["Red", "#dc2828"], ["Yellow", "#fbb500"], ["Coral", "#f0502d"], ["Light yellow", "#ffe066"]];
+const colorF = (k, label) => `<div class="f full colorf"><label>${label}</label><div class="row"><input type="color" data-obj="cap" data-k="${k}" data-t="text"><span class="swrow" role="group" aria-label="${label}: ready-made colors">${QUICK_COLORS.map(([n, h]) => `<button type="button" class="sw" data-capcolor="${k}:${h}" title="${n}" aria-label="${n}" style="background:${h}"></button>`).join("")}</span></div></div>`;
 /* presets: os do app, os do site (Assets, gravados pelo administrador) e os deste navegador */
 const CAP_KEEP = ["by", "yBy", "xBy", "y", "size", "maxW"];                 // tamanho e posição são de cada formato: não entram no preset
 function capStyleOnly(cs){ const o = { ...capMigrate(cs) }; for (const k of CAP_KEEP) delete o[k]; delete o.style; delete o.out; return o; }

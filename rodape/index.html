@@ -6,15 +6,15 @@
   Site estático, pronto para o GitHub Pages. Arquivos:
 
     index.html            → marcação da página
-    style.css             → visual (cores da identidade, layout)
+    style.css             → visual (cores prontas, layout)
     script.js             → comportamento (layout, desenho, exportação)
     logos/logos.json      → LISTA DE LOGOS E TEMPLATES (o administrador
                             edita este arquivo para incluir logos)
-    logos/grupo/          → PNGs dos logos do grupo
-    logos/farmaceuticas/  → PNGs dos logos das farmacêuticas
+    logos/marcas/         → PNGs dos logos das suas marcas
+    logos/patrocinadores/ → PNGs dos logos dos patrocinadores
 
   O administrador publica logos pelo próprio site (Área do
-  administrador), com uma chave do GitHub. Veja o tutorial em PDF.
+  administrador), com uma chave do GitHub. Veja o README.
 
   Para testar no computador, use um servidor local (ex.: na pasta,
   `python -m http.server` e abra http://localhost:8000). Aberto com
@@ -28,17 +28,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Gerador de rodapé</title>
   <meta name="description" content="Gere rodapés de logos (Realização, Patrocínio, Apoio educacional) em PNG, 1920 × 1080 e PSD.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23563f99'/%3E%3Crect x='6' y='19' width='20' height='7' rx='2' fill='%23f3f3f3'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/png" href="img/favicon-64.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 
-  <!-- Fonte Montserrat (Google Fonts), pesos 400 a 800, usada na
-       interface e nos títulos desenhados dentro do rodapé -->
+  <!-- Fontes (Google Fonts): Inter Tight na interface e Montserrat nos títulos desenhados dentro do rodapé -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400..800&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
   <!-- Estilos do site -->
-  <link rel="stylesheet" href="../rivatools-theme/theme.css">
-<link rel="stylesheet" href="https://rafaelrriva.github.io/RivatoolsTheme/v2/theme.css">
+  <link rel="stylesheet" href="../tema/theme.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -52,7 +51,7 @@
 
   <!-- ===================================================================
        PAINEL LATERAL — ABA "BIBLIOTECA"
-       Lista todos os logos (grupo, farmacêuticas e enviados), com
+       Lista todos os logos (marcas, patrocinadores e enviados), com
        pesquisa, filtros e o botão para enviar um logo novo.
        =================================================================== -->
   <aside class="panel" id="paneLib" aria-label="Biblioteca de logos">
@@ -82,13 +81,13 @@
     <!-- Filtros por categoria. data-f é o valor lido pelo script.js -->
     <div class="tabs" role="group" aria-label="Filtrar">
       <button class="tab" data-f="all" aria-pressed="true">Todos</button>
-      <button class="tab" data-f="grupo" aria-pressed="false">Grupo</button>
-      <button class="tab" data-f="farma" aria-pressed="false">Farmacêuticas</button>
+      <button class="tab" data-f="marca" aria-pressed="false">Marcas</button>
+      <button class="tab" data-f="patrocinador" aria-pressed="false">Patrocinadores</button>
     </div>
 
     <!-- Grade de logos: preenchida pelo script.js (função renderLib).
          O primeiro bloco é sempre “+ Novo logo”, que envia o logo
-         direto para a categoria aberta (Grupo ou Farmacêuticas). -->
+         direto para a categoria aberta (Marcas ou Patrocinadores). -->
     <div class="lib" id="lib"></div>
 
     <!-- Mensagem sobre o carregamento do logos.json e logos locais -->
@@ -114,9 +113,9 @@
          --------------------------------------------------------------- -->
     <div class="tplbar" id="tpl">
       <span class="hi tpl-label">
-        <svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="1"/><rect x="3" y="14" width="9" height="7" rx="1"/><rect x="16" y="14" width="5" height="7" rx="1"/></svg>Templates básicos
+        <svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="1"/><rect x="3" y="14" width="9" height="7" rx="1"/><rect x="16" y="14" width="5" height="7" rx="1"/></svg>Cores e templates
       </span>
-      <div class="tpl-btns" id="tplGrid" role="group" aria-label="Templates básicos"></div>
+      <div class="tpl-btns" id="tplGrid" role="group" aria-label="Cores e templates"></div>
     </div>
 
     <!-- ---------------------------------------------------------------
@@ -125,9 +124,7 @@
          --------------------------------------------------------------- -->
     <div class="top">
       <div>
-        <h1 class="hi">
-          <svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15h18"/></svg>Rodapé de logos
-        </h1>
+        <h1 class="logo"><img src="img/logo.png" alt="Gerador de Rodapé" width="952" height="237"></h1>
         <p class="small muted">PNG com fundo transparente · <span class="dims" id="dims">—</span> <span id="fitnote"></span></p>
       </div>
       <div class="actions">
@@ -274,7 +271,7 @@
     </div>
     <label class="check"><input type="checkbox" id="s_upper"> Títulos em maiúsculas</label>
 
-    <!-- Cores: seletor livre + atalhos com as cores da identidade
+    <!-- Cores: seletor livre + atalhos com as cores prontas
          (.swatches é preenchido pelo script.js; data-for = id do campo) -->
     <div class="field"><span class="lbl">Cor do título</span>
       <div class="colorrow"><input type="color" id="s_titleColor" aria-label="Cor do título"><div class="swatches" data-for="s_titleColor"></div></div>
@@ -314,10 +311,10 @@
     <div class="field"><label for="upName">Nome</label><input class="txt" id="upName" placeholder="Ex.: Laboratório Exemplo" autocomplete="off"></div>
 
     <!-- Categoria do logo (vem preenchida com a aba aberta; oculta ao
-         preencher uma vaga de farmacêutica, que já tem categoria) -->
+         preencher uma vaga de patrocinador, que já tem categoria) -->
     <div class="field" id="upGroupField">
       <label for="upGroup">Categoria</label>
-      <select id="upGroup"><option value="grupo">Grupo</option><option value="farma">Farmacêuticas</option></select>
+      <select id="upGroup"><option value="marca">Marcas</option><option value="patrocinador">Patrocinadores</option></select>
     </div>
 
     <!-- Área de soltar arquivo; o <input type=file> real fica oculto -->
@@ -388,7 +385,7 @@
     <div class="row2">
       <div class="field"><label for="cropName">Nome do novo logo</label><input class="txt" id="cropName" autocomplete="off"></div>
       <div class="field"><label for="cropGroup">Categoria</label>
-        <select id="cropGroup"><option value="grupo">Grupo</option><option value="farma">Farmacêuticas</option></select></div>
+        <select id="cropGroup"><option value="marca">Marcas</option><option value="patrocinador">Patrocinadores</option></select></div>
     </div>
     <p class="note" id="cropInfo"></p>
     <p class="note" id="cropNote" role="alert"></p>
@@ -404,6 +401,6 @@
 
 <!-- Comportamento do site. Fica no fim do <body> para que todos os
      elementos acima já existam quando o script rodar. -->
-<script src="script.js"></script>
+<script src="script.js" data-pasta="rodape/"></script>
 </body>
 </html>

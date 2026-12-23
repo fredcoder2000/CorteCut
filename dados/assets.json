@@ -1,119 +1,82 @@
 {
  "transicoes": [
   {
-   "id": "stinger",
-   "nome": "Purple stinger (TribeMD)",
+   "id": "stinger-roxo",
+   "nome": "Purple stinger",
    "capa": 0.6,
    "arquivos": {
-    "reels": "assets/transicoes/stinger-reels.webm",
-    "wide": "assets/transicoes/stinger-wide.webm"
+    "reels": "assets/transicoes/stinger-roxo-reels.webm",
+    "wide": "assets/transicoes/stinger-roxo-wide.webm"
    },
    "quadrado": "wide",
    "cor": "#5213b9"
   },
   {
-   "id": "stinger-hemomeeting",
-   "nome": "Red stinger (Hemomeeting)",
+   "id": "stinger-vermelho",
+   "nome": "Red stinger",
    "cor": "#dc2828",
    "capa": 0.6,
    "arquivos": {
-    "reels": "assets/transicoes/stinger-hemomeeting-reels.webm",
-    "wide": "assets/transicoes/stinger-hemomeeting-wide.webm"
+    "reels": "assets/transicoes/stinger-vermelho-reels.webm",
+    "wide": "assets/transicoes/stinger-vermelho-wide.webm"
    },
    "quadrado": "wide"
   },
   {
-   "id": "stinger-obr",
-   "nome": "Blue stinger (Oncologia Brasil)",
+   "id": "stinger-azul",
+   "nome": "Blue stinger",
    "cor": "#144c6f",
    "capa": 0.6,
    "arquivos": {
-    "reels": "assets/transicoes/stinger-obr-reels.webm",
-    "wide": "assets/transicoes/stinger-obr-wide.webm"
+    "reels": "assets/transicoes/stinger-azul-reels.webm",
+    "wide": "assets/transicoes/stinger-azul-wide.webm"
    },
    "quadrado": "wide"
   },
   {
-   "id": "stinger-bipp",
-   "nome": "Yellow stinger (Bipp)",
+   "id": "stinger-amarelo",
+   "nome": "Yellow stinger",
    "cor": "#fbb500",
    "capa": 0.6,
    "arquivos": {
-    "reels": "assets/transicoes/stinger-bipp-reels.webm",
-    "wide": "assets/transicoes/stinger-bipp-wide.webm"
+    "reels": "assets/transicoes/stinger-amarelo-reels.webm",
+    "wide": "assets/transicoes/stinger-amarelo-wide.webm"
    },
    "quadrado": "wide"
   },
   {
-   "id": "stinger-cortecut",
+   "id": "stinger-verde",
    "nome": "Green stinger",
    "cor": "#0ae448",
    "capa": 0.6,
    "arquivos": {
-    "reels": "assets/transicoes/stinger-cortecut-reels.webm",
-    "wide": "assets/transicoes/stinger-cortecut-wide.webm"
+    "reels": "assets/transicoes/stinger-verde-reels.webm",
+    "wide": "assets/transicoes/stinger-verde-wide.webm"
    },
    "quadrado": "wide"
   },
   {
-   "id": "stinger-academy",
-   "nome": "Orange stinger (TribeMD Academy)",
+   "id": "stinger-laranja",
+   "nome": "Orange stinger",
    "cor": "#f39200",
    "capa": 0.6,
    "arquivos": {
-    "reels": "assets/transicoes/stinger-academy-reels.webm",
-    "wide": "assets/transicoes/stinger-academy-wide.webm"
+    "reels": "assets/transicoes/stinger-laranja-reels.webm",
+    "wide": "assets/transicoes/stinger-laranja-wide.webm"
    },
    "quadrado": "wide"
   },
   {
-   "id": "stinger-propor",
-   "nome": "Orange stinger (Propor Health)",
+   "id": "stinger-coral",
+   "nome": "Coral stinger",
    "cor": "#fe5131",
    "capa": 0.6,
    "arquivos": {
-    "reels": "assets/transicoes/stinger-propor-reels.webm",
-    "wide": "assets/transicoes/stinger-propor-wide.webm"
+    "reels": "assets/transicoes/stinger-coral-reels.webm",
+    "wide": "assets/transicoes/stinger-coral-wide.webm"
    },
    "quadrado": "wide"
   }
  ],
- "midias": [
-  {
-   "id": "vinheta-tribemd",
-   "nome": "TribeMD bumper",
-   "tipo": "Vinheta",
-   "arquivos": {
-    "reels": "assets/midias/vinheta-tribemd-reels.mp4",
-    "wide": "assets/midias/vinheta-tribemd-wide.mp4"
-   },
-   "quadrado": "wide",
-   "audio": "wide",
-   "capa": "assets/midias/vinheta-tribemd.jpg"
-  },
-  {
-   "id": "vinheta-obr",
-   "nome": "Oncologia Brasil bumper",
-   "tipo": "Vinheta",
-   "arquivos": {
-    "reels": "assets/midias/vinheta-obr-reels.mp4",
-    "wide": "assets/midias/vinheta-obr-wide.mp4"
-   },
-   "quadrado": "wide",
-   "audio": "wide",
-   "capa": "assets/midias/vinheta-obr.jpg"
-  },
-  {
-   "id": "vinheta-hemomeeting",
-   "nome": "Hemomeeting bumper",
-   "tipo": "Vinheta",
-   "arquivos": {
-    "reels": "assets/midias/vinheta-hemomeeting-reels.mp4",
-    "wide": "assets/midias/vinheta-hemomeeting-wide.mp4"
-   },
-   "quadrado": "wide",
-   "audio": "wide",
-   "capa": "assets/midias/vinheta-hemomeeting.jpg"
-  }
- ]
+ "midias": []
 }

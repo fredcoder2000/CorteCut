@@ -1,0 +1,44 @@
+/* Tema — tokens (cores, fontes e raios da interface)
+   Fundo quase preto, texto creme, verde elétrico,
+   botões em pílula, cartões bem arredondados com borda fina e uma cor viva para cada tipo de item. */
+:root{
+  color-scheme:dark;
+
+  /* superfícies e linhas */
+  --bg:#0e100f; --s1:#151716; --s2:#1c1e1d; --s3:#252826;
+  --line:rgba(255,252,225,.09); --line2:rgba(255,252,225,.16); --line3:rgba(255,252,225,.3);
+
+  /* texto creme */
+  --fg:#fffce1; --muted:#a8a593; --dim:#6f6d62;
+
+  /* cores vivas */
+  --green:#0ae448; --lilac:#9d95ff; --pink:#f7bdf8; --orange:#ff8709; --blue:#00bae2; --yellow:#ffe066; --red:#ff6b6b;
+  --green-rgb:10,228,72;
+  --ok:var(--green); --warn:var(--orange); --err:var(--red);
+
+  /* principal: verde; secundária: azul */
+  --accent:var(--green); --accent-2:#3bff70; --accent-rgb:10,228,72; --accent-fg:#0e100f;
+  --accent-b:var(--blue); --accent-b-rgb:0,186,226;
+  --accent-bright:#3bff70; --line-accent:rgba(10,228,72,.6);
+  --grad:linear-gradient(110deg,var(--green),#7dffa3 45%,var(--blue));
+  --grad-h:linear-gradient(90deg,var(--green),var(--blue));
+  --glow:0 0 0 1px rgba(10,228,72,.5),0 10px 34px rgba(10,228,72,.35),0 0 60px rgba(0,186,226,.18);
+  --glow-sm:0 8px 28px rgba(10,228,72,.28);
+  --wash:rgba(10,228,72,.07);
+  --bg-glow-1:rgba(10,228,72,.09); --bg-glow-2:rgba(157,149,255,.08);
+
+  /* nomes usados pelo CSS das ferramentas (compatibilidade) */
+  --violet:var(--green); --violet-2:#3bff70; --violet-rgb:var(--accent-rgb);
+  --sky:var(--blue); --sky-2:#7dffa3; --sky-rgb:var(--accent-b-rgb);
+  --primary-bg:var(--green); --primary-fg:#0e100f; --primary-hover-bg:#3bff70; --primary-hover-fg:#0e100f;
+  --secondary-bg:var(--blue); --secondary-fg:#0e100f; --secondary-hover-bg:#7dffa3; --secondary-hover-fg:#0e100f;
+  --btn-bg:var(--s2); --btn-fg:var(--fg); --btn-hover-bg:var(--s2); --btn-hover-fg:var(--fg);
+  --tab-on-bg:var(--fg); --tab-on-fg:#0e100f; --field-bg:var(--s1); --field-fg:var(--fg); --focus:var(--green);
+  --tag-bg:var(--s3); --tag-fg:var(--muted); --toast-bg:var(--fg); --toast-fg:#0e100f;
+
+  /* forma */
+  --r:22px; --r2:14px; --r3:10px;
+  --font:"Inter Tight", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono:"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --ease:cubic-bezier(.22,1,.36,1);
+}

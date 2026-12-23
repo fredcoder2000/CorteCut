@@ -6,11 +6,11 @@
 /* ---------------- defaults (medidos no .mov de referência) ---------------- */
 const DEFAULTS = {
   /* ===== TEXTO ===== */
-  title:"Dra. Natália Nunes",            // Nome exibido em destaque (1ª linha). Também vira o nome do arquivo, sem "Dr./Dra."
-  desc:"Médica oncologista Américas oncologia\ne Hospital Universitário dos Servidores do\nEstado - Unirio.", // Descrição; "\n" = quebra manual de linha
-  font:"Montserrat",                     // Fonte da identidade visual (regra do projeto: sempre Montserrat)
+  title:"Dra. Nome Sobrenome",            // Nome exibido em destaque (1ª linha). Também vira o nome do arquivo, sem "Dr./Dra."
+  desc:"Especialidade ou cargo\nInstituição ou empresa", // Descrição; "\n" = quebra manual de linha
+  font:"Montserrat",                     // Fonte do lettering
   autoCase:true,                         // Formatar automático: Nome Em Título (partículas "da/de/do/dos/das/e" ficam minúsculas)
-  descCase:false,                        // Formatar Descrição: formato frase. Desligado por padrão porque apaga siglas e nomes próprios (SP, Unirio)
+  descCase:false,                        // Formatar Descrição: formato frase. Desligado por padrão porque apaga siglas e nomes próprios (SP, UFRJ)
 
   /* ===== NOME (t = title) =====
      Valores medidos quadro a quadro no .mov de referência (1920x1080) e depois ajustados pelo usuário. */
@@ -37,14 +37,14 @@ const DEFAULTS = {
                                          // com especialidade ou mais de um → uma linha por RQE abaixo do CRM: "Cardiologia – RQE 12345"
   crmPos:"above",                        // "above" = acima da descrição | "below" = abaixo | "side" = na mesma linha do nome
   cSize:50, cWeight:700,                 // valores definidos pelo usuário
-  cColor:"#563f99",                      // cor primária da marca (troca junto com o botão de Identidade)
+  cColor:"#563f99",                      // cor principal (troca junto com o botão de cor no topo)
   cTrack:1,                              // espaçamento entre letras, valor do usuário
   cGap:70,                               // baseline do nome até a baseline do CRM
   cSide:28,                              // distância do fim do nome até o CRM, só no modo "side"
   cStart:0.42, cSpread:0.2, cDx:12,      // animação: começa depois do nome, digita rápido (texto curto) e desliza 12px
 
   /* ===== CÍRCULOS =====
-     Arco de bolinhas inspirado no símbolo da TribeMD. Ficam no canto inferior esquerdo, fora da caixa,
+     Arco de bolinhas. Ficam no canto inferior esquerdo, fora da caixa,
      num arco concêntrico à quina arredondada para parecer "orbitar" a caixa. */
   dotsOn:true,
   dotsStyle:"dots",                      // "dots" = arco de bolinhas | "ring" = um círculo só, contorno de linha contínua
@@ -52,12 +52,12 @@ const DEFAULTS = {
   ringWidth:6,                           // espessura da linha do contorno (px)
   ringDur:0.7,                           // tempo para a linha "desenhar" a volta completa (s)
   dotsAnchor:"box",                      // "box" = canto da caixa | "screen" = canto da tela (usa a margem)
-  dotsCount:8,                           // mesma quantidade aproximada do símbolo da marca
-  dotsMax:30, dotsMin:8,                 // diâmetros: o 1º é o maior e vão diminuindo, como no logo
+  dotsCount:8,                           // quantidade de bolinhas
+  dotsMax:30, dotsMin:8,                 // diâmetros: o 1º é o maior e vão diminuindo
   dotsR:74,                              // raio do arco medido a partir do centro da curva da quina
   dotsA0:225, dotsA1:45,                 // ângulos (graus): 180 = esquerda, 90 = embaixo, 0 = direita. 225→45 contorna a quina por fora
   dotsOffX:0, dotsOffY:0,                // ajuste fino de posição
-  dotsC1:"#563f99", dotsC2:"#7f7f7f",    // degradê da 1ª à última bolinha (definido pela marca escolhida)
+  dotsC1:"#563f99", dotsC2:"#7f7f7f",    // degradê da 1ª à última bolinha (definido pela cor escolhida)
   dotsStart:0.25,                        // começa quando a caixa já está ~90% aberta
   dotsStagger:0.05,                      // intervalo entre uma bolinha e a próxima (efeito "pipoca")
   dotsDur:0.35,                          // duração do "pop" de cada bolinha (escala com leve overshoot)
@@ -94,29 +94,29 @@ const DEFAULTS = {
   res:"1920x1080", fps:30,               // igual ao vídeo de referência
   fitAuto:true,                          // reposiciona/redimensiona o lettering conforme a resolução (ver layout())
   fname:"",                              // vazio = usa o nome da pessoa
-  brand:"tribemd"                        // identidade selecionada no topo
+  brand:"roxo"                           // cor selecionada no topo
 };
 /* PALETAS RÁPIDAS (seção Cores): alteram só caixa, nome e descrição.
-   Não mexem no CRM nem nos círculos para não brigar com a cor da marca escolhida na barra Identidade. */
+   Não mexem no CRM nem nos círculos para não brigar com a cor escolhida no topo. */
 const PRESETS = [
   {name:"Cinza claro", v:{boxColor:"#ececec", tColor:"#1b1b1b", dColor:"#4e4e4e"}},
   {name:"Branco", v:{boxColor:"#ffffff", tColor:"#1b1b1b", dColor:"#4e4e4e"}},
   {name:"Escuro", v:{boxColor:"#2a2a2a", tColor:"#f3f3f3", dColor:"#d0d0d0"}}
 ];
-/* IDENTIDADES: cores tiradas direto das logos do projeto (pixel mais frequente de cada logo).
+/* CORES: cada opção muda as cores do CRM e dos círculos.
    cColor = cor do CRM | dotsC1 = 1º círculo (maior) | dotsC2 = último círculo (menor).
-   Bipp usa só tons de amarelo nos círculos: o degradê azul-petróleo → amarelo passava por um verde-oliva "sujo". */
+   Para incluir outra, copie uma linha e troque id, nome e cores. */
 const BRANDS = [
-  {id:"tribemd", name:"TribeMD",          v:{cColor:"#563f99", dotsC1:"#563f99", dotsC2:"#7f7f7f"}},
-  {id:"oncobr",  name:"Oncologia Brasil", v:{cColor:"#144c6f", dotsC1:"#144c6f", dotsC2:"#69c3c4"}},
-  {id:"hemo",    name:"Hemomeeting",      v:{cColor:"#dc2828", dotsC1:"#dc2828", dotsC2:"#f58b88"}},
-  {id:"bipp",    name:"Bipp",             v:{cColor:"#034554", dotsC1:"#fbb500", dotsC2:"#fdd978"}},
+  {id:"roxo", name:"Roxo", v:{cColor:"#563f99", dotsC1:"#563f99", dotsC2:"#7f7f7f"}},
+  {id:"azul", name:"Azul", v:{cColor:"#144c6f", dotsC1:"#144c6f", dotsC2:"#69c3c4"}},
+  {id:"vermelho", name:"Vermelho", v:{cColor:"#dc2828", dotsC1:"#dc2828", dotsC2:"#f58b88"}},
+  {id:"amarelo", name:"Amarelo", v:{cColor:"#034554", dotsC1:"#fbb500", dotsC2:"#fdd978"}},
 ];
 /* Pesos disponíveis da Montserrat no Google Fonts. */
 const WEIGHTS = [[300,"Light 300"],[400,"Regular 400"],[500,"Medium 500"],[600,"SemiBold 600"],[700,"Bold 700"],[800,"ExtraBold 800"],[900,"Black 900"]];
 /* Chave do localStorage: o que o usuário muda fica salvo no navegador dele (não no arquivo).
-   Trocar o "v4" apaga as preferências salvas de todo mundo — só faça isso se os padrões mudarem muito. */
-const STORE_KEY = "gerador-lettering-v4";
+   Trocar este nome apaga as preferências salvas de todo mundo — só faça isso se os padrões mudarem muito. */
+const STORE_KEY = "wl-lettering-atual";
 /* As 27 UFs, usadas no seletor e para reconhecer o estado ao colar um CRM. */
 const UFS = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
 /* Texto final do CRM: sempre "CRM-UF: NÚMERO" em maiúsculas. Vazio se o CRM estiver oculto ou sem número
@@ -273,15 +273,15 @@ $("fontFile").addEventListener("change", async e => {
   }catch(err){ setStatus("Não consegui ler essa fonte. Use um arquivo .ttf, .otf ou .woff.", "warn"); }
 });
 $("brands").innerHTML = BRANDS.map(b=>`<button class="seg" type="button" data-brand="${b.id}" aria-pressed="false"><span class="chip"><i style="background:${b.v.dotsC1}"></i><i style="background:${b.v.dotsC2}"></i></span>${b.name}</button>`).join("");
-/* Marca visualmente o botão da identidade ativa. */
+/* Marca visualmente o botão da cor ativa. */
 function syncBrand(){ document.querySelectorAll("[data-brand]").forEach(x=>x.setAttribute("aria-pressed", x.dataset.brand===S.brand?"true":"false")); }
 $("brands").addEventListener("click", e => { const b=e.target.closest("[data-brand]"); if(!b) return;
   const br = BRANDS.find(x=>x.id===b.dataset.brand); S.brand=br.id; Object.assign(S, br.v); toUI(); save(); draw();
-  setStatus(`Cores de ${br.name} aplicadas no CRM e nos círculos.`, "ok"); });
+  setStatus(`Cor ${br.name.toLowerCase()} aplicada no CRM e nos círculos.`, "ok"); });
 $("presets").innerHTML = PRESETS.map((p,i)=>`<button class="seg" data-p="${i}"><span class="sw" style="background:${p.v.boxColor}"></span><span class="sw" style="background:${p.v.tColor}"></span>${p.name}</button>`).join("");
 $("presets").addEventListener("click", e => { const b=e.target.closest("button"); if(!b) return;
   Object.assign(S, PRESETS[+b.dataset.p].v); toUI(); save(); draw(); });
-$("reset").addEventListener("click", () => { S={...DEFAULTS}; EASE=parseEase(S.ease); toUI(); updateScrubMax(); save(); requestFonts().then(draw); setStatus("Valores da referência restaurados."); });
+$("reset").addEventListener("click", () => { for (const k of Object.keys(S)) delete S[k]; Object.assign(S, DEFAULTS); EASE=parseEase(S.ease); toUI(); updateScrubMax(); save(); requestFonts().then(draw); setStatus("Valores da referência restaurados."); });
 
 /* CURVAS DE ANIMAÇÃO: cubic-bezier igual ao do CSS/After Effects, resolvida por busca binária.
    O padrão (0.35, 0, 0, 1) foi ajustado aos 11 quadros de abertura da caixa do vídeo: arranca rápido e assenta suave. */
@@ -649,7 +649,7 @@ async function deliver(blob, filename){
    Cada exportação (MOV, ZIP ou PNG) grava uma cópia de todas as configurações. Se o mesmo lettering
    (mesmo nome, descrição, CRM e RQE) for exportado de novo, a entrada antiga é substituída em vez de duplicar.
    "Abrir" restaura tudo exatamente como estava. Fica só neste navegador/computador. */
-const HIST_KEY = "gerador-lettering-historico", HIST_MAX = 5;
+const HIST_KEY = "wl-lettering-historico", HIST_MAX = 5;
 function histLoad(){ try { return JSON.parse(localStorage.getItem(HIST_KEY) || "[]"); } catch(e){ return []; } }
 function histSave(list){ try { localStorage.setItem(HIST_KEY, JSON.stringify(list)); } catch(e){} }
 function histThumb(){
@@ -713,7 +713,12 @@ $("btnPng").addEventListener("click", async () => { if (busy) return; lock(true)
   } finally { lock(false); } });
 
 // expõe para automação/testes
-window.__lettering = { S, setState:o=>{ Object.assign(S,o); EASE=parseEase(S.ease); toUI(); draw(); }, layout, renderFrame, encodeQtrle, buildMov, buildZip, requestFonts, dims, totalFrames };
+window.__lettering = { S, setStatus,
+  // abre um lettering do banco: troca texto e estilo, mas mantém resolução, posição e duração da peça atual
+  openEntry: L => { const keep = {}; for (const k of ["res","fps","fname","fitAuto","pos","offX","offY","dur"]) keep[k] = S[k];
+    for (const k of Object.keys(S)) delete S[k]; Object.assign(S, DEFAULTS, L, keep);
+    EASE = parseEase(S.ease); toUI(); updateScrubMax(); save(); requestFonts().then(draw); },
+  setState:o=>{ Object.assign(S,o); EASE=parseEase(S.ease); toUI(); draw(); }, layout, renderFrame, encodeQtrle, buildMov, buildZip, requestFonts, dims, totalFrames };
 
 /* INÍCIO: preenche os campos, desenha o último quadro (caixa completa) e redesenha quando a fonte terminar de carregar. */
 /* ---------------- init ---------------- */

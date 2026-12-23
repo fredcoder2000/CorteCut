@@ -1,73 +1,21 @@
 {
-  "grupo": [
-    {"nome": "TribeMD", "arquivo": "tribemd.png", "sigla": "tribe"},
-    {"nome": "TribeMD Academy", "arquivo": "tribemdacademy.png", "sigla": "tribe academy"},
-    {"nome": "TribeMD Assist", "arquivo": "tribemdassist.png", "sigla": "tribe assist"},
-    {"nome": "BCRI", "arquivo": "bcri.png"},
-    {"nome": "Eurolatino", "arquivo": "eurolatino.png"},
-    {"nome": "Grupo bipp", "arquivo": "grupobipp.png", "sigla": "bipp"},
-    {"nome": "bipp prime", "arquivo": "bippprime.png"},
-    {"nome": "revisa bipp", "arquivo": "revisabipp.png"},
-    {"nome": "revisa bipp Intensivo", "arquivo": "revisabippintensivo.png"},
-    {"nome": "revisa bipp Prática", "arquivo": "revisabipppratica.png"},
-    {"nome": "Hemomeeting", "arquivo": "hemomeeting.png", "sigla": "hemo"},
-    {"nome": "NetMD", "arquivo": "netmd.png"},
-    {"nome": "Oncologia Brasil", "arquivo": "oncologiabrasil.png", "sigla": "obr"},
-    {"nome": "Propor Health", "arquivo": "proporhealth.png"},
-    {"nome": "MD Life", "arquivo": "mdlife.png"}
+  "marcas": [
+    {"nome": "Marca roxa", "arquivo": "marca-roxa.png"},
+    {"nome": "Marca azul", "arquivo": "marca-azul.png"},
+    {"nome": "Marca vermelha", "arquivo": "marca-vermelha.png"},
+    {"nome": "Marca amarela", "arquivo": "marca-amarela.png"}
   ],
 
-  "farmaceuticas": [
-    {"nome": "AbbVie", "arquivo": "abbvie.png"},
-    {"nome": "Accord", "arquivo": "accord.png"},
-    {"nome": "Aché", "arquivo": "ache.png"},
-    {"nome": "Adium", "arquivo": "adium.png"},
-    {"nome": "Amgen", "arquivo": "amgen.png"},
-    {"nome": "Astellas", "arquivo": "astellas.png"},
-    {"nome": "AstraZeneca", "arquivo": "astrazeneca.png"},
-    {"nome": "Bayer", "arquivo": "bayer.png"},
-    {"nome": "Boehringer Ingelheim", "arquivo": "boehringer-ingelheim.png"},
-    {"nome": "Bristol Myers Squibb", "arquivo": "bristol-myers-squibb.png"},
-    {"nome": "Daiichi Sankyo", "arquivo": "daiichi-sankyo.png"},
-    {"nome": "EMS", "arquivo": "ems.png"},
-    {"nome": "Gilead", "arquivo": "gilead.png"},
-    {"nome": "gntech", "arquivo": "gntech.png"},
-    {"nome": "GSK", "arquivo": "gsk.png"},
-    {"nome": "Ipsen", "arquivo": "ipsen.png"},
-    {"nome": "Johnson & Johnson", "arquivo": "johnson-johnson.png"},
-    {"nome": "Libbs", "arquivo": "libbs.png"},
-    {"nome": "Lilly", "arquivo": "lilly.png"},
-    {"nome": "Merck", "arquivo": "merck.png"},
-    {"nome": "MSD", "arquivo": "msd.png"},
-    {"nome": "Novartis", "arquivo": "novartis.png"},
-    {"nome": "Pfizer", "arquivo": "pfizer.png"},
-    {"nome": "Roche", "arquivo": "roche.png"},
-    {"nome": "Sandoz", "arquivo": "sandoz.png"},
-    {"nome": "Sanofi", "arquivo": "sanofi.png"},
-    {"nome": "SBTMO", "arquivo": "sbtmo.png"},
-    {"nome": "Servier", "arquivo": "servier.png"},
-    {"nome": "Takeda", "arquivo": "takeda.png"},
-    {"nome": "Viatris", "arquivo": "viatris.png"},
-    {"nome": "Novo Nordisk", "arquivo": ""},
-    {"nome": "Organon", "arquivo": ""},
-    {"nome": "Teva", "arquivo": ""},
-    {"nome": "Eurofarma", "arquivo": ""},
-    {"nome": "Biolab", "arquivo": ""},
-    {"nome": "Hypera Pharma", "arquivo": ""},
-    {"nome": "Cristália", "arquivo": ""},
-    {"nome": "Zodiac", "arquivo": ""},
-    {"nome": "Apsen", "arquivo": "apsen.png"},
-    {"nome": "Mantecorp Farmasa", "arquivo": ""},
-    {"nome": "Libbs (símbolo)", "arquivo": "libbs-simbolo.png"},
-    {"nome": "SBCM", "arquivo": "sbcm.png"},
-    {"nome": "Omron", "arquivo": "omron.png"},
-    {"nome": "Be one", "arquivo": "be-one.png"}
+  "patrocinadores": [
+    {"nome": "Patrocinador 1", "arquivo": "patrocinador-1.png"},
+    {"nome": "Patrocinador 2", "arquivo": "patrocinador-2.png"},
+    {"nome": "Patrocinador 3", "arquivo": "patrocinador-3.png"}
   ],
 
   "templates": [
-    {"nome": "TribeMD", "realizacao": ["TribeMD"]},
-    {"nome": "Oncologia Brasil", "realizacao": ["Oncologia Brasil", "TribeMD"]},
-    {"nome": "Hemomeeting", "realizacao": ["Hemomeeting", "TribeMD"]},
-    {"nome": "Bipp", "realizacao": ["Grupo bipp", "TribeMD"]}
+    {"nome": "Roxo", "realizacao": ["Marca roxa"], "cor": "#563f99"},
+    {"nome": "Azul", "realizacao": ["Marca azul"], "cor": "#144c6f"},
+    {"nome": "Vermelho", "realizacao": ["Marca vermelha"], "cor": "#dc2828"},
+    {"nome": "Amarelo", "realizacao": ["Marca amarela"], "cor": "#fbb500"}
   ]
 }

@@ -69,7 +69,7 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 - **Cortes:** arraste as bordas para ajustar o início e o fim. Dá para estender além do tempo da lista, porque o original nunca é cortado. Arraste o meio de um corte para mudar a ordem e use **S** para dividir no cursor.
 - **Enquadramento:** clique no vídeo do preview e arraste para reposicionar. No painel há zoom, "Preencher" ou "Inteiro + fundo desfocado", e "Aplicar a todos".
 - **Barra da esquerda, grupo de mídias** (abaixo do banco): **+** importa imagens, vídeos, música e efeitos sonoros; **T** adiciona lettering; **CC** adiciona legenda; **▭** abre o rodapé. As mídias importadas aparecem logo abaixo, na mesma barra: arraste para a timeline ou dê dois cliques para colocar no cursor.
-- **Lettering:** o **Aa** pergunta se é para **criar um novo** (abre a aba Lettering, com o [Gerador de Lettering](https://github.com/rafaelrriva/GeradorLettering) completo) ou **pegar do banco**. Na aba Lettering, **Adicionar ao vídeo** coloca no cursor e **Salvar no banco** deixa disponível para a equipe. Um lettering já na timeline também tem **Save to database** no painel.
+- **Lettering:** o **Aa** pergunta se é para **criar um novo** (abre a aba Lettering, com o Gerador de Lettering completo) ou **pegar do banco**. Na aba Lettering, **Adicionar ao vídeo** coloca no cursor e **Salvar no banco** deixa disponível para a equipe. Um lettering já na timeline também tem **Save to database** no painel.
 - **Mídias:** também dá para arrastar imagens e vídeos do computador direto para a timeline. As camadas de cima ficam na frente. No preview, arraste para mover e use o quadrado do canto para redimensionar.
 - **Áudio:** importe pelo **+** da barra da esquerda (ou solte o arquivo na timeline). Música e efeitos sonoros são a mesma coisa: todo áudio entra no cursor, na primeira camada livre. As camadas se chamam **Audio 1, Audio 2…**, são todas iguais e sempre sobra uma vazia; arraste um item para cima ou para baixo para trocar de camada. Todo áudio entra com volume 80% e sem fade, então baixe o volume da música de fundo. Em cada item:
   - **Fades:** as duas bolinhas brancas, grandes, no alto do item (arraste para os lados). Elas ficam sempre um pouco para dentro da borda, então não se confundem com o trim.
@@ -84,10 +84,10 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 - **Camadas de legenda:** dá para ter mais de uma legenda na tela ao mesmo tempo, em camadas diferentes (por exemplo, a fala e a tradução). Com uma legenda selecionada, **Caption layer** no painel move a legenda para outra camada ou cria uma nova (**+ New layer**); na timeline, cada camada vira uma faixa (Captions 1, Captions 2…) e dá para arrastar a legenda de uma para a outra. Cada camada tem estilo, animação, preset e posição próprios: o painel edita a camada da legenda selecionada. Uma camada nova nasce igual à primeira, um pouco acima na tela. A regra de não sobrepor vale dentro de cada camada.
 - **Legendas na timeline:** uma legenda nunca entra em cima da outra. Ao mover, ela para na vizinha; ao aparar uma borda, ela para onde a vizinha começa ou termina. Se a borda arrastada já está encostada na vizinha, a emenda desliza: uma legenda encurta enquanto a outra estica, sem abrir buraco. As bordas grudam (snap) nas outras legendas, nos cortes e no cursor, como no vídeo.
 - **Estilo das legendas** (painel, com uma legenda selecionada; vale para todas):
-  - **Presets:** cada preset aparece com uma miniatura do estilo; passar o mouse toca a animação dele. Vêm com o app: Classic, Karaoke, Bold outline, Soft shadow, Block, Propor (caixa laranja, texto branco em itálico e a palavra falada em preto) e Typewriter. **Save as preset** guarda o estilo atual com um nome: fica neste navegador; se o administrador estiver conectado (Assets), vai para `dados/caption-presets.json` e vale para todos (marcado com ★). Tamanho e posição de cada formato não entram no preset. A aba **Captions** em Assets lista e apaga os presets salvos.
+  - **Presets:** cada preset aparece com uma miniatura do estilo; passar o mouse toca a animação dele. Vêm com o app: Classic, Karaoke, Bold outline, Soft shadow, Block, Orange block (caixa laranja, texto branco em itálico e a palavra falada em preto) e Typewriter. **Save as preset** guarda o estilo atual com um nome: fica neste navegador; se o administrador estiver conectado (Assets), vai para `dados/caption-presets.json` e vale para todos (marcado com ★). Tamanho e posição de cada formato não entram no preset. A aba **Captions** em Assets lista e apaga os presets salvos.
   - **Animation:** Pop, Slide up, Zoom in, Typewriter, Soft type (escrita da esquerda para a direita com a frente esfumada), Word by word ou None; velocidade e **animação de saída** (None, Fade out, Pop out, Slide down ou Slide up), que toca no fim de cada legenda. No Word by word, o destaque da palavra falada pode ser por cor, por caixa ou por tamanho, e as palavras podem aparecer aos poucos ou ficar todas visíveis. Se a legenda continua na tela depois da última palavra falada, o destaque sai numa transição curta e o texto fica no estado normal até o fim.
   - **Font:** o campo busca em todas as famílias do Google Fonts (a fonte é baixada ao escolher; dá para digitar um nome que não esteja na lista), com atalhos para 12 fontes recomendadas. Peso (cinco botões "A"), itálico e caixa alta ficam numa linha de ícones; mais cor, tamanho, espaço entre letras e altura da linha.
-  - **Cores das marcas:** ao lado de cada cor (texto, destaque, fundo, contorno, sombra) há bolinhas com as cores do grupo: TribeMD roxo e lilás, Academy, Oncologia Brasil, Hemomeeting, Bipp e Propor Health, além de branco, preto e amarelo.
+  - **Cores prontas:** ao lado de cada cor (texto, destaque, fundo, contorno, sombra) há bolinhas com cores prontas: roxo, lilás, laranja, azul, vermelho, amarelo, coral, branco, preto e amarelo claro. A lista é `QUICK_COLORS`, em `js/app.js`.
   - **Prévia das animações:** passar o mouse num botão de animação (entrada, saída ou destaque da palavra) mostra uma prévia em movimento com o estilo atual.
   - **Background, Outline e Shadow:** três camadas independentes, que podem ser combinadas. Fundo com cor, opacidade, raio, respiro e forma (uma caixa por linha ou um bloco só); contorno com cor e espessura; sombra com cor, opacidade, desfoque e deslocamento.
   - **Position:** arraste a legenda no preview para qualquer direção (Shift prende num eixo). Ao passar pelo centro horizontal ou pelo centro vertical da tela, a legenda prende ali por um instante e uma guia fina dá uma brilhada; a guia fica acesa enquanto ela está centralizada (o botão de snap desligado ou a tecla Alt soltam). Com a legenda selecionada, o canto de cima do preview mostra **Posição da legenda: Todas / Independente**, para escolher se a posição vale para a camada ou só para ela, ou use os controles de posição horizontal e vertical. **Same as the layer**: a posição é da camada e todas as legendas dela andam juntas. **Independent**: só aquela legenda fica na posição escolhida (e deixa de desviar dos letterings). Posição e largura máxima são de cada formato.
@@ -97,7 +97,7 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 
 - **Copiar e colar (Ctrl/Cmd+C, V):** o bloco colado entra logo depois do bloco copiado, na mesma faixa, nunca em cima dele; se já há outro bloco ali, entra depois dele. Colar de novo continua a fila para a frente. Vale para mídias, letterings, legendas, áudio e cortes (o corte colado empurra os seguintes). Recortar (Ctrl/Cmd+X) e colar leva o bloco para o cursor.
 - **Seleção múltipla:** use Shift, Ctrl ou Cmd + clique, ou arraste uma caixa no fundo da timeline (Ctrl/Cmd+A seleciona tudo). O painel mostra as propriedades em comum (duração, enquadramento e fundo dos cortes, estilo dos letterings, tamanho, opacidade e fades das mídias, estilo das legendas, volume) e aplica a todos. Arrastar um dos itens move os outros junto.
-- **Rodapé:** a aba **Rodapé** (ou o ícone ▭ na barra da esquerda) tem o Gerador de Rodapé. Monte o rodapé e clique em **Adicionar ao vídeo**: o PNG entra na timeline durante o reels inteiro, na parte de baixo. Para mudar depois, selecione o rodapé e use **Edit footer in generator**. No GitHub Pages a aba usa o gerador publicado (`/GeradorRodapeTribe/`), então logos novos aparecem na hora. Fora dele (no artefato, por exemplo), usa a cópia em `rodape/`.
+- **Rodapé:** a aba **Rodapé** (ou o ícone ▭ na barra da esquerda) tem o Gerador de Rodapé. Monte o rodapé e clique em **Adicionar ao vídeo**: o PNG entra na timeline durante o reels inteiro, na parte de baixo. Para mudar depois, selecione o rodapé e use **Edit footer in generator**. A aba usa a cópia em `rodape/`, com o próprio banco de logos em `rodape/logos/`. Para usar um gerador publicado à parte no mesmo site, preencha `"geradorRodape"` em `dados/config.json` (por exemplo, `"../rodape-whitelabel/"`).
 
 **Projetos**
 - **Salvamento automático:** o programa salva o projeto sozinho no navegador a cada mudança e guarda os **5 últimos**. Os vídeos não são gravados (nem o original, nem vídeos sobrepostos); imagens e áudios pequenos vão junto.
@@ -116,35 +116,33 @@ O programa abre direto na edição. Em cima ficam o nome do app e o nome do proj
 O ícone **Assets**, à esquerda, tem duas abas:
 
 - **Letterings:** o banco compartilhado, descrito abaixo.
-- **Transições:** o stinger em sete cores (roxo, vermelho, azul, amarelo, verde, laranja TribeMD Academy e laranja Propor Health). São transições prontas que vêm com o site (iguais para todos), com transparência e um arquivo por formato. **Use** coloca a transição por cima do corte mais próximo do cursor. Para incluir outra, ponha os arquivos em `assets/transicoes/` (WebM VP9 com transparência) e registre em `dados/assets.json`.
-- **Mídias do site:** no alto da aba Mídias ficam as mídias que vêm com o site, iguais para todos (hoje as vinhetas TribeMD, Oncologia Brasil e Hemomeeting). **Use** coloca a vinheta no cursor com o arquivo certo em cada formato e o som numa camada de áudio. Para incluir outras, ponha os arquivos em `assets/midias/` e registre em `dados/assets.json`.
+- **Transições:** o stinger em sete cores (roxo, vermelho, azul, amarelo, verde, laranja e coral). São transições prontas que vêm com o site (iguais para todos), com transparência e um arquivo por formato. **Use** coloca a transição por cima do corte mais próximo do cursor. Para incluir outra, ponha os arquivos em `assets/transicoes/` (WebM VP9 com transparência) e registre em `dados/assets.json`.
+- **Mídias do site:** no alto da aba Mídias ficam as mídias que vêm com o site, iguais para todos. A lista vem vazia. **Use** coloca a vinheta no cursor com o arquivo certo em cada formato e o som numa camada de áudio. Para incluir outras, ponha os arquivos em `assets/midias/` e registre em `dados/assets.json`.
 - **Mídias:** um banco de mídias só seu, **salvo neste navegador** (não vai para o GitHub). Solte ou escolha vinhetas, logos e trilhas; elas ficam guardadas e **Use** coloca a mídia no projeto, no cursor da timeline. O espaço depende do navegador; se um arquivo não couber, o app avisa. Limpar os dados do navegador apaga o banco de mídias e os projetos recentes.
 
 ### Banco de letterings
 
-Os letterings ficam em `dados/letterings.json`, neste repositório, igual aos outros geradores. Todo mundo vê a lista (ícone do banco, à esquerda, e a busca de speakers na importação).
+**Neste navegador (sem configurar nada).** **Save to library** guarda o lettering neste navegador, com a etiqueta "this browser only". Dá para usar, alterar e apagar.
 
-**Quem adiciona:** qualquer pessoa, sem conta no GitHub, pelo botão **Salvar no banco**. Para isso funcionar, o administrador liga uma vez o **Worker** (abaixo). Enquanto o Worker não estiver ligado, o que for salvo fica só no navegador de quem salvou, com a etiqueta "só neste navegador"; o administrador pode enviar esses para o banco depois.
+**No GitHub (para todos).** O banco compartilhado é o arquivo `dados/letterings.json`. Quem abre o site vê a lista; para gravar:
 
-**Quem altera e exclui:** só o administrador. Conectado, cada lettering ganha **Edit** (nome, descrição, CRM, RQEs, marca e posição do CRM) e **Delete**. Abra o ícone do banco › **Área do administrador**, cole uma chave do GitHub e conecte. A chave é um fine-grained token (GitHub › Settings › Developer settings › Fine-grained tokens) com acesso só a `rafaelrriva/CorteCut` e **Contents: Read and write**. Cada mudança vira um commit em `dados/letterings.json`. A chave fica só no navegador do administrador.
+1. No GitHub, abra **Settings › Developer settings › Fine-grained tokens** e crie uma chave com acesso só a este repositório e a permissão **Contents: Read and write**.
+2. No editor, abra **Assets › Letterings › Admin area**, confira o repositório e a branch, cole a chave e conecte.
+3. **Upload the ones saved only in this browser** envia ao GitHub o que já estava salvo no navegador.
 
-### Ligar o Worker (uma vez, grátis)
+Cada mudança vira um commit. A chave fica só no navegador de quem conectou: nunca a coloque nos arquivos do site. Se o repositório for público, os nomes e números de CRM salvos nele também são.
 
-O Worker é um pequeno servidor da Cloudflare que guarda uma chave do GitHub em segredo e faz o commit quando alguém sem conta salva um lettering. Ele só sabe adicionar: não renomeia nem exclui.
+**Um banco para várias ferramentas.** Preencha `"repo"` (`usuario/repositorio`, público) e `"branch"` em `dados/config.json`, com o mesmo valor aqui e no Gerador de Lettering.
 
-1. Crie uma conta grátis em [dash.cloudflare.com](https://dash.cloudflare.com).
-2. **Workers & Pages › Create › Create Worker**, dê o nome `letterings` e clique em **Deploy**.
-3. **Edit code**: apague o código de exemplo, cole todo o conteúdo de [`worker/letterings-worker.js`](worker/letterings-worker.js) e clique em **Deploy**.
-4. No GitHub, crie um fine-grained token só para o Worker: repositório `rafaelrriva/CorteCut`, permissão **Contents: Read and write**.
-5. No Worker, **Settings › Variables and Secrets › Add**: tipo **Secret**, nome `GITHUB_TOKEN`, valor = o token. Salve e faça o deploy de novo.
-6. Copie o endereço do Worker (algo como `https://letterings.seu-usuario.workers.dev`).
-7. No Gerador de Cortes, conecte como administrador, cole o endereço em **Área do administrador › Worker** e clique em **Salvar endereço**. Em 1 a 2 minutos todos podem salvar no banco.
+## Colocar a sua identidade
 
-O Worker aceita pedidos só de `https://rafaelrriva.github.io` (variável opcional `ALLOWED_ORIGINS` para mudar), limita o tamanho de cada lettering e não deixa duplicar um nome com o mesmo CRM.
+- **Nome e ícones:** `index.html` e a pasta `assets/`.
+- **Cores da interface:** `tema/tokens.css`.
+- **Cores prontas do lettering:** `BRANDS`, em `js/lettering-engine.js` e `lettering/script.js` (deixe os dois iguais).
 
 ## Publicar no GitHub Pages
 
-Settings → Pages → Deploy from a branch → `main` / root. Fica em `https://rafaelrriva.github.io/CorteCut/`.
+Em **Settings › Pages**, escolha **Deploy from a branch**, a branch publicada e a pasta `/ (root)`. Contas gratuitas do GitHub só publicam o Pages de repositórios públicos.
 
 Não tem build nem dependências para instalar.
 
@@ -162,11 +160,10 @@ Não tem build nem dependências para instalar.
 | `js/lettering-engine.js` | Motor de layout e animação copiado do Gerador de Lettering |
 | `js/reframe.js` | Detecção de rosto (MediaPipe) para o enquadramento automático |
 | `js/premiere.js` + `js/mov.js` | Exportação para o Premiere (FCP7 XML, letterings em QuickTime Animation com alfa, SRT) |
-| `lettering/` | Cópia do [Gerador de Lettering](https://github.com/rafaelrriva/GeradorLettering), usada quando o publicado não está acessível |
-| `rodape/` | Cópia do [Gerador de Rodapé](https://github.com/rafaelrriva/GeradorRodapeTribe), usada quando o gerador publicado não está acessível. Para atualizar, copie de novo os arquivos de lá |
-| `js/letterdb.js` | Banco de letterings: leitura, adicionar (Worker ou administrador), renomear e excluir |
-| `worker/letterings-worker.js` | Worker da Cloudflare que deixa quem não tem conta no GitHub adicionar letterings |
-| `dados/letterings.json` · `dados/config.json` | O banco de letterings e o endereço do Worker |
+| `lettering/` | Cópia do Gerador de Lettering, usada na aba Lettering. Para atualizar, copie de novo os arquivos de lá e mantenha `../tema/` no `index.html` |
+| `rodape/` | Cópia do Gerador de Rodapé, usada na aba Footer. Para atualizar, copie de novo os arquivos de lá e mantenha `../tema/` e `data-pasta="rodape/"` no `index.html` |
+| `js/letterdb.js` | Banco de letterings: leitura, adicionar, alterar e excluir, no navegador ou no GitHub |
+| `dados/letterings.json` · `dados/config.json` | O banco de letterings e a configuração do site (banco central e endereço dos geradores) |
 | `js/store.js` | Armazenamento no navegador: projetos recentes (salvamento automático) e banco de mídias |
 | `js/project.js` | Salvar e abrir projetos (pacote .zip sem compressão, lido direto do arquivo) |
 | `js/captions.js` + `js/transcribe-worker.js` | Legendas automáticas: transcrição com Whisper (Transformers.js) num Worker, cache e agrupamento das palavras |
@@ -174,7 +171,7 @@ Não tem build nem dependências para instalar.
 ## Limites
 
 - Os projetos recentes e o banco de mídias ficam só neste navegador e neste computador. Para levar um projeto para outra máquina, salve o .zip.
-- No artefato do Claude o banco do GitHub, a Groq e o Worker ficam bloqueados: letterings salvos lá ficam só naquela visualização.
+- No artefato do Claude o banco do GitHub e a Groq ficam bloqueados: letterings salvos lá ficam só naquela visualização.
 - **Conversor:** o vídeo convertido fica no armazenamento privado do navegador e é apagado na conversão seguinte; para guardar, use **Baixar o otimizado**. Um projeto reaberto depois (recente ou .zip) lembra só do vídeo usado na edição: para exportar de novo a partir do original, importe o original outra vez. O export para o Premiere usa o vídeo da edição. Sem o armazenamento do navegador (janela anônima, artefato), a conversão só funciona para saídas de até cerca de 1,2 GB.
 - **Vídeos longos (testado com 3 horas):** em MP4 e MOV o áudio é lido só nos trechos dos cortes, direto do arquivo, sem carregar o vídeo inteiro (AAC pelo WebCodecs, PCM convertido direto). Abrir um arquivo de 3 horas leva menos de 1 segundo e usa poucos MB de memória. Outros formatos (WebM, MKV) ainda decodificam o áudio inteiro e ficam limitados a arquivos de até ~1,6 GB.
 

@@ -10,10 +10,9 @@
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<!-- Inter Tight = interface · Montserrat = lettering e legendas (identidade TribeMD) -->
+<!-- Inter Tight = interface · Montserrat = lettering e legendas -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400..800&family=JetBrains+Mono:wght@400;600&family=Montserrat:ital,wght@0,300..900;1,300..900&display=swap">
-<link rel="stylesheet" href="rivatools-theme/theme.css">
-<link rel="stylesheet" href="https://rafaelrriva.github.io/RivatoolsTheme/v2/theme.css">
+<link rel="stylesheet" href="tema/theme.css">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -141,7 +140,7 @@
   </div>
   <div id="footNote" class="card" hidden>
     <h2>Footer generator</h2>
-    <p class="hint">In this preview the footer generator doesn't open here. Use the published version, where it opens in this tab: <a href="https://rafaelrriva.github.io/CorteCut/" target="_blank" rel="noopener">rafaelrriva.github.io/CorteCut</a>. Or download the PNG from the <a href="https://rafaelrriva.github.io/GeradorRodapeTribe/" target="_blank" rel="noopener">Footer Generator</a> and import it below.</p>
+    <p class="hint">In this preview the footer generator doesn't open here. Use the version published on your site, where it opens in this tab, or import a footer PNG below.</p>
     <div class="row"><button id="footImport" class="primary">Import footer PNG</button><input id="fileFooter" type="file" accept="image/png" hidden></div>
   </div>
   <iframe id="footFrame" class="footframe" title="Footer generator"></iframe>
@@ -150,13 +149,13 @@
 <!-- ============ ABA DO LETTERING: o Gerador de Lettering dentro do app ============ -->
 <main id="step5" class="view s4" hidden>
   <div class="footbar">
-    <p class="hint">Build the lettering (name, CRM, description, style). <b id="letAddLabel">Add to video</b> places it at the timeline cursor; <b>Save to library</b> makes it available to the whole team.</p>
+    <p class="hint">Build the lettering (name, CRM, description, style). <b id="letAddLabel">Add to video</b> places it at the timeline cursor; <b>Save to library</b> keeps it to use again.</p>
     <button id="letSave" class="ghost">Save to library</button>
     <button id="letAdd" class="primary">Add to video</button>
   </div>
   <div id="letNote" class="card" hidden>
     <h2>Lettering generator</h2>
-    <p class="hint">In this preview the lettering generator doesn't open here. Use the published version (<a href="https://rafaelrriva.github.io/CorteCut/" target="_blank" rel="noopener">rafaelrriva.github.io/CorteCut</a>) or add a simple lettering and edit it in the timeline panel.</p>
+    <p class="hint">In this preview the lettering generator doesn't open here. Use the version published on your site or add a simple lettering and edit it in the timeline panel.</p>
     <div class="row"><button id="letBasic" class="primary">Add simple lettering</button></div>
   </div>
   <iframe id="letFrame" class="footframe" title="Lettering generator"></iframe>
@@ -402,8 +401,10 @@
     <div id="dbList" class="dblist"></div>
     <details id="dbAdmin" class="adm">
       <summary>Admin area</summary>
-      <p class="hint">With a GitHub key (fine-grained token with <b>Contents: Read and write</b> only on the repository <code>rafaelrriva/CorteCut</code>) you edit and delete letterings. Each change becomes a commit in <code>dados/letterings.json</code>. The key stays only in this browser.</p>
+      <p class="hint">With a GitHub key (fine-grained token with <b>Contents: Read and write</b> only on this repository) the library is shared: you add, edit and delete letterings for everyone. Each change becomes a commit in <code>dados/letterings.json</code>. The key stays only in this browser.</p>
       <div id="admOff" class="row">
+        <input id="admRepo" type="text" placeholder="user/repository" autocomplete="off" spellcheck="false" style="flex:1;min-width:220px" aria-label="Repository">
+        <input id="admBranch" type="text" placeholder="main" autocomplete="off" spellcheck="false" style="width:110px" aria-label="Branch">
         <input id="admToken" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false" style="flex:1;min-width:220px" aria-label="GitHub key">
         <label class="check small"><input id="admRemember" type="checkbox" checked> Remember in this browser</label>
         <button id="admConnect" class="primary">Connect</button>
@@ -412,10 +413,6 @@
         <span id="admWho" class="small"></span>
         <button id="admPublish" class="seg" hidden>Upload the ones saved only in this browser</button>
         <button id="admOut" class="seg">Disconnect</button>
-      </div>
-      <div id="admWorker" class="adm-w" hidden>
-        <p class="hint">So that <b>anyone</b> (with no GitHub account) can add letterings, publish the free Cloudflare Worker (instructions in the README, folder <code>worker/</code>) and paste its address here. It applies to everyone.</p>
-        <div class="row"><input id="admWorkerUrl" type="text" placeholder="https://letterings.your-user.workers.dev" spellcheck="false" style="flex:1;min-width:220px"><button id="admWorkerSave" class="seg">Save address</button></div>
       </div>
       <p id="admMsg" class="status" role="status"></p>
     </details>
